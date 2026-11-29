@@ -1,5 +1,12 @@
 ## vNEXT
 
+### `@liveblocks/client`
+
+- Fix a bug where calling `room.history.undo()` directly followed by
+  `room.history.redo()` (before the server acknowledged the undo) could remove
+  an item from a `LiveMap` on that client only, leaving it out of sync with
+  everyone else in the room.
+
 ## v3.25.2
 
 ### `@liveblocks/client`
