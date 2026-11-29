@@ -31,6 +31,9 @@ export type Sprite = {
   height: number;
   ax: number;
   ay: number;
+  // How far above the ground at the back corner of its tiles the picture
+  // reaches: how tall what stands there is, if it stands at the back
+  top: number;
   draw: (ctx: Ctx, ox: number, oy: number) => void;
 };
 
@@ -85,6 +88,21 @@ export function spriteImage(sprite: Sprite, scale: number) {
   return sprite.canvas;
 }
 
+// Shadows and other see-through parts don't count
+function topOf(sprite: Sprite) {
+  const { canvas } = sprite;
+  const { data } = canvas
+    .getContext("2d")!
+    .getImageData(0, 0, canvas.width, canvas.height);
+  for (let index = 3; index < data.length; index += 4) {
+    if (data[index] > 128) {
+      const row = Math.floor(index / 4 / canvas.width);
+      return Math.max(0, sprite.ay - row / sprite.scale);
+    }
+  }
+  return 0;
+}
+
 // `draw` runs again every time the sprite changes resolution, so it has to
 // draw the exact same picture each time
 function makeSprite(
@@ -103,9 +121,11 @@ function makeSprite(
     height,
     ax: tiles * HALF_W + PADDING,
     ay: maxHeight + PADDING,
+    top: 0,
     draw,
   };
   paint(sprite, MIN_SPRITE_SCALE);
+  sprite.top = topOf(sprite);
   return sprite;
 }
 

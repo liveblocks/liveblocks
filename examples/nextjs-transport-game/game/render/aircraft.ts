@@ -591,8 +591,8 @@ function drawAlbatross(
   }
 }
 
-// A plane over a point of the map, `height` pixels up, with its shadow on
-// the ground under it. `seconds` turns the propeller.
+// A plane over a point of the map, `height` pixels up. `seconds` turns the
+// propeller.
 export function drawPlane(
   ctx: Ctx,
   x: number,
@@ -604,9 +604,32 @@ export function drawPlane(
   model: string,
   seconds: number
 ): void {
-  const len = PLANE_LENGTHS[model] ?? PLANE_LENGTHS.puffin;
+  // On the ground it stands on its wheels
+  const z = height === 0 ? 2 : height;
+  const toward = dx + dy > 0;
 
-  // The shadow gets smaller and fainter as the plane climbs
+  if (model === "comet") {
+    drawComet(ctx, x, y, dx, dy, z, color, toward);
+  } else if (model === "condor") {
+    drawCondor(ctx, x, y, dx, dy, z, color, seconds, toward);
+  } else if (model === "albatross") {
+    drawAlbatross(ctx, x, y, dx, dy, z, color, toward);
+  } else {
+    drawPuffin(ctx, x, y, dx, dy, z, color, seconds, toward);
+  }
+}
+
+// The shadow of a plane on the ground under it. It gets smaller and fainter
+// as the plane climbs. It is drawn apart from the plane, since what hides
+// the one doesn't have to hide the other.
+export function drawPlaneShadow(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  height: number,
+  model: string
+): void {
+  const len = PLANE_LENGTHS[model] ?? PLANE_LENGTHS.puffin;
   const far = Math.min(1, height / 64);
   const radius = len * 24 * (1 - far * 0.35);
   ctx.beginPath();
@@ -621,20 +644,6 @@ export function drawPlane(
   );
   ctx.fillStyle = ink(`rgba(0, 0, 0, ${(0.24 - far * 0.1).toFixed(2)})`);
   ctx.fill();
-
-  // On the ground it stands on its wheels
-  const z = height === 0 ? 2 : height;
-  const toward = dx + dy > 0;
-
-  if (model === "comet") {
-    drawComet(ctx, x, y, dx, dy, z, color, toward);
-  } else if (model === "condor") {
-    drawCondor(ctx, x, y, dx, dy, z, color, seconds, toward);
-  } else if (model === "albatross") {
-    drawAlbatross(ctx, x, y, dx, dy, z, color, toward);
-  } else {
-    drawPuffin(ctx, x, y, dx, dy, z, color, seconds, toward);
-  }
 }
 
 // Where a point of a tile is when the tile is turned by `turns` quarter
@@ -831,6 +840,10 @@ function towerStanding(
   const [x4, y4, x5, y5] = turnedRect(turns, x, y, 0.34, 0.31, 0.66, 0.53);
   box(ctx, 0, 0, x4, y4, x5, y5, 28, 31, color);
 }
+
+// How tall what stands on each tile of the back row is, and the hangar
+export const AIRPORT_TOPS: readonly number[] = [10, 10, 31, 0];
+export const HANGAR_TOP = 19;
 
 // One tile of an airport, by where in the airport it is. Its back row has
 // the terminal over two tiles, the tower, and the ground in front of the

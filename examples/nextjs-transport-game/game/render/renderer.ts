@@ -84,7 +84,14 @@ import {
   spriteImage,
   spriteScale,
 } from "./sprites";
-import { drawAirportTile, drawHangar, drawPlane } from "./aircraft";
+import {
+  AIRPORT_TOPS,
+  drawAirportTile,
+  drawHangar,
+  drawPlane,
+  drawPlaneShadow,
+  HANGAR_TOP,
+} from "./aircraft";
 import { LOOKS } from "./looks";
 import { currentTheme, ink, reduceColors, type Theme } from "./theme";
 
@@ -145,6 +152,14 @@ export type Scene = {
 const hangarTurns = (side: number) =>
   side === WEST ? 1 : side === NORTH ? 2 : side === EAST ? 3 : 0;
 
+// The tiles that something stands on, and how tall it is there, in pixels
+type Block = {
+  x: number;
+  y: number;
+  size: number;
+  top: number;
+};
+
 type StaticItem = {
   depth: number;
   sprite: Sprite;
@@ -152,6 +167,7 @@ type StaticItem = {
   y: number;
   // Trees disappear when something is built on their tile
   tile: number;
+  block: Block;
 };
 
 // How solid buildings and trees are in x-ray mode
@@ -162,7 +178,57 @@ const BEYOND_THE_MAP = 0.62;
 type DynamicItem = {
   depth: number;
   draw: () => void;
+  // For what is tall enough for a plane to go behind
+  block?: Block;
 };
+
+// A plane or its shadow, at a point of the map and `height` pixels up
+type Aloft = {
+  depth: number;
+  x: number;
+  y: number;
+  height: number;
+  draw: () => void;
+};
+
+// How far a plane reaches to either side of its middle, in tiles, and how
+// far down, in pixels
+const WINGS = 0.3;
+const BELLY = 10;
+// A plane that is over the front of a tile is in front of what stands there
+const FRONT = 0.3;
+// Up to here a plane is among the vehicles on the ground, and goes behind
+// the ones that are nearer to the camera
+const NEAR_GROUND = 16;
+
+// Whether something that stands on the map hides a plane, so that the plane
+// has to be drawn first. The camera sees the plane along a line that runs
+// from it toward the camera and climbs a tile's height per tile. What that
+// line runs into is in front of the plane, and so is what the plane is in
+// the middle of. What the line passes over is not, however near it is to
+// the camera: a plane over the back of a low building is in front of it,
+// and one that is low behind a tall building is behind it.
+function hides(block: Block, plane: Aloft) {
+  const { size, top } = block;
+  const x = plane.x - block.x;
+  const y = plane.y - block.y;
+  if (Math.abs(x - y) >= size + 2 * WINGS) {
+    return false;
+  }
+  for (let side = -WINGS; side <= WINGS; side += WINGS) {
+    const enter = Math.max(-x - side, side - y);
+    const leave = Math.min(size - x - side, size - y + side);
+    if (
+      enter > 0 &&
+      enter < leave &&
+      plane.height + TILE_H * enter < top + BELLY
+    ) {
+      return true;
+    }
+  }
+  const front = size - FRONT;
+  return x > 0 && y > 0 && x < front && y < front && plane.height < top;
+}
 
 type Popup = {
   x: number;
@@ -677,6 +743,7 @@ export class Renderer {
         x: worldX(x, y) - sprite.ax,
         y: worldY(x, y) - sprite.ay,
         tile,
+        block: { x, y, size: footprint, top: sprite.top },
       });
     };
 
@@ -861,6 +928,25 @@ export class Renderer {
       this.detail = spriteScale(dpr * zoom);
     }
     const { detail } = this;
+    // Planes wait until the first thing that hides them comes up, and are
+    // drawn right before it. The ones that nothing hides come last.
+    let waiting = flying.length;
+    const release = (depth: number, block: Block | undefined) => {
+      let kept = 0;
+      for (let index = 0; index < waiting; index++) {
+        const plane = flying[index];
+        if (
+          block
+            ? hides(block, plane)
+            : plane.height < NEAR_GROUND && depth > plane.depth
+        ) {
+          plane.draw();
+        } else {
+          flying[kept++] = plane;
+        }
+      }
+      waiting = kept;
+    };
     let staticIndex = 0;
     let dynamicIndex = 0;
     while (
@@ -885,6 +971,7 @@ export class Renderer {
               scene.network.bridges.has(item.tile) ||
               airports.has(item.tile)));
         if (!hidden) {
+          release(item.depth, item.block);
           if (scene.xray) {
             ctx.globalAlpha = XRAY_ALPHA;
           }
@@ -901,11 +988,12 @@ export class Renderer {
         }
       } else {
         dynamicIndex++;
+        release(dynamic.depth, dynamic.block);
         dynamic.draw();
       }
     }
-    for (const plane of flying) {
-      plane.draw();
+    for (let index = 0; index < waiting; index++) {
+      flying[index].draw();
     }
   }
 
@@ -1280,8 +1368,8 @@ export class Renderer {
   private collectDynamics(ctx: Ctx, scene: Scene, now: number) {
     const { size } = this.world;
     const dynamics: DynamicItem[] = [];
-    // Planes that are up in the air are drawn over everything else
-    const flying: DynamicItem[] = [];
+    // Planes and their shadows, which are drawn behind what hides them
+    const flying: Aloft[] = [];
     // Ships that are passing under a bridge: they are drawn before the
     // tracks, so that the bridge covers them
     const underBridges: DynamicItem[] = [];
@@ -1317,6 +1405,7 @@ export class Renderer {
             depth: x + y + 0.55,
             draw: () =>
               drawAirportTile(ctx, x, y, column, row, color, false, turns),
+            block: { x, y, size: 1, top: AIRPORT_TOPS[column] },
           });
         }
         continue;
@@ -1404,6 +1493,12 @@ export class Renderer {
           kind === "air"
             ? drawHangar(ctx, x, y, color, hangarTurns(side))
             : drawDepot(ctx, x, y, kind, side, color),
+        block: {
+          x,
+          y,
+          size: 1,
+          top: kind === "air" ? HANGAR_TOP : DEPOT_LOOKS[kind].height + 6,
+        },
       });
     }
 
@@ -1453,8 +1548,18 @@ export class Renderer {
         planePoint(vehicle, size, head, point);
         const { x, y, dx, dy } = point;
         const height = altitudeAt(vehicle, head) + (lifts.get(id) ?? 0);
-        (height > 0 ? flying : dynamics).push({
+        flying.push({
+          depth: x + y,
+          x,
+          y,
+          height: 0,
+          draw: () => drawPlaneShadow(ctx, x, y, height, model),
+        });
+        flying.push({
           depth: x + y + 0.6,
+          x,
+          y,
+          height,
           draw: () =>
             drawPlane(ctx, x, y, dx, dy, height, color, model, now / 1000),
         });
