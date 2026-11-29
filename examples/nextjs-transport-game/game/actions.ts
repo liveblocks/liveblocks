@@ -746,8 +746,64 @@ export function buildTrack(
     tracks.set(String(tile), companyId);
   }
   layTrack(root, track);
+  if (kind === "rail") {
+    joinDoors(root, world, companyId, track.keys());
+  }
   spend(root, companyId, cost);
   return { ok: true, cost };
+}
+
+// The ramp of a bridge and the doors of an engine shed have one way onto
+// them, so nothing has to be dragged there: track that is laid on the tile
+// in front of one joins it, whichever of the two was built first.
+function joinDoors(
+  root: Root,
+  world: World,
+  companyId: string,
+  tiles: Iterable<number>
+) {
+  const bridges = root.get("bridges");
+  const depots = root.get("depots");
+  for (const tile of tiles) {
+    for (const side of SIDES) {
+      const other = neighbor(world.size, tile, side);
+      const bridge = bridges.get(String(other));
+      if (
+        bridge?.kind === "rail" &&
+        bridge.owner === companyId &&
+        bridge.low === opposite(side)
+      ) {
+        joinRamp(root, world, companyId, other, bridge.low);
+      }
+      const depot = depots.get(String(other));
+      if (
+        depot?.kind === "rail" &&
+        depot.owner === companyId &&
+        depot.side === opposite(side)
+      ) {
+        joinShed(root, world, other, "rail", depot.side);
+      }
+    }
+  }
+}
+
+// Lays the track from the foot of a ramp, on its `low` side, onto the
+// company's railway there
+function joinRamp(
+  root: Root,
+  world: World,
+  companyId: string,
+  tile: number,
+  low: number
+) {
+  const foot = neighbor(world.size, tile, low);
+  if (foot >= 0 && root.get("rails").get(String(foot)) === companyId) {
+    const before = liveView(root, world).track(foot) & ~stubAt(opposite(low));
+    const joined = joinEnd(before, low, low);
+    if (piecesAt(joined, opposite(low))) {
+      layTrack(root, new Map([[foot, joined]]));
+    }
+  }
 }
 
 // Why a tile can't be part of a bridge, or null if it can. `tiles` is the
@@ -889,15 +945,7 @@ export function buildBridge(
     }
     const low = lows[index];
     layTrack(root, new Map([[tile, pieceBetween(low, opposite(low))]]));
-    // The company's track that leads up to the foot of the ramp joins it
-    const foot = neighbor(size, tile, low);
-    if (foot >= 0 && root.get("rails").get(String(foot)) === companyId) {
-      const before = liveView(root, world).track(foot) & ~stubAt(opposite(low));
-      const joined = joinEnd(before, low, low);
-      if (piecesAt(joined, opposite(low))) {
-        layTrack(root, new Map([[foot, joined]]));
-      }
-    }
+    joinRamp(root, world, companyId, tile, low);
   });
   spend(root, companyId, cost);
   return { ok: true, cost };
@@ -1264,17 +1312,23 @@ function sellOff(root: Root, vehicleId: string) {
 }
 
 // Takes a tile of railway away, along with its signal, and with what
-// joined the tiles around it onto it
+// joined the tiles around it onto it. The track on a ramp stays as it is:
+// it can only run straight up the ramp, and joins what is laid at its foot
+// next.
 function removeRail(root: Root, size: number, tile: number) {
   const key = String(tile);
   const railPieces = root.get("railPieces");
+  const bridges = root.get("bridges");
   root.get("rails").delete(key);
   root.get("signals").delete(key);
   railPieces.delete(key);
   for (const side of SIDES) {
     const other = String(neighbor(size, tile, side));
     const track = railPieces.get(other) ?? 0;
-    if (sidesOf(track) & opposite(side)) {
+    if (
+      sidesOf(track) & opposite(side) &&
+      bridges.get(other)?.low === undefined
+    ) {
       railPieces.set(other, withoutSide(track, opposite(side)));
     }
   }
