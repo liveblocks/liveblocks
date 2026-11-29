@@ -2459,11 +2459,12 @@ const SIGNAL_TURN = -Math.PI / 5;
 
 // A signal: a narrow traffic light on a pole, turned to face the trains
 // that it is for, which are going the way of (trainX, trainY). From the
-// front it shows its two lights, from behind only its black back. Path
-// signals have a thin white rim around the lights. One-way ones also have
-// a no-entry sign on the pole, which faces the other way: it is for the
-// trains that come from behind. All of it is drawn in perspective, as it
-// stands across the track.
+// front it shows its lights, from behind only its black back. A block
+// signal has a single lamp, which is green or red. The others have a green
+// one under a red one, and a thin white rim around them. One-way ones also
+// have a no-entry sign on the pole, which faces the other way: it is for
+// the trains that come from behind. All of it is drawn in perspective, as
+// it stands across the track.
 function drawSignal(
   ctx: Ctx,
   x: number,
@@ -2543,15 +2544,30 @@ function drawSignal(
       "#f4f4f5"
     );
   }
+  const single = kind === "block";
   const head = () =>
-    orientedBox(ctx, x, y, dx, dy, 0.07, HEAD_WIDTH, 13.5, 23.5, "#1d1f23");
+    orientedBox(
+      ctx,
+      x,
+      y,
+      dx,
+      dy,
+      0.07,
+      HEAD_WIDTH,
+      single ? 14.5 : 13.5,
+      single ? 21.5 : 23.5,
+      "#1d1f23"
+    );
+  const lamps: (readonly [height: number, color: string])[] = single
+    ? [[18, green ? "#46f06f" : "#ff3b30"]]
+    : [
+        [16.4, green ? "#46f06f" : "#173f20"],
+        [20.9, green ? "#4d1a17" : "#ff3b30"],
+      ];
   // The lights stick out of the front a little, so a signal that is seen
   // from behind still shows a sliver of them past its edge
   const lights = () => {
-    for (const [height, color] of [
-      [16.4, green ? "#46f06f" : "#173f20"],
-      [20.9, green ? "#4d1a17" : "#ff3b30"],
-    ] as const) {
+    for (const [height, color] of lamps) {
       orientedBox(
         ctx,
         x - dx * 0.055,

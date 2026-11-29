@@ -120,8 +120,9 @@ function RoadIcon({ className }: { className?: string }) {
   );
 }
 
-// A traffic light on a pole, like the signals on the map. Path signals have
-// a board behind the lights, and one-way ones a no-entry sign under them.
+// A light on a pole, like the signals on the map. A block signal has one
+// lamp, which is green or red. Path signals have two, with a board behind
+// them, and one-way ones a no-entry sign under them.
 function SignalIcon({
   className,
   kind,
@@ -131,7 +132,7 @@ function SignalIcon({
 }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden className={className}>
-      <rect x="11" y="14" width="2" height="9" fill="currentColor" />
+      <rect x="11" y="11" width="2" height="12" fill="currentColor" />
       {kind !== "block" ? (
         <rect
           x="5.5"
@@ -142,9 +143,18 @@ function SignalIcon({
           stroke="currentColor"
         />
       ) : null}
-      <rect x="8" y="2" width="8" height="12" rx="1" fill="#17181b" />
-      <circle cx="12" cy="5.2" r="2.1" fill="#ff3b30" />
-      <circle cx="12" cy="10.8" r="2.1" fill="#46f06f" />
+      {kind === "block" ? (
+        <>
+          <rect x="7.5" y="3" width="9" height="9" rx="1" fill="#17181b" />
+          <circle cx="12" cy="7.5" r="2.7" fill="#46f06f" />
+        </>
+      ) : (
+        <>
+          <rect x="8" y="2" width="8" height="12" rx="1" fill="#17181b" />
+          <circle cx="12" cy="5.2" r="2.1" fill="#ff3b30" />
+          <circle cx="12" cy="10.8" r="2.1" fill="#46f06f" />
+        </>
+      )}
       {kind === "oneway" ? (
         <>
           <circle cx="12" cy="19" r="4" fill="#d92d20" />
