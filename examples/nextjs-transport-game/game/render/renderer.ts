@@ -117,6 +117,10 @@ export type Scene = {
     tiles: number[];
     bad: ReadonlySet<number>;
     tone: "build" | "remove";
+    // A railway that is being dragged shows as the line that it would lay,
+    // from tile to tile in order: on a diagonal it cuts the corners of its
+    // tiles, which marked whole would look like a zigzag
+    line?: boolean;
   } | null;
   // The first station picked for a vehicle that is being bought
   routeFrom: number | null;
@@ -1693,7 +1697,39 @@ export class Renderer {
       );
     }
 
-    if (scene.preview) {
+    if (scene.preview?.line && scene.preview.tiles.length > 1) {
+      const { tiles, bad } = scene.preview;
+      // Through each tile from the edge that it shares with the tile
+      // before to the one that it shares with the tile after, and from
+      // and to the middle of the tiles at the two ends
+      const middle = (index: number, other: number) => {
+        const a = tiles[index];
+        const b = tiles[Math.max(0, Math.min(tiles.length - 1, other))];
+        const x = ((a % size) + (b % size)) / 2 + 0.5;
+        const y = (Math.floor(a / size) + Math.floor(b / size)) / 2 + 0.5;
+        return [worldX(x, y), worldY(x, y)] as const;
+      };
+      ctx.lineJoin = "round";
+      let index = 0;
+      while (index < tiles.length) {
+        const wrong = bad.has(tiles[index]);
+        ctx.beginPath();
+        ctx.moveTo(...middle(index, index - 1));
+        while (index < tiles.length && bad.has(tiles[index]) === wrong) {
+          ctx.lineTo(...middle(index, index + 1));
+          index++;
+        }
+        ctx.lineWidth = TILE_H * 0.44 + 2 / zoom;
+        ctx.strokeStyle = wrong
+          ? "rgba(185, 28, 28, 0.9)"
+          : "rgba(21, 128, 61, 0.9)";
+        ctx.stroke();
+        ctx.lineWidth = TILE_H * 0.44;
+        ctx.strokeStyle = wrong ? "#f58a8a" : "#93ecaf";
+        ctx.stroke();
+      }
+      ctx.lineJoin = "miter";
+    } else if (scene.preview) {
       for (const tile of scene.preview.tiles) {
         const bad =
           scene.preview.tone === "remove" || scene.preview.bad.has(tile);

@@ -690,7 +690,12 @@ export function MapCanvas(props: Props) {
         (each) => tooExpensive || trackProblem(world, view, tool, each)
       )
     );
-    scene.current.preview = { tiles, bad, tone: "build" };
+    scene.current.preview = {
+      tiles,
+      bad,
+      tone: "build",
+      line: tool === "rail",
+    };
     onDragPlan({
       tiles: plan.missing.length,
       cost: plan.cost,
