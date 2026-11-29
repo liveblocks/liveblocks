@@ -1961,11 +1961,13 @@ export function recordStats(
 // were. Only this and a new map write `version`: `initialStorage` leaves it
 // out, as Liveblocks adds what is missing from it to an existing room too.
 // Returns whether anything had to be done.
+//
+// Every client calls this when it has loaded the room, also when the room is
+// up to date already. Two players who open an old room at the same moment
+// each add an empty `railPieces` of their own, of which only one stays: the
+// player whose map is dropped may be the one who converted the track. So
+// track without pieces is always converted, whatever `version` says.
 export function upgradeStorage(root: Root, size: number) {
-  if (root.get("version") === STORAGE_VERSION) {
-    return false;
-  }
-
   if (!root.get("railPieces")) {
     root.set("railPieces", new LiveMap());
   }
@@ -2007,6 +2009,7 @@ export function upgradeStorage(root: Root, size: number) {
       sheds.set(exit, (sheds.get(exit) ?? 0) | opposite(depot.side));
     }
   }
+  let converted = false;
   for (const key of rails.keys()) {
     if (railPieces.has(key)) {
       continue;
@@ -2019,6 +2022,10 @@ export function upgradeStorage(root: Root, size: number) {
       }
     }
     railPieces.set(key, track === 0 ? stubAt(sides) : track);
+    converted = true;
+  }
+  if (root.get("version") === STORAGE_VERSION) {
+    return converted;
   }
 
   for (const vehicle of root.get("vehicles").values()) {

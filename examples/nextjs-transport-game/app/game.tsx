@@ -243,10 +243,9 @@ export function Game() {
     ({ storage }) => upgradeStorage(storage, size),
     [size]
   );
+  // Also when the room is up to date: see `upgradeStorage`
   useEffect(() => {
-    if (version !== STORAGE_VERSION) {
-      room.history.disable(upgrade);
-    }
+    room.history.disable(upgrade);
   }, [room, version, upgrade]);
 
   return version === STORAGE_VERSION ? (
