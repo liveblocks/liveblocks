@@ -102,6 +102,10 @@ type Props = {
   theme: Theme;
   // Whether buildings and trees are see-through
   xray: boolean;
+  // How many quarter turns the airport that is being placed is turned
+  turns: number;
+  // The side that the depot that is being placed would face
+  facing: number | null;
   focus: Focus;
   // What the map is drawn with, for the cameras in vehicle windows
   view: RefObject<MapView | null>;
@@ -131,8 +135,10 @@ type Drag = {
   lastTile: number;
   tiles: number[];
   // Whether the corner of the line being dragged is on its other side,
-  // which it is for as long as Alt (Option) is held
+  // which it is for as long as Alt (Option) is held, or the other way
+  // around once R has turned it
   flipped: boolean;
+  turned: boolean;
 };
 
 // How far out the map can be zoomed: far enough to see a good part of it,
@@ -207,6 +213,7 @@ export function MapCanvas(props: Props) {
     cursors: [],
     clock: props.clock,
     xray: props.xray,
+    facing: props.facing,
   });
 
   useEffect(() => {
@@ -224,17 +231,18 @@ export function MapCanvas(props: Props) {
       highlightedVehicle: props.highlightedVehicle,
       clock: props.clock,
       xray: props.xray,
+      facing: props.facing,
     });
   });
 
   // What the pointer is over can change under it, and so can the tool
-  const { tool, network, stations, balance } = props;
+  const { tool, network, stations, balance, turns } = props;
   useEffect(() => {
     if (!drag.current) {
       scene.current.preview = null;
       previewAirport();
     }
-  }, [tool, network, stations, balance]);
+  }, [tool, network, stations, balance, turns]);
 
   const clampCamera = () => {
     const { size } = latest.current.world;
@@ -441,8 +449,11 @@ export function MapCanvas(props: Props) {
       }
       // Otherwise the key opens the browser's menu on some systems
       event.preventDefault();
-      if (current.flipped !== event.altKey && current.lastTile >= 0) {
-        current.flipped = event.altKey;
+      flip(current, event.altKey !== current.turned);
+    };
+    const flip = (current: Drag, flipped: boolean) => {
+      if (current.flipped !== flipped && current.lastTile >= 0) {
+        current.flipped = flipped;
         updateLine(current, current.lastTile);
       }
     };
@@ -454,6 +465,14 @@ export function MapCanvas(props: Props) {
       if (event.key in PAN_KEYS) {
         pressedKeys.current.add(event.key);
         event.preventDefault();
+      }
+      if (
+        event.key.toLowerCase() === "r" &&
+        !event.repeat &&
+        drag.current?.mode === "line"
+      ) {
+        drag.current.turned = !drag.current.turned;
+        flip(drag.current, !drag.current.flipped);
       }
       if (event.key === "Escape" && drag.current?.mode === "line") {
         drag.current = null;
@@ -572,13 +591,13 @@ export function MapCanvas(props: Props) {
   // An airport shows where it would stand before it is built, as it covers
   // more than the tile under the pointer
   const previewAirport = () => {
-    const { world, tool, network, stations, balance } = latest.current;
+    const { world, tool, network, stations, balance, turns } = latest.current;
     const { hover } = scene.current;
     if (tool !== "air-station" || hover === null) {
       return;
     }
     const view = snapshotView(network, stations);
-    const plan = airportPlan(world, view, hover);
+    const plan = airportPlan(world, view, hover, turns);
     // Too close to the edge of the map, there is only the one tile to show
     const tiles = plan.tiles.length > 0 ? plan.tiles : [hover];
     const all = plan.cost > balance || plan.tiles.length === 0;
@@ -731,6 +750,7 @@ export function MapCanvas(props: Props) {
       lastTile: -1,
       tiles: [],
       flipped: event.altKey,
+      turned: false,
     };
     if (mode === "line" && tile !== null) {
       updateLine(drag.current, tile);
@@ -769,7 +789,7 @@ export function MapCanvas(props: Props) {
     }
 
     if (current.mode === "line") {
-      const flipped = event.altKey;
+      const flipped = event.altKey !== current.turned;
       if (
         tile !== null &&
         (tile !== current.lastTile || flipped !== current.flipped)

@@ -35,7 +35,7 @@ import {
   tileDistance,
   trackCost,
 } from "./economy";
-import { airportTiles, hangarOf } from "./air";
+import { airportOf, airportTiles, hangarOf } from "./air";
 import { modelOf, priceOf } from "./motion";
 import {
   bridgeTiles,
@@ -553,6 +553,20 @@ export function depotSides(
   });
 }
 
+// The side that a new depot on `tile` would face: the first that it can,
+// or the one that many further around for every time that the player has
+// turned it. Null if there is nothing next to the tile for it to face.
+export function depotFacing(
+  world: World,
+  view: TileView,
+  kind: GroundTransport,
+  tile: number,
+  turns = 0
+) {
+  const sides = depotSides(world, view, kind, tile);
+  return sides.length > 0 ? sides[turns % sides.length] : null;
+}
+
 export function depotProblem(
   world: World,
   view: TileView,
@@ -1066,10 +1080,16 @@ export function airportProblem(world: World, view: TileView, tile: number) {
     : null;
 }
 
-// The airport that would be built with the pointer on `anchor`: its tiles,
-// what it would cost, and why it can't be built, if it can't
-export function airportPlan(world: World, view: TileView, anchor: number) {
-  const tiles = airportTiles(world.size, anchor);
+// The airport that would be built with the pointer on `anchor`, turned
+// `turns` quarter turns: its tiles, what it would cost, and why it can't be
+// built, if it can't
+export function airportPlan(
+  world: World,
+  view: TileView,
+  anchor: number,
+  turns = 0
+) {
+  const tiles = airportTiles(world.size, anchor, turns);
   let problem: string | null =
     tiles.length === 0 ? "That's too close to the edge of the map" : null;
   let cost = TRANSPORT.air.stationCost;
@@ -1088,7 +1108,8 @@ export function buildAirport(
   world: World,
   companyId: string,
   anchor: number,
-  now: number
+  now: number,
+  turns = 0
 ): ActionResult {
   if (!root.get("companies").has(companyId)) {
     return fail("Your company isn't ready yet");
@@ -1096,7 +1117,8 @@ export function buildAirport(
   const { tiles, cost, problem } = airportPlan(
     world,
     liveView(root, world),
-    anchor
+    anchor,
+    turns
   );
   if (problem) {
     return fail(problem);
@@ -1123,7 +1145,7 @@ export function buildAirport(
       root.get("depots").set(String(tile), {
         owner: companyId,
         kind: "air",
-        side: SOUTH,
+        side: sideToward(size, hangar, tiles[tiles.length - 1]),
         builtAt: now,
       });
       continue;
@@ -1183,7 +1205,8 @@ export function buildDepot(
   companyId: string,
   kind: GroundTransport,
   tile: number,
-  now: number
+  now: number,
+  turns = 0
 ): ActionResult {
   if (!root.get("companies").has(companyId)) {
     return fail("Your company isn't ready yet");
@@ -1221,8 +1244,9 @@ export function buildDepot(
   if (cost > liveBalance(root, companyId)) {
     return fail("Not enough money");
   }
-  depots.set(key, { owner: companyId, kind, side: sides[0], builtAt: now });
-  joinShed(root, world, tile, kind, sides[0]);
+  const side = sides[turns % sides.length];
+  depots.set(key, { owner: companyId, kind, side, builtAt: now });
+  joinShed(root, world, tile, kind, side);
   spend(root, companyId, cost);
   return { ok: true, cost };
 }
@@ -1437,8 +1461,11 @@ export function bulldoze(
       }
       // All of an airport goes, with its hangar, and the planes that were
       // flying to it or waiting inside are sold
-      const airport = liveStations(root, size).at(depot ? tile - 1 : tile);
-      const hangar = airport ? hangarOf(airport.tiles) : tile;
+      const airport = liveStations(root, size).at(
+        depot ? neighbor(size, tile, depot.side) : tile
+      );
+      const layout = airport ? airportOf(size, airport.tiles) : null;
+      const hangar = layout ? hangarOf(layout.tiles) : tile;
       const keys = new Set(airport?.tiles.map(String));
       for (const [id, vehicle] of [...vehicles.entries()]) {
         if (

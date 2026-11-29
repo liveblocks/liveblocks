@@ -1,43 +1,103 @@
 import { AIRPORT_DEPTH, AIRPORT_MARGIN, AIRPORT_WIDTH } from "./constants";
 
+// An airport is a row of four tiles with its terminal, its tower and its
+// hangar, and its runway beside it. It can stand four ways. `turns` is how
+// many quarter turns clockwise it is from the way with the hangar at the
+// east end of the back row and the runway to the south of it. The steps
+// from one tile along the runway, and from the back row to the runway, as
+// steps in x and y:
+const ALONG: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+  [0, -1],
+];
+const ACROSS: readonly (readonly [number, number])[] = [
+  [0, 1],
+  [-1, 0],
+  [0, -1],
+  [1, 0],
+];
+
 // The tiles that an airport would cover, for the tile of it that the
-// pointer is on: row by row, from its back corner. None if that is too
-// close to the edge of the map.
-export function airportTiles(size: number, anchor: number) {
-  const x = (anchor % size) - 1;
-  const y = Math.floor(anchor / size) - 1;
+// pointer is on: its back row and then its runway, both from the end away
+// from the hangar. None if that is too close to the edge of the map.
+export function airportTiles(size: number, anchor: number, turns = 0) {
+  const [ux, uy] = ALONG[turns & 3];
+  const [vx, vy] = ACROSS[turns & 3];
+  const x = (anchor % size) - ux - vx;
+  const y = Math.floor(anchor / size) - uy - vy;
   const tiles: number[] = [];
-  if (
-    x < AIRPORT_MARGIN ||
-    y < AIRPORT_MARGIN ||
-    x + AIRPORT_WIDTH > size - AIRPORT_MARGIN ||
-    y + AIRPORT_DEPTH > size - AIRPORT_MARGIN
-  ) {
-    return tiles;
-  }
   for (let row = 0; row < AIRPORT_DEPTH; row++) {
     for (let column = 0; column < AIRPORT_WIDTH; column++) {
-      tiles.push((y + row) * size + x + column);
+      const tx = x + column * ux + row * vx;
+      const ty = y + column * uy + row * vy;
+      if (
+        tx < AIRPORT_MARGIN ||
+        ty < AIRPORT_MARGIN ||
+        tx >= size - AIRPORT_MARGIN ||
+        ty >= size - AIRPORT_MARGIN
+      ) {
+        return [];
+      }
+      tiles.push(ty * size + tx);
     }
   }
   return tiles;
 }
 
-// The tile of an airport that its hangar stands on, at the end of its back
-// row. It is a depot, and the other tiles are a station. `tiles` are the
-// tiles of the airport, or of that station: either way the first is its
-// back corner.
-export function hangarOf(tiles: readonly number[]) {
-  return tiles[0] + AIRPORT_WIDTH - 1;
+export type Airport = {
+  // All of its tiles, in the order of `airportTiles`
+  tiles: readonly number[];
+  turns: number;
+};
+
+const airports = new WeakMap<readonly number[], Airport | null>();
+
+// The airport that the tiles of a station of planes are part of. The
+// station is all of the airport but its hangar, which is a depot, and
+// which way the airport stands shows from the corner that the station
+// leaves out. Null for tiles that aren't an airport's.
+export function airportOf(size: number, station: readonly number[]) {
+  let airport = airports.get(station);
+  if (airport !== undefined) {
+    return airport;
+  }
+  airport = null;
+  for (let turns = 0; turns < 4 && airport === null; turns++) {
+    const [ux, uy] = ALONG[turns];
+    const [vx, vy] = ACROSS[turns];
+    // Its back corner away from the hangar is one of the station's tiles
+    for (const corner of station) {
+      const tiles = airportTiles(
+        size,
+        corner + ux + vx + (uy + vy) * size,
+        turns
+      );
+      if (
+        tiles.length === station.length + 1 &&
+        !station.includes(hangarOf(tiles)) &&
+        station.every((tile) => tiles.includes(tile))
+      ) {
+        airport = { tiles, turns };
+        break;
+      }
+    }
+  }
+  airports.set(station, airport);
+  return airport;
 }
 
-// The tiles of its runway, from west to east
-export function runwayOf(size: number, tiles: readonly number[]) {
-  const runway: number[] = [];
-  for (let column = 0; column < AIRPORT_WIDTH; column++) {
-    runway.push(tiles[0] + size + column);
-  }
-  return runway;
+// The tile of an airport that its hangar stands on, at the end of its back
+// row. It is a depot, and the other tiles are a station. `tiles` are the
+// tiles of the airport, as `airportTiles` and `airportOf` give them.
+export function hangarOf(tiles: readonly number[]) {
+  return tiles[AIRPORT_WIDTH - 1];
+}
+
+// The tiles of its runway, from the end away from the hangar
+export function runwayOf(tiles: readonly number[]) {
+  return tiles.slice(AIRPORT_WIDTH);
 }
 
 // The eight ways a plane can head, clockwise from east, as steps in x and y
@@ -51,17 +111,16 @@ const HEADINGS: readonly (readonly [number, number])[] = [
   [0, -1],
   [1, -1],
 ];
-const EAST = 0;
-const WEST = 4;
 // How far a plane flies straight on after its runway, in tiles
 const RUN_UP = 2;
 // How far out a plane lines up with the runway that it is going to land on,
 // in tiles. That is where it is given the runway, or sent around again.
 const FINAL = 6;
-// How many steps each of the eight legs of a lap around takes
-const HOLD = 2;
+// How many steps each of the four diagonal legs of a lap around takes. The
+// four straight ones between them take one less.
+const HOLD = 3;
 // How many tiles of a path a lap around is: a step on a diagonal is two
-export const LAP = 12 * HOLD;
+export const LAP = 12 * HOLD - 4;
 // What a turn counts as, in tiles, so that planes would rather fly straight
 const TURN = 0.3;
 
@@ -73,7 +132,7 @@ const MAX_ROUTES = 500;
 // end of its runway and takes off, flies in straight lines and diagonals
 // that it turns between by half a right angle at a time, lines up with the
 // other runway some way out, and comes down to stop at its far end. `from`
-// and `to` are the tiles of the two airports.
+// and `to` are the tiles of the stations of the two airports.
 export function flightPath(
   size: number,
   at: number,
@@ -86,7 +145,12 @@ export function flightPath(
   const key = `${size} ${at} ${from[0]} ${to[0]}`;
   let route = routes.get(key);
   if (route === undefined) {
-    route = findFlightPath(size, at, runwayOf(size, from), runwayOf(size, to));
+    const here = airportOf(size, from);
+    const there = airportOf(size, to);
+    route =
+      here && there
+        ? findFlightPath(size, at, runwayOf(here.tiles), runwayOf(there.tiles))
+        : null;
     if (routes.size >= MAX_ROUTES) {
       routes.clear();
     }
@@ -103,28 +167,46 @@ export function fixOf(path: readonly number[]) {
   return fix > 0 ? fix : path.length - 1;
 }
 
-// The sides that a plane at (x, y), lined up with a runway to its east
-// (`toward` 1) or its west (-1), can go around on while it waits for the
-// runway: to the south (1) or to the north (-1), where the map has room
-function sidesAt(size: number, x: number, y: number, toward: number) {
-  const back = x - 2 * HOLD * toward;
-  const on = x + HOLD * toward;
-  if (Math.min(back, on) < 0 || Math.max(back, on) >= size) {
-    return [];
-  }
-  return [1, -1].filter((side) => {
-    const far = y + 3 * HOLD * side;
-    return far >= 0 && far < size;
-  });
+// A step from a tile to the one next to it, as steps in x and y
+function stepOf(step: number): readonly [number, number] {
+  return Math.abs(step) === 1 ? [step, 0] : [0, Math.sign(step)];
 }
 
+// The sides that a plane at (x, y), lined up with a runway that is `toward`
+// of it, can go around on while it waits for the runway: to the south or
+// the east of its line (1) or to the north or the west of it (-1), where
+// the map has room
+function sidesAt(
+  size: number,
+  x: number,
+  y: number,
+  [tx, ty]: readonly [number, number]
+) {
+  const inside = (ahead: number, aside: number) => {
+    const px = x + ahead * tx + aside * Math.abs(ty);
+    const py = y + ahead * ty + aside * Math.abs(tx);
+    return px >= 0 && py >= 0 && px < size && py < size;
+  };
+  return [1, -1].filter(
+    (side) =>
+      inside(1 - 2 * HOLD, 0) &&
+      inside(HOLD, 0) &&
+      inside(1 - 2 * HOLD, (3 * HOLD - 1) * side) &&
+      inside(HOLD, (3 * HOLD - 1) * side)
+  );
+}
+
+// `toward` is the step from `fix` to the next tile of the way in
 export function holdingSides(size: number, fix: number, toward: number) {
-  return sidesAt(size, fix % size, Math.floor(fix / size), toward);
+  return sidesAt(size, fix % size, Math.floor(fix / size), stepOf(toward));
 }
 
 // A lap around for a plane that isn't given the runway at `fix`: eight
-// legs that bring it back to where it was, heading the same way. Like the
-// way in to the runway, it starts with a tile straight on, so nothing
+// legs that bring it back to where it was, heading the same way. Every
+// other one is a diagonal, which starts with a step the way that the leg
+// before it went. That makes all eight about as long on the ground, so
+// that the plane turns as much all the way around, and the lap starts with
+// a tile straight on like the way in to the runway does, so that nothing
 // changes for a plane that is nearly there. The tiles after `fix`, up to
 // `fix` again.
 export function holdingLap(
@@ -133,27 +215,28 @@ export function holdingLap(
   toward: number,
   side: number
 ) {
+  const [tx, ty] = stepOf(toward);
+  const ahead = tx + ty * size;
+  const aside = (Math.abs(ty) + Math.abs(tx) * size) * side;
   const legs = [
-    [toward, side],
-    [0, side],
-    [-toward, side],
-    [-toward, 0],
-    [-toward, -side],
-    [0, -side],
-    [toward, -side],
-    [toward, 0],
+    [ahead, aside],
+    [aside],
+    [aside, -ahead],
+    [-ahead],
+    [-ahead, -aside],
+    [-aside],
+    [-aside, ahead],
+    [ahead],
   ];
-  let x = fix % size;
-  let y = Math.floor(fix / size);
+  let tile = fix;
   const lap: number[] = [];
-  for (const [dx, dy] of legs) {
-    for (let step = 0; step < HOLD; step++) {
-      x += dx;
-      if (dx !== 0 && dy !== 0) {
-        lap.push(y * size + x);
+  for (const steps of legs) {
+    const length = steps.length > 1 ? HOLD : HOLD - 1;
+    for (let step = 0; step < length; step++) {
+      for (const each of steps) {
+        tile += each;
+        lap.push(tile);
       }
-      y += dy;
-      lap.push(y * size + x);
     }
   }
   return lap;
@@ -186,26 +269,31 @@ function findFlightPath(
     return null;
   }
   // Down the runway, toward the end that is further away
-  const west = index >= runway.length / 2;
-  const path = west
+  const back = index >= runway.length / 2;
+  const path = back
     ? runway.slice(0, index + 1).reverse()
     : runway.slice(index);
-  const step = west ? -1 : 1;
+  const step = (runway[1] - runway[0]) * (back ? -1 : 1);
   for (let ahead = 0; ahead < RUN_UP; ahead++) {
     path.push(path[path.length - 1] + step);
   }
+  const headingOf = (step: number) => {
+    const [dx, dy] = stepOf(step);
+    return HEADINGS.findIndex((each) => each[0] === dx && each[1] === dy);
+  };
 
-  // Either way onto the other runway: from the west of it heading east, or
-  // from the east of it heading west. Only from where there is room to go
-  // around, which close to the edge of the map is one of the two.
-  const last = goal.length - 1;
-  const row = Math.floor(goal[0] / size);
+  // Either way onto the other runway: in line with it from beyond either
+  // of its ends. Only from where there is room to go around, which close to
+  // the edge of the map is one of the two.
   const goals = new Map<number, readonly number[]>();
-  if (sidesAt(size, (goal[0] % size) - FINAL, row, 1).length > 0) {
-    goals.set((goal[0] - FINAL) * 8 + EAST, goal);
-  }
-  if (sidesAt(size, (goal[last] % size) + FINAL, row, -1).length > 0) {
-    goals.set((goal[last] + FINAL) * 8 + WEST, [...goal].reverse());
+  for (const landing of [goal, [...goal].reverse()]) {
+    const toward = landing[1] - landing[0];
+    const [tx, ty] = stepOf(toward);
+    const x = (landing[0] % size) - FINAL * tx;
+    const y = Math.floor(landing[0] / size) - FINAL * ty;
+    if (sidesAt(size, x, y, [tx, ty]).length > 0) {
+      goals.set((y * size + x) * 8 + headingOf(toward), landing);
+    }
   }
   if (goals.size === 0) {
     return null;
@@ -226,7 +314,7 @@ function findFlightPath(
   };
 
   // The shortest way there, over states of a tile and a heading
-  const start = path[path.length - 1] * 8 + (west ? WEST : EAST);
+  const start = path[path.length - 1] * 8 + headingOf(step);
   const cost = new Map([[start, 0]]);
   const previous = new Map<number, number>();
   const open: [estimate: number, state: number][] = [[0, start]];
@@ -290,7 +378,7 @@ function findFlightPath(
     path.push(state >> 3);
   }
   const landing = goals.get(found)!;
-  const toward = landing[0] > path[path.length - 1] ? 1 : -1;
+  const toward = landing[1] - landing[0];
   for (let ahead = 1; ahead < FINAL; ahead++) {
     path.push(path[path.length - 1] + toward);
   }

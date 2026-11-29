@@ -1,5 +1,6 @@
-import { hangarOf } from "../air";
+import { airportOf, hangarOf, runwayOf } from "../air";
 import {
+  AIRPORT_DEPTH,
   AIRPORT_WIDTH,
   BUILDINGS,
   CARGO,
@@ -134,7 +135,15 @@ export type Scene = {
   clock: Clock;
   // Buildings are see-through, to show the stations and tracks behind them
   xray: boolean;
+  // The side that a depot would face if it were built on the tile under
+  // the pointer
+  facing?: number | null;
 };
+
+// How many quarter turns an airport is turned, from the side of its hangar
+// that its runway is on
+const hangarTurns = (side: number) =>
+  side === WEST ? 1 : side === NORTH ? 2 : side === EAST ? 3 : 0;
 
 type StaticItem = {
   depth: number;
@@ -1210,8 +1219,8 @@ export class Renderer {
         continue;
       }
       if (station.kind === "air") {
-        const [column, row] = this.airportPlace(scene, tile);
-        drawAirportTile(ctx, x, y, column, row, color, true);
+        const [column, row, turns] = this.airportPlace(scene, tile);
+        drawAirportTile(ctx, x, y, column, row, color, true, turns);
         continue;
       }
       tileDiamond(ctx, x, y, 1);
@@ -1233,19 +1242,24 @@ export class Renderer {
           AIRPORT_WIDTH - 1,
           0,
           color,
-          true
+          true,
+          hangarTurns(depot.side)
         );
       }
     }
   }
 
-  // Where in its airport a tile is: its column and its row
+  // Where in its airport a tile is: its column and its row, and how many
+  // quarter turns the airport is turned
   private airportPlace(scene: Scene, tile: number) {
     const { size } = this.world;
-    const origin = groupStations(scene.stations, size).at(tile)?.tile ?? tile;
+    const station = groupStations(scene.stations, size).at(tile);
+    const airport = station ? airportOf(size, station.tiles) : null;
+    const index = airport?.tiles.indexOf(tile) ?? 0;
     return [
-      (tile % size) - (origin % size),
-      Math.floor(tile / size) - Math.floor(origin / size),
+      index % AIRPORT_WIDTH,
+      Math.floor(index / AIRPORT_WIDTH),
+      airport?.turns ?? 0,
     ] as const;
   }
 
@@ -1297,11 +1311,12 @@ export class Renderer {
       const { kind } = station;
       const color = colorOf(station.owner);
       if (kind === "air") {
-        const [column, row] = this.airportPlace(scene, tile);
+        const [column, row, turns] = this.airportPlace(scene, tile);
         if (row === 0) {
           dynamics.push({
             depth: x + y + 0.55,
-            draw: () => drawAirportTile(ctx, x, y, column, row, color, false),
+            draw: () =>
+              drawAirportTile(ctx, x, y, column, row, color, false, turns),
           });
         }
         continue;
@@ -1387,7 +1402,7 @@ export class Renderer {
         depth: x + y + 1,
         draw: () =>
           kind === "air"
-            ? drawHangar(ctx, x, y, color)
+            ? drawHangar(ctx, x, y, color, hangarTurns(side))
             : drawDepot(ctx, x, y, kind, side, color),
       });
     }
@@ -1740,6 +1755,44 @@ export class Renderer {
           bad ? "rgba(239, 68, 68, 0.45)" : "rgba(74, 222, 128, 0.5)"
         );
       }
+      const { tiles } = scene.preview;
+      if (
+        scene.tool === "air-station" &&
+        tiles.length === AIRPORT_WIDTH * AIRPORT_DEPTH
+      ) {
+        // Which way the airport would stand: its runway and its hangar
+        const runway = runwayOf(tiles);
+        const end = (index: number, beyond: number) => {
+          const tile = runway[index];
+          const other = runway[index === 0 ? 1 : index - 1];
+          const x = (tile % size) + 0.5 + ((tile - other) % size) * beyond;
+          const y =
+            Math.floor(tile / size) +
+            0.5 +
+            Math.round((tile - other) / size) * beyond;
+          return [worldX(x, y), worldY(x, y)] as const;
+        };
+        ctx.beginPath();
+        ctx.moveTo(...end(0, 0.35));
+        ctx.lineTo(...end(runway.length - 1, 0.35));
+        ctx.lineWidth = TILE_H * 0.5;
+        ctx.strokeStyle = "rgba(38, 44, 52, 0.7)";
+        ctx.stroke();
+        ctx.setLineDash([TILE_H * 0.3, TILE_H * 0.3]);
+        ctx.lineWidth = TILE_H * 0.06;
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const hangar = hangarOf(tiles);
+        tileDiamond(
+          ctx,
+          hangar % size,
+          Math.floor(hangar / size),
+          TILE_H * 0.2
+        );
+        ctx.fillStyle = "rgba(38, 44, 52, 0.7)";
+        ctx.fill();
+      }
     }
 
     const routeFrom =
@@ -1792,6 +1845,24 @@ export class Renderer {
         2,
         "rgba(255, 255, 255, 0.18)"
       );
+      if (scene.facing) {
+        // From the middle of the tile to the side that the depot's doors
+        // would be on
+        const x = (scene.hover % size) + 0.5;
+        const y = Math.floor(scene.hover / size) + 0.5;
+        const dx =
+          scene.facing === EAST ? 0.5 : scene.facing === WEST ? -0.5 : 0;
+        const dy =
+          scene.facing === SOUTH ? 0.5 : scene.facing === NORTH ? -0.5 : 0;
+        ctx.beginPath();
+        ctx.moveTo(worldX(x, y), worldY(x, y));
+        ctx.lineTo(worldX(x + dx, y + dy), worldY(x + dx, y + dy));
+        ctx.lineCap = "round";
+        ctx.lineWidth = TILE_H * 0.22;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+        ctx.lineCap = "butt";
+      }
     }
   }
 

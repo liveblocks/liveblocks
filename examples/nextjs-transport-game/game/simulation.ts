@@ -238,7 +238,7 @@ export function advance(
         return -1;
       }
       const airport = stations.at(tile);
-      return airport?.kind === "air" ? (airport.tiles[0] + size) * 8 + 4 : -1;
+      return airport?.kind === "air" ? airport.tiles[0] * 8 + 4 : -1;
     }
     const heading = headingAt(size, vehicle.path, index);
     if (isOnBridge(network, vehicle.kind, tile, heading)) {

@@ -32,7 +32,9 @@ import {
   cloneVehicle,
   clockOf,
   depotCost,
+  depotFacing,
   depotProblem,
+  depotSides,
   ensureCompany,
   type Order,
   recordStats,
@@ -378,6 +380,9 @@ function Board() {
   const [choosingMap, setChoosingMap] = useState(false);
   // Buildings and trees are see-through, for this player only
   const [xray, setXray] = useState(false);
+  // How many quarter turns what is being placed is turned: an airport, or
+  // the side that a depot faces
+  const [turns, setTurns] = useState(0);
   // Where the map was last asked to go, e.g. to an industry picked in a list
   const [focus, setFocus] = useState<Focus>(null);
   const [highlightedVehicle, setHighlightedVehicle] = useState<string | null>(
@@ -540,7 +545,7 @@ function Board() {
   );
 
   const placeDepot = useMutation(
-    ({ storage, self }, kind: GroundTransport, tile: number) => {
+    ({ storage, self }, kind: GroundTransport, tile: number, turns: number) => {
       const { company: id } = self.presence;
       return id === null
         ? NO_COMPANY
@@ -550,18 +555,26 @@ function Board() {
             id,
             kind,
             tile,
-            timeOf(storage, Date.now())
+            timeOf(storage, Date.now()),
+            turns
           );
     },
     [world]
   );
 
   const placeAirport = useMutation(
-    ({ storage, self }, tile: number) => {
+    ({ storage, self }, tile: number, turns: number) => {
       const { company: id } = self.presence;
       return id === null
         ? NO_COMPANY
-        : buildAirport(storage, world, id, tile, timeOf(storage, Date.now()));
+        : buildAirport(
+            storage,
+            world,
+            id,
+            tile,
+            timeOf(storage, Date.now()),
+            turns
+          );
     },
     [world]
   );
@@ -710,6 +723,10 @@ function Board() {
       if (myCompany === null) {
         return;
       }
+      if (letter === "r" && !event.repeat) {
+        setTurns((current) => (current + (event.shiftKey ? 3 : 1)) % 4);
+        return;
+      }
       const match = TOOL_SHORTCUTS.find((each) => each.shortcut === event.key);
       const menu = MENUS.find((each) => each.shortcut === event.key);
       if (match) {
@@ -854,7 +871,9 @@ function Board() {
       }
     } else if (stationKind || tool === "air-station") {
       const result = settle(
-        stationKind ? placeStation(stationKind, tile) : placeAirport(tile)
+        stationKind
+          ? placeStation(stationKind, tile)
+          : placeAirport(tile, turns)
       );
       // Only a new station has a name to announce, not a bigger one
       if (result.ok && result.message && company) {
@@ -862,7 +881,7 @@ function Board() {
       }
     } else if (depotKind) {
       // A new depot opens its window, which is where vehicles are bought
-      const result = settle(placeDepot(depotKind, tile));
+      const result = settle(placeDepot(depotKind, tile, turns));
       if (result.ok && result.cost > 0) {
         setSelectedStation(null);
         setSelectedDepot(tile);
@@ -939,8 +958,21 @@ function Board() {
           order,
           routeFrom,
           balance,
+          turns,
           flipKey: isMac ? "Option (⌥)" : "Alt",
         });
+  // Which way a depot would face on the tile under the pointer
+  const depotTool = DEPOT_TOOLS[tool];
+  const facing =
+    depotTool && hover !== null && !network.depots.has(hover)
+      ? depotFacing(
+          world,
+          snapshotView(network, stations),
+          depotTool,
+          hover,
+          turns
+        )
+      : null;
 
   return (
     <TooltipProvider>
@@ -964,6 +996,8 @@ function Board() {
           clock={clock}
           theme={theme}
           xray={xray}
+          turns={turns}
+          facing={facing}
           focus={focus}
           view={mapView}
           onHover={setHover}
@@ -1669,6 +1703,7 @@ function describe({
   order,
   routeFrom,
   balance,
+  turns,
   flipKey,
 }: {
   world: World;
@@ -1684,6 +1719,8 @@ function describe({
   order: Order | null;
   routeFrom: number | null;
   balance: number;
+  // How many quarter turns what is being placed is turned
+  turns: number;
   // What the key that flips the corner of a line is called on this device
   flipKey: string;
 }) {
@@ -1696,11 +1733,11 @@ function describe({
       );
     }
     if (tool === "canal") {
-      return `${label} · Drag across land to dig a waterway for ships · Hold ${flipKey} to flip the corner · Right-click a tile to take yours away · ${formatMoney(cost)} per tile`;
+      return `${label} · Drag across land to dig a waterway for ships · Hold ${flipKey} or press R to flip the corner · Right-click a tile to take yours away · ${formatMoney(cost)} per tile`;
     }
     return tool === "rail"
-      ? `${label} · Drag across the map to build, straight or diagonally · Tracks only join where you drag one into another, so two can run side by side · Hold ${flipKey} to lay it the other way around · Right-click a tile to take yours away · ${formatMoney(cost)} per tile`
-      : `${label} · Drag across the map to build · Hold ${flipKey} to flip the corner · Right-click a tile to take yours away · ${formatMoney(cost)} per tile`;
+      ? `${label} · Drag across the map to build, straight or diagonally · Tracks only join where you drag one into another, so two can run side by side · Hold ${flipKey} or press R to lay it the other way around · Right-click a tile to take yours away · ${formatMoney(cost)} per tile`
+      : `${label} · Drag across the map to build · Hold ${flipKey} or press R to flip the corner · Right-click a tile to take yours away · ${formatMoney(cost)} per tile`;
   }
 
   if (isBridgeTool(tool)) {
@@ -1730,16 +1767,16 @@ function describe({
   if (tool === "air-station") {
     const { stationLabel, stationCost: baseCost } = TRANSPORT.air;
     if (hover === null) {
-      return `${stationLabel} · A runway, a terminal and a hangar, where you buy planes · Click open land near a town or an industry · ${formatMoney(baseCost)}`;
+      return `${stationLabel} · A runway, a terminal and a hangar, where you buy planes · Click open land near a town or an industry · Press R to turn it · ${formatMoney(baseCost)}`;
     }
-    const plan = airportPlan(world, view, hover);
+    const plan = airportPlan(world, view, hover, turns);
     if (plan.problem) {
       return plan.problem;
     }
     const hangar = hangarOf(plan.tiles);
     return plan.cost > balance
       ? "Not enough money"
-      : `${stationLabel} · ${formatMoney(plan.cost)} · ${serving(
+      : `${stationLabel} · ${formatMoney(plan.cost)} · Press R to turn it · ${serving(
           world,
           plan.tiles.filter((tile) => tile !== hangar)
         )}`;
@@ -1797,7 +1834,11 @@ function describe({
     const cost = depotCost(world, depotKind, hover);
     return cost > balance
       ? "Not enough money"
-      : `${depotLabel} · ${formatMoney(cost)} · Click it with the select tool to buy ${vehicleLabel.toLowerCase()}s`;
+      : `${depotLabel} · ${formatMoney(cost)}${
+          depotSides(world, view, depotKind, hover).length > 1
+            ? " · Press R to turn it to face another way"
+            : ""
+        } · Click it with the select tool to buy ${vehicleLabel.toLowerCase()}s`;
   }
 
   const signalKind = SIGNAL_TOOLS[tool];

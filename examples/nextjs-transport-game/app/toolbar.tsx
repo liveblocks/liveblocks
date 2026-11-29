@@ -284,7 +284,7 @@ export const MENUS: {
       {
         id: "air-station",
         label: "Airport",
-        detail: `A runway, a terminal and a hangar, where you buy planes. Click open land with room for ${AIRPORT_WIDTH} by ${AIRPORT_DEPTH} tiles · ${formatMoney(TRANSPORT.air.stationCost)}`,
+        detail: `A runway, a terminal and a hangar, where you buy planes. Click open land with room for ${AIRPORT_WIDTH} by ${AIRPORT_DEPTH} tiles, and press R to turn it · ${formatMoney(TRANSPORT.air.stationCost)}`,
         icon: TowerControl,
       },
     ],
