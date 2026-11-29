@@ -2,7 +2,6 @@
 
 import {
   Anchor,
-  BusFront,
   ChevronDown,
   FastForward,
   type LucideIcon,
@@ -12,7 +11,6 @@ import {
   Play,
   Redo2,
   ScanEye,
-  Ship,
   Signpost,
   TowerControl,
   TrainTrack,
@@ -49,8 +47,7 @@ import type {
 } from "@/game/types";
 import { useIsMac } from "@/hooks/use-is-mac";
 
-// A train station: a canopy over a platform, with its name board, beside
-// the track
+// A train station: a train under the roof of its platform
 function StationIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -63,20 +60,20 @@ function StationIcon({ className }: { className?: string }) {
       aria-hidden
       className={className}
     >
-      <path d="M2 8.5 12 4l10 4.5" />
-      <path d="M5 8.5V16" />
-      <path d="M19 8.5V16" />
-      <path d="M9.5 11.5h5" />
-      <path d="M2 16h20" />
-      <path d="M4 20.5h2" />
-      <path d="M9 20.5h2" />
-      <path d="M14 20.5h2" />
-      <path d="M19 20.5h1" />
+      <path d="M2 8 12 3l10 5" />
+      <path d="M4 8v13" />
+      <path d="M20 8v13" />
+      <rect x="7.5" y="9" width="9" height="9" rx="2" />
+      <path d="M7.5 13.5h9" />
+      <path d="M10.5 16h.01" />
+      <path d="M13.5 16h.01" />
+      <path d="m9.5 18-1.5 3" />
+      <path d="m14.5 18 1.5 3" />
     </svg>
   );
 }
 
-// A bridge: a deck on two piers, with an arch under it
+// A bridge: a deck that hangs from cables between two towers
 function BridgeIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -89,12 +86,12 @@ function BridgeIcon({ className }: { className?: string }) {
       aria-hidden
       className={className}
     >
-      <path d="M2 9h20" />
-      <path d="M6 9v10" />
-      <path d="M18 9v10" />
-      <path d="M6 16c0-4 2.5-6 6-6s6 2 6 6" />
-      <path d="M2 19h8" />
-      <path d="M14 19h8" />
+      <path d="M7 4v17" />
+      <path d="M17 4v17" />
+      <path d="M2 17h20" />
+      <path d="M7 5.5c1 4.5 2.7 6.5 5 6.5s4-2 5-6.5" />
+      <path d="M2 13c2.3-.8 4-3.3 5-7.5" />
+      <path d="M22 13c-2.3-.8-4-3.3-5-7.5" />
     </svg>
   );
 }
@@ -259,7 +256,7 @@ export const MENUS: {
         detail: `For buses and trucks · ${formatMoney(TRANSPORT.road.stationCost)}`,
         icon: Signpost,
       },
-      depotTool("road", "road-depot", BusFront),
+      depotTool("road", "road-depot", Warehouse),
     ],
   },
   {
@@ -281,7 +278,7 @@ export const MENUS: {
         detail: `For ships, on the water by the shore or on a canal · ${formatMoney(TRANSPORT.water.stationCost)}`,
         icon: Anchor,
       },
-      depotTool("water", "water-depot", Ship),
+      depotTool("water", "water-depot", Warehouse),
     ],
   },
   {
