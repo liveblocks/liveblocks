@@ -10,13 +10,14 @@ import {
   capacityOf,
   modelOf,
   type PathPoint,
+  planeLifts,
   priceOf,
   runningCostOf,
   vehiclePoint,
 } from "@/game/motion";
 import type { MapView } from "@/game/render/renderer";
 import { worldX, worldY } from "@/game/render/shapes";
-import { isHeldUp } from "@/game/simulation";
+import { isCircling, isHeldUp } from "@/game/simulation";
 import type { Stations } from "@/game/stations";
 import type { CompanyData, Transport, Vehicle } from "@/game/types";
 import type { World } from "@/game/world";
@@ -71,13 +72,25 @@ export function vehicleState(
   }
   if (vehicle.status === "dock") {
     if (vehicle.leg < 0) {
-      return { text: "Waiting to leave its depot", bad: false };
+      return {
+        text:
+          vehicle.kind === "air"
+            ? "Waiting in its hangar for the runway"
+            : "Waiting to leave its depot",
+        bad: false,
+      };
     }
     return {
       text:
         time < vehicle.departAt
           ? "Loading"
           : "Waiting for the way out to clear",
+      bad: false,
+    };
+  }
+  if (isCircling(vehicle)) {
+    return {
+      text: `Circling until the runway at ${destination} is free`,
       bad: false,
     };
   }
@@ -130,7 +143,16 @@ function VehicleCamera({
         canvas.height = Math.round(height * dpr);
       }
       const now = Date.now();
-      vehiclePoint(vehicle, size, gameTime(current.scene.clock, now), point);
+      const time = gameTime(current.scene.clock, now);
+      vehiclePoint(
+        vehicle,
+        size,
+        time,
+        point,
+        vehicle.kind === "air"
+          ? planeLifts(current.scene.vehicles, size, time).get(vehicleId)
+          : 0
+      );
       current.renderer.render(
         ctx,
         { width, height, dpr },

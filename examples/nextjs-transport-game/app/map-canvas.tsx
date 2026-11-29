@@ -23,6 +23,7 @@ import {
   headDistance,
   isInside,
   type PathPoint,
+  planeLifts,
   vehiclePoint,
 } from "@/game/motion";
 import {
@@ -320,11 +321,16 @@ export function MapCanvas(props: Props) {
         }
       } else if (followed && !isPanning(drag.current)) {
         // Ease the map toward the vehicle that is being followed
+        const { size } = latest.current.world;
+        const at = gameTime(scene.current.clock, Date.now());
         vehiclePoint(
           followed,
-          latest.current.world.size,
-          gameTime(scene.current.clock, Date.now()),
-          followPoint
+          size,
+          at,
+          followPoint,
+          follow && followed.kind === "air"
+            ? planeLifts(scene.current.vehicles, size, at).get(follow)
+            : 0
         );
         const ease = Math.min(1, elapsed * 6);
         camera.current.x +=
@@ -538,6 +544,7 @@ export function MapCanvas(props: Props) {
       VEHICLE_REACH_PIXELS /
         (camera.current.zoom * Math.hypot(TILE_W, TILE_H) * 0.5)
     );
+    const lifts = planeLifts(scene.current.vehicles, size, time);
     for (const [id, vehicle] of scene.current.vehicles) {
       if (
         vehicle.status === "dock" ||
@@ -545,7 +552,15 @@ export function MapCanvas(props: Props) {
       ) {
         continue;
       }
-      const distance = distanceToVehicle(vehicle, size, time, x, y, at);
+      const distance = distanceToVehicle(
+        vehicle,
+        size,
+        time,
+        x,
+        y,
+        at,
+        lifts.get(id)
+      );
       if (distance < nearestDistance) {
         nearest = id;
         nearestDistance = distance;

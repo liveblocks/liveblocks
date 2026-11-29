@@ -225,6 +225,18 @@ export const AIRPORT_MARGIN = 3;
 // them to get up there, and down again
 export const CRUISE_ALTITUDE = 64;
 export const CLIMB_TILES = 5;
+// How far to the right of the line of its path a plane flies, in tiles
+export const AIR_LANE = 0.7;
+// A plane heads for where it will be this many tiles further along its
+// path, from where it was as many back, which makes it turn little by
+// little where its path turns all at once
+export const AIR_TURN = 2.5;
+// Two planes closer than `AIR_CLEAR` tiles start to make room for each
+// other: by the time they are `AIR_CLOSE` tiles apart, one of them flies
+// `AIR_STACK` pixels above the other
+export const AIR_CLEAR = 2.4;
+export const AIR_CLOSE = 0.6;
+export const AIR_STACK = 28;
 
 // What can be bought at a depot. A train is an engine with carriages behind
 // it: the engine sets the speed and how many it can pull, and every carriage

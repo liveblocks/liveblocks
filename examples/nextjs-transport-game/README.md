@@ -28,9 +28,9 @@ classics like OpenTTD: every player picks a transport company to run on a shared
 isometric map, building roads, railways, canals, bridges, stations, docks,
 airports and depots, then buying buses, trucks, trains, ships and planes to
 carry passengers and cargo between growing towns and industries. Vehicles keep
-out of each other's way: road vehicles queue, and trains need signals and a
-second track, or they crash. Everything players build, every vehicle and every
-cursor syncs in realtime.
+out of each other's way: road vehicles queue, planes circle until their runway
+is free, and trains need signals and a second track, or they crash. Everything
+players build, every vehicle and every cursor syncs in realtime.
 
 ## Getting started
 

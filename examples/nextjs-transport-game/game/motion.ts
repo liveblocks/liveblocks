@@ -1,4 +1,9 @@
 import {
+  AIR_CLEAR,
+  AIR_CLOSE,
+  AIR_LANE,
+  AIR_STACK,
+  AIR_TURN,
   AIRPORT_WIDTH,
   CAR_COST,
   CAR_GAP,
@@ -157,7 +162,7 @@ export function along(vehicle: OnPath, distance: number, ground: number) {
 }
 
 // How far it is on the ground between two distances along a vehicle's path
-function groundBetween(vehicle: OnPath, from: number, to: number) {
+export function groundBetween(vehicle: OnPath, from: number, to: number) {
   const table = cutsCorners(vehicle.kind) ? groundTable(vehicle.path) : null;
   return table ? toGround(table, to) - toGround(table, from) : to - from;
 }
@@ -285,14 +290,13 @@ export function pointOnPath(
   return out;
 }
 
-// How high a plane is above the ground when it is `distance` along its
-// path, in pixels. It takes off from the runway that its path starts on,
-// after the way out of its hangar if it is new, and lands on the one that
-// its path ends on.
-export function altitudeAt(
-  vehicle: Pick<Vehicle, "kind" | "leg" | "path">,
-  distance: number
-) {
+type Flying = Pick<Vehicle, "kind" | "leg" | "path">;
+
+// How far up a plane is when it is `distance` along its path: from 0 on
+// the ground to 1 when it is as high as it flies. It takes off from the
+// runway that its path starts on, after the way out of its hangar if it is
+// new, and lands on the one that its path ends on.
+function climbAt(vehicle: Flying, distance: number) {
   if (vehicle.kind !== "air") {
     return 0;
   }
@@ -303,40 +307,154 @@ export function altitudeAt(
     1,
     Math.min(distance - takeOff, touchDown - distance) / CLIMB_TILES
   );
-  return climbed <= 0
-    ? 0
-    : CRUISE_ALTITUDE * climbed * climbed * (3 - 2 * climbed);
+  return climbed <= 0 ? 0 : climbed * climbed * (3 - 2 * climbed);
+}
+
+// The same in pixels above the ground
+export function altitudeAt(vehicle: Flying, distance: number) {
+  return CRUISE_ALTITUDE * climbAt(vehicle, distance);
+}
+
+const behind: PathPoint = { x: 0, y: 0, dx: 1, dy: 0 };
+const ahead: PathPoint = { x: 0, y: 0, dx: 1, dy: 0 };
+
+// The ground that a plane is over when it is `distance` along its path, and
+// the way it is heading. Planes keep to the right of the line that their
+// path draws, by `AIR_LANE` tiles once they are up, so that two of them
+// flying the same line in opposite ways pass side by side. They turn
+// little by little, where their path turns all at once.
+export function planePoint(
+  vehicle: Flying,
+  size: number,
+  distance: number,
+  out: PathPoint
+): PathPoint {
+  const { path } = vehicle;
+  pointOnPath(path, size, distance, out, true);
+  const lane = AIR_LANE * climbAt(vehicle, distance);
+  if (lane > 0) {
+    pointOnPath(path, size, distance - AIR_TURN, behind, true);
+    pointOnPath(path, size, distance + AIR_TURN, ahead, true);
+    const length = Math.hypot(ahead.x - behind.x, ahead.y - behind.y);
+    if (length > 0) {
+      out.dx = (ahead.x - behind.x) / length;
+      out.dy = (ahead.y - behind.y) / length;
+    }
+    out.x -= out.dy * lane;
+    out.y += out.dx * lane;
+  }
+  return out;
+}
+
+const smooth = (value: number) => {
+  const clamped = Math.max(0, Math.min(1, value));
+  return clamped * clamped * (3 - 2 * clamped);
+};
+
+// Planes that would fly through each other don't: one of the two climbs
+// over the other, the way planes are stacked above a busy airport. How
+// much higher than usual each plane that has to flies at a given time, in
+// pixels. Everyone works this out from where the planes are, like the rest
+// of where vehicles are, so it is the same for everyone.
+export function planeLifts(
+  vehicles: ReadonlyMap<string, Vehicle>,
+  size: number,
+  time: number
+) {
+  const lifts = new Map<string, number>();
+  const planes: {
+    id: string;
+    x: number;
+    y: number;
+    dx: number;
+    dy: number;
+    climb: number;
+    lift: number;
+  }[] = [];
+  const point: PathPoint = { x: 0, y: 0, dx: 1, dy: 0 };
+  for (const [id, vehicle] of vehicles) {
+    if (vehicle.kind !== "air") {
+      continue;
+    }
+    const head = headDistance(vehicle, time);
+    const climb = climbAt(vehicle, head);
+    if (climb > 0) {
+      planePoint(vehicle, size, head, point);
+      planes.push({ id, ...point, climb, lift: 0 });
+    }
+  }
+  if (planes.length < 2) {
+    return lifts;
+  }
+
+  // It is always the same one of two planes that climbs, and a plane that
+  // climbs over one that has climbed itself goes higher still
+  planes.sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (let index = 1; index < planes.length; index++) {
+    const plane = planes[index];
+    for (let below = 0; below < index; below++) {
+      const other = planes[below];
+      const distance = Math.hypot(plane.x - other.x, plane.y - other.y);
+      if (distance >= AIR_CLEAR) {
+        continue;
+      }
+      // Planes that meet head on are in their own lanes
+      const sameWay = plane.dx * other.dx + plane.dy * other.dy;
+      const close =
+        smooth((AIR_CLEAR - distance) / (AIR_CLEAR - AIR_CLOSE)) *
+        smooth((sameWay + 0.95) / 0.2) *
+        Math.min(plane.climb, other.climb);
+      plane.lift = Math.max(plane.lift, close * (other.lift + AIR_STACK));
+    }
+    if (plane.lift > 0) {
+      lifts.set(plane.id, plane.lift);
+    }
+  }
+  return lifts;
 }
 
 // Where a vehicle is at a given time, in tile coordinates. For a plane in
 // the air, that is where on the map it shows, which is further up the
-// screen than the ground it is over.
+// screen than the ground it is over. `lift` is how much higher than usual
+// it flies, from `planeLifts`.
 export function vehiclePoint(
   vehicle: Moving & Pick<Vehicle, "leg">,
   size: number,
   time: number,
-  out: PathPoint
+  out: PathPoint,
+  lift = 0
 ): PathPoint {
   const head = headDistance(vehicle, time);
-  pointOnPath(vehicle.path, size, head, out, cutsCorners(vehicle.kind));
-  const up = altitudeAt(vehicle, head) / TILE_H;
+  if (vehicle.kind !== "air") {
+    return pointOnPath(
+      vehicle.path,
+      size,
+      head,
+      out,
+      cutsCorners(vehicle.kind)
+    );
+  }
+  planePoint(vehicle, size, head, out);
+  const up = (altitudeAt(vehicle, head) + lift) / TILE_H;
   out.x -= up;
   out.y -= up;
   return out;
 }
 
 // How far a point of the map is from a vehicle, in tiles. A train is as
-// close as the closest of its carriages. `scratch` is overwritten.
+// close as the closest of its carriages. `scratch` is overwritten. `lift`
+// is as for `vehiclePoint`.
 export function distanceToVehicle(
   vehicle: Moving & Pick<Vehicle, "cars" | "leg">,
   size: number,
   time: number,
   x: number,
   y: number,
-  scratch: PathPoint
+  scratch: PathPoint,
+  lift = 0
 ) {
   if (vehicle.kind !== "rail") {
-    vehiclePoint(vehicle, size, time, scratch);
+    vehiclePoint(vehicle, size, time, scratch, lift);
     return Math.hypot(scratch.x - x, scratch.y - y);
   }
   const head = headDistance(vehicle, time);

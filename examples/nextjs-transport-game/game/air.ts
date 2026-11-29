@@ -53,9 +53,15 @@ const HEADINGS: readonly (readonly [number, number])[] = [
 ];
 const EAST = 0;
 const WEST = 4;
-// How far a plane flies straight on after its runway, and before the one
-// it lands on, in tiles
+// How far a plane flies straight on after its runway, in tiles
 const RUN_UP = 2;
+// How far out a plane lines up with the runway that it is going to land on,
+// in tiles. That is where it is given the runway, or sent around again.
+const FINAL = 6;
+// How many steps each of the eight legs of a lap around takes
+const HOLD = 2;
+// How many tiles of a path a lap around is: a step on a diagonal is two
+export const LAP = 12 * HOLD;
 // What a turn counts as, in tiles, so that planes would rather fly straight
 const TURN = 0.3;
 
@@ -65,9 +71,9 @@ const MAX_ROUTES = 500;
 // The way for a plane from the tile of a runway that it stands on to
 // another airport, as tiles that each touch the next. It rolls to the far
 // end of its runway and takes off, flies in straight lines and diagonals
-// that it turns between by half a right angle at a time, and comes down in
-// line with the other runway, to stop at its far end. `from` and `to` are
-// the tiles of the two airports.
+// that it turns between by half a right angle at a time, lines up with the
+// other runway some way out, and comes down to stop at its far end. `from`
+// and `to` are the tiles of the two airports.
 export function flightPath(
   size: number,
   at: number,
@@ -87,6 +93,86 @@ export function flightPath(
     routes.set(key, route);
   }
   return route;
+}
+
+// Where along its path a plane is in line with the runway that it is going
+// to land on, with `FINAL` tiles to go to it. The end of a path that is no
+// flight: the way out of a hangar onto its own runway.
+export function fixOf(path: readonly number[]) {
+  const fix = path.length - AIRPORT_WIDTH - FINAL;
+  return fix > 0 ? fix : path.length - 1;
+}
+
+// The sides that a plane at (x, y), lined up with a runway to its east
+// (`toward` 1) or its west (-1), can go around on while it waits for the
+// runway: to the south (1) or to the north (-1), where the map has room
+function sidesAt(size: number, x: number, y: number, toward: number) {
+  const back = x - 2 * HOLD * toward;
+  const on = x + HOLD * toward;
+  if (Math.min(back, on) < 0 || Math.max(back, on) >= size) {
+    return [];
+  }
+  return [1, -1].filter((side) => {
+    const far = y + 3 * HOLD * side;
+    return far >= 0 && far < size;
+  });
+}
+
+export function holdingSides(size: number, fix: number, toward: number) {
+  return sidesAt(size, fix % size, Math.floor(fix / size), toward);
+}
+
+// A lap around for a plane that isn't given the runway at `fix`: eight
+// legs that bring it back to where it was, heading the same way. Like the
+// way in to the runway, it starts with a tile straight on, so nothing
+// changes for a plane that is nearly there. The tiles after `fix`, up to
+// `fix` again.
+export function holdingLap(
+  size: number,
+  fix: number,
+  toward: number,
+  side: number
+) {
+  const legs = [
+    [toward, side],
+    [0, side],
+    [-toward, side],
+    [-toward, 0],
+    [-toward, -side],
+    [0, -side],
+    [toward, -side],
+    [toward, 0],
+  ];
+  let x = fix % size;
+  let y = Math.floor(fix / size);
+  const lap: number[] = [];
+  for (const [dx, dy] of legs) {
+    for (let step = 0; step < HOLD; step++) {
+      x += dx;
+      if (dx !== 0 && dy !== 0) {
+        lap.push(y * size + x);
+      }
+      y += dy;
+      lap.push(y * size + x);
+    }
+  }
+  return lap;
+}
+
+// The side that a plane went around on to get to `fix` of its path, if the
+// tiles before it are a lap around: 0 if they aren't
+export function lapSide(size: number, path: readonly number[], fix: number) {
+  if (fix < LAP || fix + 1 >= path.length || path[fix - LAP] !== path[fix]) {
+    return 0;
+  }
+  const toward = path[fix + 1] - path[fix];
+  for (const side of [1, -1]) {
+    const lap = holdingLap(size, path[fix], toward, side);
+    if (lap.every((tile, index) => path[fix - LAP + 1 + index] === tile)) {
+      return side;
+    }
+  }
+  return 0;
 }
 
 function findFlightPath(
@@ -110,12 +196,20 @@ function findFlightPath(
   }
 
   // Either way onto the other runway: from the west of it heading east, or
-  // from the east of it heading west
+  // from the east of it heading west. Only from where there is room to go
+  // around, which close to the edge of the map is one of the two.
   const last = goal.length - 1;
-  const goals = new Map([
-    [(goal[0] - RUN_UP) * 8 + EAST, goal],
-    [(goal[last] + RUN_UP) * 8 + WEST, [...goal].reverse()],
-  ]);
+  const row = Math.floor(goal[0] / size);
+  const goals = new Map<number, readonly number[]>();
+  if (sidesAt(size, (goal[0] % size) - FINAL, row, 1).length > 0) {
+    goals.set((goal[0] - FINAL) * 8 + EAST, goal);
+  }
+  if (sidesAt(size, (goal[last] % size) + FINAL, row, -1).length > 0) {
+    goals.set((goal[last] + FINAL) * 8 + WEST, [...goal].reverse());
+  }
+  if (goals.size === 0) {
+    return null;
+  }
   const remaining = (tile: number) => {
     let nearest = Infinity;
     for (const state of goals.keys()) {
@@ -197,7 +291,7 @@ function findFlightPath(
   }
   const landing = goals.get(found)!;
   const toward = landing[0] > path[path.length - 1] ? 1 : -1;
-  for (let ahead = 1; ahead < RUN_UP; ahead++) {
+  for (let ahead = 1; ahead < FINAL; ahead++) {
     path.push(path[path.length - 1] + toward);
   }
   path.push(...landing);

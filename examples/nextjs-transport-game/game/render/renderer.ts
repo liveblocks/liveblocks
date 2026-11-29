@@ -18,6 +18,8 @@ import {
   isInside,
   modelOf,
   type PathPoint,
+  planeLifts,
+  planePoint,
   pointOnPath,
   vehiclePoint,
 } from "../motion";
@@ -1423,6 +1425,7 @@ export class Renderer {
       scene.stations.get(String(tile))?.kind === "water";
 
     const point: PathPoint = { x: 0, y: 0, dx: 1, dy: 0 };
+    const lifts = planeLifts(scene.vehicles, size, now);
     for (const [id, vehicle] of scene.vehicles) {
       const wreck = vehicle.status === "wreck";
       const color = wreck ? "#3a3632" : colorOf(vehicle.owner);
@@ -1441,9 +1444,9 @@ export class Renderer {
         if (isInside(vehicle, head)) {
           continue;
         }
-        pointOnPath(vehicle.path, size, head, point, true);
+        planePoint(vehicle, size, head, point);
         const { x, y, dx, dy } = point;
-        const height = altitudeAt(vehicle, head);
+        const height = altitudeAt(vehicle, head) + (lifts.get(id) ?? 0);
         (height > 0 ? flying : dynamics).push({
           depth: x + y + 0.6,
           draw: () =>
@@ -1872,7 +1875,11 @@ export class Renderer {
       if (!stalled && !highlighted) {
         continue;
       }
-      vehiclePoint(vehicle, size, time, point);
+      const lift =
+        vehicle.kind === "air"
+          ? planeLifts(scene.vehicles, size, time).get(id)
+          : 0;
+      vehiclePoint(vehicle, size, time, point, lift);
       const sx = screenX(worldX(point.x, point.y));
       const sy = screenY(worldY(point.x, point.y));
       if (highlighted) {

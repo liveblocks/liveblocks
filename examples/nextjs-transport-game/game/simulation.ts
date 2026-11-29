@@ -1,5 +1,13 @@
-import { flightPath } from "./air";
 import {
+  fixOf,
+  flightPath,
+  holdingLap,
+  holdingSides,
+  LAP,
+  lapSide,
+} from "./air";
+import {
+  AIRPORT_WIDTH,
   CAR_GAP,
   CARGO,
   CATCHUP_MS,
@@ -23,6 +31,7 @@ import {
 import {
   along,
   capacityOf,
+  groundBetween,
   headDistance,
   modelOf,
   runningCostOf,
@@ -151,6 +160,9 @@ function nextSignal(network: Network, path: readonly number[], index: number) {
 // - Trains are given track without looking, all the way to the next signal
 //   that faces them, and wait there until the signal lets them through. Two
 //   trains that end up on the same tile crash.
+// - Planes are given the sky as far as where they line up with the runway
+//   they are going to. A runway has room for one plane: the others go
+//   around until it is free, and a new plane waits in its hangar.
 //
 // One client does this for all vehicles, in small steps of game time.
 export function advance(
@@ -206,14 +218,26 @@ export function advance(
 
   // What a vehicle holds while it is on the tile at `index` of its path. A
   // piece of railway, a road junction, a canal and a dock have room for
-  // one vehicle. A road and open water have a lane for each way. The sky
-  // has room for everyone.
+  // one vehicle, and so does a runway. A road and open water have a lane
+  // for each way. The sky has room for everyone.
   const slotOf = (vehicle: Vehicle, index: number) => {
-    if ((vehicle.leg < 0 && index === 0) || vehicle.kind === "air") {
-      // Still inside its depot, or a plane
+    if (vehicle.leg < 0 && index === 0) {
+      // Still inside its depot
       return -1;
     }
     const tile = vehicle.path[index];
+    if (vehicle.kind === "air") {
+      // Only the runways at the two ends of its path: it flies over any
+      // other
+      if (
+        index > AIRPORT_WIDTH &&
+        index < vehicle.path.length - AIRPORT_WIDTH
+      ) {
+        return -1;
+      }
+      const airport = stations.at(tile);
+      return airport?.kind === "air" ? (airport.tiles[0] + size) * 8 + 4 : -1;
+    }
     const heading = headingAt(size, vehicle.path, index);
     if (isOnBridge(network, vehicle.kind, tile, heading)) {
       // Up on a bridge: a railway has one track, a road a lane each way
@@ -462,9 +486,83 @@ export function advance(
       ? { from: vehicle.limit, departAt: time + START_MS, limit }
       : { limit };
 
+  // A plane that is about to line up with its runway. It is given the
+  // runway if nobody else has it, which keeps it until this plane has
+  // landed, loaded and taken off again. If not it flies a lap around and
+  // asks again.
+  const landOrHold = (id: string, vehicle: Vehicle, time: number) => {
+    const { path, limit: fix } = vehicle;
+    const last = path.length - 1;
+    const toward = path[fix + 1] - path[fix];
+    const sides =
+      fix === fixOf(path) ? holdingSides(size, path[fix], toward) : [];
+    if (sides.length === 0 || holderAt(id, vehicle, last, time) === null) {
+      update(id, setOff(vehicle, time, last));
+      return;
+    }
+
+    // On the side where fewer planes are going around
+    const circling = (side: number) => {
+      let count = 0;
+      for (const [other, { kind, path: way, limit }] of fleet) {
+        if (
+          other !== id &&
+          kind === "air" &&
+          way[limit] === path[fix] &&
+          lapSide(size, way, limit) === side
+        ) {
+          count++;
+        }
+      }
+      return count;
+    };
+    const side =
+      sides.length > 1 && circling(sides[1]) < circling(sides[0])
+        ? sides[1]
+        : sides[0];
+
+    // Its path has the lap that it is on and the one before, and no more
+    // than that, so that it doesn't grow for as long as the plane waits.
+    // The plane is as far along the path that is left as it was.
+    let { from, departAt } = vehicle;
+    let flown = path.slice(0, fix + 1);
+    if (
+      lapSide(size, path, fix) !== 0 &&
+      lapSide(size, path, fix - LAP) !== 0
+    ) {
+      const start = fix - 2 * LAP;
+      if (from <= start) {
+        departAt +=
+          (groundBetween(vehicle, start, start + LAP) /
+            modelOf(vehicle).speed) *
+          1000;
+      } else {
+        from -= LAP;
+      }
+      flown = [...path.slice(0, start), ...path.slice(start + LAP, fix + 1)];
+    }
+    const next = {
+      ...vehicle,
+      path: [
+        ...flown,
+        ...holdingLap(size, path[fix], toward, side),
+        ...path.slice(fix + 1),
+      ],
+      from,
+      departAt,
+      limit: flown.length - 1,
+    };
+    update(id, {
+      path: next.path,
+      from,
+      departAt,
+      ...setOff(next, time, next.limit + LAP),
+    });
+  };
+
   const moveOn = (id: string, vehicle: Vehicle, time: number) => {
     if (vehicle.kind === "air") {
-      update(id, setOff(vehicle, time, vehicle.path.length - 1));
+      landOrHold(id, vehicle, time);
       return;
     }
     if (vehicle.kind !== "rail") {
@@ -766,7 +864,11 @@ export function advance(
     };
     const leavingDepot = vehicle.leg < 0 && plan.from === 0;
     if (vehicle.kind === "air") {
-      next.limit = plan.path.length - 1;
+      if (leavingDepot && holderAt(id, next, 1, time) !== null) {
+        // Another plane has the runway: this one waits in its hangar
+        return;
+      }
+      next.limit = fixOf(plan.path);
     } else if (vehicle.kind === "rail") {
       // The door of an engine shed lets a new train out like a signal
       // would. Any other train just goes.
@@ -932,6 +1034,18 @@ export function isHost(self: Player, others: readonly Player[]) {
   // on as well as it can
   return (self.presence.away ? others : awake).every(
     (other) => other.connectionId > self.connectionId
+  );
+}
+
+// Whether a plane is going around above the airport it is flying to,
+// waiting for the runway there
+export function isCircling(vehicle: Vehicle) {
+  const { path, limit } = vehicle;
+  return (
+    vehicle.kind === "air" &&
+    vehicle.status === "run" &&
+    limit < path.length - 1 &&
+    path[limit - LAP] === path[limit]
   );
 }
 
