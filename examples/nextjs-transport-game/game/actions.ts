@@ -10,6 +10,7 @@ import {
 } from "./clock";
 import {
   BUILDINGS,
+  CLEAR_AREA_SIDE,
   COMPANIES,
   DEFAULT_CARS,
   DEFAULT_MODEL,
@@ -866,14 +867,17 @@ function removeRail(root: Root, size: number, tile: number) {
 
 // Clears the given tiles: the company's own stations, depots, signals,
 // tracks and canals are removed for free, and a town's buildings and
-// streets for a price. One thing is removed per tile at a time: a signal or
-// a station first, then the track it was on, and a bridge before the canal
-// under it.
+// streets for a price. On one tile, one thing is removed at a time: a
+// signal or a station first, then the track it was on, and a bridge before
+// the canal under it. On more than one, everything of the company's goes.
+// With `own`, what a town built is left alone, so nothing costs money, and
+// with `prefer`, a road, railway or canal of that kind goes before another.
 export function bulldoze(
   root: Root,
   world: World,
   companyId: string,
-  tiles: number[]
+  tiles: number[],
+  { own = false, prefer }: { own?: boolean; prefer?: Transport } = {}
 ): ActionResult {
   const { size } = world;
   const roads = root.get("roads");
@@ -893,13 +897,21 @@ export function bulldoze(
 
   let removed = 0;
   let cost = 0;
-  let problem = "Nothing to remove here";
+  let problem = own
+    ? "Nothing of yours to remove here"
+    : "Nothing to remove here";
+  const layers = { rail: rails, road: roads, water: canals };
 
-  for (const tile of tiles.slice(0, MAX_TILES_PER_BUILD)) {
+  // Takes one thing off a tile, and says whether it did. What a town built
+  // only goes when `townToo`.
+  const clearTile = (tile: number, townToo: boolean) => {
     const key = String(tile);
     const station = stations.get(key);
     const depot = depots.get(key);
 
+    if (!townToo && (world.houseAt[tile] >= 0 || world.industryAt[tile] >= 0)) {
+      return false;
+    }
     if (world.houseAt[tile] >= 0) {
       // All of the building goes, also when it covers more tiles than this
       const house = world.houses[world.houseAt[tile]];
@@ -909,27 +921,29 @@ export function bulldoze(
         house.variant
       );
       if (covered.some((other) => demolished.has(String(other)))) {
-        continue;
+        return false;
       }
       const price = demolishCost(world, tile);
       if (cost + price > balance) {
         problem = "Not enough money";
-        continue;
+        return false;
       }
       for (const other of covered) {
         demolished.set(String(other), companyId);
       }
       cost += price;
       removed++;
+      return true;
     } else if (world.industryAt[tile] >= 0) {
       problem = "Industries can't be demolished";
     } else if (signals.has(key) && rails.get(key) === companyId) {
       signals.delete(key);
       removed++;
+      return true;
     } else if (station) {
       if (station.get("owner") !== companyId) {
         problem = "That belongs to another company";
-        continue;
+        return false;
       }
       // Vehicles that were sent to this tile go to what is left of the
       // station. When this was all of it, they have nowhere to go, and are
@@ -956,10 +970,11 @@ export function bulldoze(
       }
       stations.delete(key);
       removed++;
+      return true;
     } else if (depot) {
       if (depot.owner !== companyId) {
         problem = "That belongs to another company";
-        continue;
+        return false;
       }
       // Vehicles that hadn't left it yet are sold along with it
       for (const [id, vehicle] of [...vehicles.entries()]) {
@@ -973,13 +988,15 @@ export function bulldoze(
       }
       depots.delete(key);
       removed++;
+      return true;
     } else if (
+      townToo &&
       hasLooseStreet(world, view, tile) &&
       (roads.get(key) ?? companyId) === companyId
     ) {
       if (cost + STREET_REMOVAL_COST > balance) {
         problem = "Not enough money";
-        continue;
+        return false;
       }
       // The town doesn't lay a street here again. A road that the company
       // had there before the town grew over it goes as well.
@@ -987,19 +1004,35 @@ export function bulldoze(
       roads.delete(key);
       cost += STREET_REMOVAL_COST;
       removed++;
-    } else if (rails.get(key) === companyId) {
-      removeRail(root, size, tile);
-      removed++;
+      return true;
     } else {
-      const mine = [roads, canals].find(
+      const first = prefer ? [layers[prefer]] : [];
+      const mine = [...first, rails, roads, canals].find(
         (layer) => layer.get(key) === companyId
       );
-      if (mine) {
+      if (mine === rails) {
+        removeRail(root, size, tile);
+        removed++;
+        return true;
+      } else if (mine) {
         mine.delete(key);
         removed++;
+        return true;
       } else if (rails.has(key) || roads.has(key) || canals.has(key)) {
         problem = "That belongs to another company";
       }
+    }
+    return false;
+  };
+
+  // A click takes one thing off its tile. A dragged area is cleared of all
+  // that the company has on it: the signal and the track under it, the
+  // bridge and the canal below. What a town built is only paid for once.
+  const area = tiles.length > 1;
+  for (const tile of tiles.slice(0, CLEAR_AREA_SIDE * CLEAR_AREA_SIDE)) {
+    let layer = 0;
+    while (clearTile(tile, layer === 0 && !own) && area && layer < 4) {
+      layer++;
     }
   }
 

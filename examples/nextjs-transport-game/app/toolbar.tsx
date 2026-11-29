@@ -221,7 +221,7 @@ const SELECT: ToolButton & { shortcut: string } = {
 const CLEAR: ToolButton & { shortcut: string } = {
   id: "bulldoze",
   label: "Clear",
-  detail: `Remove your tracks, signals, canals, stations and depots · Clear town streets, ${formatMoney(STREET_REMOVAL_COST)} a tile, and buildings, from ${formatMoney(BUILDINGS[0].demolishCost)}`,
+  detail: `Click, or drag a rectangle, to remove your tracks, signals, canals, stations and depots · Clear town streets, ${formatMoney(STREET_REMOVAL_COST)} a tile, and buildings, from ${formatMoney(BUILDINGS[0].demolishCost)}`,
   shortcut: "5",
   icon: Trash2,
 };

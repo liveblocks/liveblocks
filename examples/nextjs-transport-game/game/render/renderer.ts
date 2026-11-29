@@ -22,6 +22,7 @@ import {
   connectionsAt,
   countSides,
   EAST,
+  neighbor,
   type Network,
   NORTH,
   SOUTH,
@@ -965,16 +966,58 @@ export class Renderer {
     const { size } = this.world;
     for (const [key, station] of scene.stations) {
       const tile = Number(key);
-      tileDiamond(ctx, tile % size, Math.floor(tile / size), 1);
+      const x = tile % size;
+      const y = Math.floor(tile / size);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = ink(
+        scene.companies.get(station.owner)?.color ?? "#888888"
+      );
+      if (station.kind === "rail") {
+        // The tiles of a platform make one long pad: where the platform
+        // goes on, there is no edge, and the pad runs a little into the
+        // next tile so that no gap shows
+        const { alongX, before, after } = platformAt(scene, size, tile);
+        const edge = 1 / HALF_H;
+        const from = before ? -0.02 : edge;
+        const to = after ? 1.02 : 1 - edge;
+        const corner = (along: number, across: number) =>
+          alongX
+            ? ([x + along, y + across] as const)
+            : ([x + across, y + along] as const);
+        const line = (path: (readonly [number, number])[]) =>
+          path.forEach(([cornerX, cornerY], index) =>
+            index === 0
+              ? ctx.moveTo(worldX(cornerX, cornerY), worldY(cornerX, cornerY))
+              : ctx.lineTo(worldX(cornerX, cornerY), worldY(cornerX, cornerY))
+          );
+        const corners = [
+          corner(from, edge),
+          corner(to, edge),
+          corner(to, 1 - edge),
+          corner(from, 1 - edge),
+        ];
+        ctx.beginPath();
+        line(corners);
+        ctx.fillStyle = ink("#c9c3b6");
+        ctx.fill();
+        ctx.beginPath();
+        line([corners[0], corners[1]]);
+        line([corners[3], corners[2]]);
+        if (!before) {
+          line([corners[0], corners[3]]);
+        }
+        if (!after) {
+          line([corners[1], corners[2]]);
+        }
+        ctx.stroke();
+        continue;
+      }
+      tileDiamond(ctx, x, y, 1);
       // Docks are out on the water: only their berth is marked
       ctx.fillStyle = ink(
         station.kind === "water" ? "rgba(255, 255, 255, 0.2)" : "#c9c3b6"
       );
       ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = ink(
-        scene.companies.get(station.owner)?.color ?? "#888888"
-      );
       ctx.stroke();
     }
   }
@@ -1009,15 +1052,20 @@ export class Renderer {
         continue;
       }
       const { kind } = station;
-      const mask =
-        kind === "rail"
-          ? scene.network.links[tile]
-          : connectionsAt(scene.network.road, size, tile);
-      const alongX = mask === 0 || (mask & (EAST | WEST)) !== 0;
       const color = colorOf(station.owner);
+      if (kind === "rail") {
+        const { alongX, before, after } = platformAt(scene, size, tile);
+        dynamics.push({
+          depth: x + y + 0.55,
+          draw: () => drawPlatform(ctx, x, y, alongX, before, after, color),
+        });
+        continue;
+      }
+      const mask = connectionsAt(scene.network.road, size, tile);
+      const alongX = mask === 0 || (mask & (EAST | WEST)) !== 0;
       dynamics.push({
         depth: x + y + 0.55,
-        draw: () => drawStation(ctx, x, y, kind, alongX, color),
+        draw: () => drawRoadStop(ctx, x, y, alongX, color),
       });
     }
 
@@ -1586,78 +1634,131 @@ export class Renderer {
   }
 }
 
-function drawStation(
+// Which way the platform on a tile runs, and whether it goes on over the
+// tile before it and over the one after it, along that way
+function platformAt(scene: Scene, size: number, tile: number) {
+  const mask = scene.network.links[tile];
+  const alongX = mask === 0 || (mask & (EAST | WEST)) !== 0;
+  const owner = scene.stations.get(String(tile))?.owner;
+  const goesOn = (side: number) => {
+    const other = scene.stations.get(String(neighbor(size, tile, side)));
+    return (
+      (mask & side) !== 0 && other?.kind === "rail" && other.owner === owner
+    );
+  };
+  return {
+    alongX,
+    before: goesOn(alongX ? WEST : NORTH),
+    after: goesOn(alongX ? EAST : SOUTH),
+  };
+}
+
+function drawRoadStop(
   ctx: Ctx,
   x: number,
   y: number,
-  kind: TrackKind,
   alongX: boolean,
   color: string
 ) {
-  if (kind === "road") {
-    if (alongX) {
-      box(
-        ctx,
-        0,
-        0,
-        x + 0.14,
-        y + 0.03,
-        x + 0.86,
-        y + 0.2,
-        0,
-        9,
-        "#eceef0",
-        color
-      );
-    } else {
-      box(
-        ctx,
-        0,
-        0,
-        x + 0.03,
-        y + 0.14,
-        x + 0.2,
-        y + 0.86,
-        0,
-        9,
-        "#eceef0",
-        color
-      );
-    }
-    return;
-  }
-
-  const roof = shade(color, 0.8);
   if (alongX) {
     box(
       ctx,
       0,
       0,
-      x + 0.08,
+      x + 0.14,
       y + 0.03,
-      x + 0.92,
-      y + 0.22,
+      x + 0.86,
+      y + 0.2,
       0,
-      12,
-      "#efe6d6",
-      roof
+      9,
+      "#eceef0",
+      color
     );
-    box(ctx, 0, 0, x + 0.04, y + 0.01, x + 0.96, y + 0.3, 12, 14, color);
   } else {
     box(
       ctx,
       0,
       0,
       x + 0.03,
-      y + 0.08,
-      x + 0.22,
-      y + 0.92,
+      y + 0.14,
+      x + 0.2,
+      y + 0.86,
+      0,
+      9,
+      "#eceef0",
+      color
+    );
+  }
+}
+
+// One tile of a train station: a building along the back of the platform,
+// under a roof in the company's color. Where the platform goes on over the
+// next tile, the building runs up to the edge of this one, so that a long
+// station is one long building.
+function drawPlatform(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  alongX: boolean,
+  before: boolean,
+  after: boolean,
+  color: string
+) {
+  const roof = shade(color, 0.8);
+  const from = (gap: number) => (before ? 0 : gap);
+  const to = (gap: number) => (after ? 1 : 1 - gap);
+  if (alongX) {
+    box(
+      ctx,
+      0,
+      0,
+      x + from(0.08),
+      y + 0.03,
+      x + to(0.08),
+      y + 0.22,
       0,
       12,
       "#efe6d6",
       roof
     );
-    box(ctx, 0, 0, x + 0.01, y + 0.04, x + 0.3, y + 0.96, 12, 14, color);
+    box(
+      ctx,
+      0,
+      0,
+      x + from(0.04),
+      y + 0.01,
+      x + to(0.04),
+      y + 0.3,
+      12,
+      14,
+      color
+    );
+  } else {
+    box(
+      ctx,
+      0,
+      0,
+      x + 0.03,
+      y + from(0.08),
+      x + 0.22,
+      y + to(0.08),
+      0,
+      12,
+      "#efe6d6",
+      roof
+    );
+    box(
+      ctx,
+      0,
+      0,
+      x + 0.01,
+      y + from(0.04),
+      x + 0.3,
+      y + to(0.04),
+      12,
+      14,
+      color
+    );
   }
 }
 
@@ -1747,33 +1848,79 @@ function drawDepot(
 // How far from the middle of its track a signal stands, in tiles
 const SIGNAL_OFFSET = 0.36;
 
+// The signal whose pole or lights are under a point of the map, as the
+// tile that it is on. A signal stands tall, so most of it is drawn over
+// the tiles behind its own. `reach` is how far off it the point may be, in
+// the pixels of the map at its normal size.
+export function signalAt(network: Network, x: number, y: number, reach = 5) {
+  const px = worldX(x, y);
+  const py = worldY(x, y);
+  let found: number | null = null;
+  let nearest = Infinity;
+  for (const [tile, signal] of network.signals) {
+    for (const side of DIRECTIONS) {
+      if (!(signal.side & side)) {
+        continue;
+      }
+      const place = signalPlace(network, tile, side);
+      const footX = place.x - place.dy * SIGNAL_OFFSET;
+      const footY = place.y + place.dx * SIGNAL_OFFSET;
+      const across = Math.abs(px - worldX(footX, footY));
+      const up = worldY(footX, footY) - py;
+      if (
+        across <= reach &&
+        up >= -reach &&
+        up <= SIGNAL_HEIGHT + reach &&
+        across < nearest
+      ) {
+        found = tile;
+        nearest = across;
+      }
+    }
+  }
+  return found;
+}
+
+// How tall a signal is, in pixels
+const SIGNAL_HEIGHT = 24.3;
+
+// How wide the box with the lights of a signal is, in tiles: narrow and
+// tall
+const HEAD_WIDTH = 0.12;
+
 // How far up the screen is as long as one tile along the ground
 const TILE_RISE = Math.sqrt(2 * (HALF_W * HALF_W - HALF_H * HALF_H));
 
-// A signal: a traffic light on a pole, turned to face the trains that it is
-// for, which are going the way of (dx, dy). From the front it shows both of
-// its lights. From behind it shows its back, with a small light for what it
-// says. Path signals have a white rim around the lights. One-way ones also
-// have a no-entry sign on the pole, which faces the other way: it is for
-// the trains that come from behind. All of it is drawn in perspective, as
-// it stands across the track.
+// A signal across a track that runs straight across the screen would be
+// seen exactly from the side. It is turned this much instead, so that it
+// shows its front or its back like any other.
+const SIGNAL_TURN = -Math.PI / 5;
+
+// A signal: a narrow traffic light on a pole, turned to face the trains
+// that it is for, which are going the way of (trainX, trainY). From the
+// front it shows its two lights, from behind only its black back. Path
+// signals have a thin white rim around the lights. One-way ones also have
+// a no-entry sign on the pole, which faces the other way: it is for the
+// trains that come from behind. All of it is drawn in perspective, as it
+// stands across the track.
 function drawSignal(
   ctx: Ctx,
   x: number,
   y: number,
-  dx: number,
-  dy: number,
+  trainX: number,
+  trainY: number,
   kind: SignalKind,
   green: boolean
 ) {
   const px = worldX(x, y);
   const py = worldY(x, y);
-  // How much of its front the camera sees: 1 for a signal that faces it,
-  // -1 for one that is seen from behind, 0 for one that is seen from the
-  // side
-  const facing = -(dx + dy) / Math.SQRT2;
-  const front = facing > 0.2;
-  const sideways = !front && facing > -0.2;
+  const turned = Math.abs(trainX + trainY) < 0.3;
+  const cos = turned ? Math.cos(SIGNAL_TURN) : 1;
+  const sin = turned ? Math.sin(SIGNAL_TURN) : 0;
+  const dx = cos * trainX - sin * trainY;
+  const dy = sin * trainX + cos * trainY;
+  // Whether the camera sees the side that the trains see
+  const front = dx + dy < 0;
 
   // Paints on an upright plane across the track, `at` tiles along it and
   // `height` above the ground: (0, 0) is the middle of what is painted
@@ -1805,100 +1952,68 @@ function drawSignal(
   ctx.beginPath();
   ctx.ellipse(px, py, 3, 1.5, 0, 0, Math.PI * 2);
   ctx.fill();
-  const signAt = 0.02;
-  const signHeight = 8.4;
   if (kind !== "oneway") {
     post();
   } else if (front) {
     // The back of the sign
-    onFace(signAt, signHeight, () => disc(3.3, "#8d9299"));
+    onFace(0.02, 8.8, () => disc(2.9, "#8d9299"));
     post();
-  } else if (sideways) {
-    post();
-    orientedBox(
-      ctx,
-      x + dx * signAt,
-      y + dy * signAt,
-      dx,
-      dy,
-      0.02,
-      0.17,
-      signHeight - 3.3,
-      signHeight + 3.3,
-      "#d92d20"
-    );
   } else {
     post();
-    onFace(signAt, signHeight, () => {
-      disc(3.6, "#ffffff");
-      disc(3.1, "#d92d20");
+    onFace(0.02, 8.8, () => {
+      disc(3.2, "#ffffff");
+      disc(2.8, "#d92d20");
       ctx.fillStyle = ink("#ffffff");
-      ctx.fillRect(-2.1, -0.75, 4.2, 1.5);
+      ctx.fillRect(-1.9, -0.65, 3.8, 1.3);
     });
   }
 
-  const head = () =>
-    orientedBox(ctx, x, y, dx, dy, 0.07, 0.2, 13.5, 23.5, "#24262b");
-  const rimAt = 0.045;
-  const rim = () =>
+  if (front && kind !== "block") {
     orientedBox(
       ctx,
-      x + dx * rimAt,
-      y + dy * rimAt,
+      x + dx * 0.045,
+      y + dy * 0.045,
       dx,
       dy,
       0.02,
-      0.25,
-      12.6,
-      24.4,
+      HEAD_WIDTH + 0.04,
+      12.7,
+      SIGNAL_HEIGHT,
       "#f4f4f5"
     );
-  if (kind === "block") {
-    head();
-  } else if (facing > 0) {
-    rim();
-    head();
-  } else {
-    head();
-    rim();
   }
-
-  const red = green ? "#4d1a17" : "#ff3b30";
-  const go = green ? "#46f06f" : "#173f20";
-  if (front) {
-    onFace(-0.035, 20.9, () => disc(1.75, red));
-    onFace(-0.035, 16.4, () => disc(1.75, go));
-  } else if (sideways) {
-    // Seen from the side, the lights stick out toward the trains
+  const head = () =>
+    orientedBox(ctx, x, y, dx, dy, 0.07, HEAD_WIDTH, 13.5, 23.5, "#1d1f23");
+  // The lights stick out of the front a little, so a signal that is seen
+  // from behind still shows a sliver of them past its edge
+  const lights = () => {
     for (const [height, color] of [
-      [16.4, go],
-      [20.9, red],
+      [16.4, green ? "#46f06f" : "#173f20"],
+      [20.9, green ? "#4d1a17" : "#ff3b30"],
     ] as const) {
       orientedBox(
         ctx,
-        x - dx * 0.06,
-        y - dy * 0.06,
+        x - dx * 0.055,
+        y - dy * 0.055,
         dx,
         dy,
-        0.05,
-        0.08,
-        height - 1.4,
-        height + 1.4,
+        0.04,
+        0.085,
+        height - 1.5,
+        height + 1.5,
         color
       );
+      if (front) {
+        onFace(-0.075, height, () => disc(1.45, color));
+      }
     }
+  };
+  if (front) {
+    head();
+    lights();
   } else {
-    const back = kind === "block" ? 0.035 : rimAt + 0.01;
-    if (kind !== "block") {
-      // The dark back of the lights, inside the white rim
-      onFace(back, 18.5, () => {
-        ctx.fillStyle = ink("#24262b");
-        ctx.fillRect(-0.1 * TILE_RISE, -5, 0.2 * TILE_RISE, 10);
-      });
-    }
-    const height = green ? 16.4 : 20.9;
-    onFace(back, height, () => disc(1.9, "#17181b"));
-    onFace(back, height, () => disc(1.1, green ? "#46f06f" : "#ff3b30"));
+    lights();
+    head();
   }
 }
 

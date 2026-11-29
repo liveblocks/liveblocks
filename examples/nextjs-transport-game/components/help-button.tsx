@@ -19,7 +19,7 @@ const FEATURES: Feature[] = [
     icon: <RouteIcon />,
     title: "Build a network",
     description:
-      "The Build window has a menu for railways, one for roads and one for waterways, and each stays open until you close it. Drag across the map to lay track, then place stations next to towns and industries. Railways can run diagonally too: drag at an angle. Drag a train station for a platform as long as your trains, and drag along it again to make it longer. Docks go on the water by the shore, and ships need no track at all: dig a canal to bring them inland.",
+      "The Build window has a menu for railways, one for roads and one for waterways, and each stays open until you close it. Drag across the map to lay track, then place stations next to towns and industries. Railways can run diagonally too: drag at an angle. Right-click with a building tool to take away what you built on a tile, or drag a rectangle with the bulldozer to clear all of it. Drag a train station for a platform as long as your trains, and drag along it again to make it longer. Docks go on the water by the shore, and ships need no track at all: dig a canal to bring them inland.",
   },
   {
     icon: <TruckIcon />,

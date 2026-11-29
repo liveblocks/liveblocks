@@ -13,7 +13,7 @@ import {
 } from "@/game/actions";
 import { type Clock, gameTime } from "@/game/clock";
 import { applyTheme, type Theme } from "@/game/render/theme";
-import { COMPANIES, TILE_H, TILE_W } from "@/game/constants";
+import { CLEAR_AREA_SIDE, COMPANIES, TILE_H, TILE_W } from "@/game/constants";
 import {
   distanceToVehicle,
   headDistance,
@@ -22,6 +22,7 @@ import {
   vehiclePoint,
 } from "@/game/motion";
 import {
+  areaBetween,
   lineBetween,
   type Network,
   railDragLine,
@@ -32,6 +33,7 @@ import {
   type MapView,
   Renderer,
   type Scene,
+  signalAt,
   type Viewport,
 } from "@/game/render/renderer";
 import { HALF_W, worldX, worldY } from "@/game/render/shapes";
@@ -89,6 +91,8 @@ type Props = {
   onDragPlan: (plan: DragPlan) => void;
   onLine: (tool: LineTool, tiles: number[]) => void;
   onTileClick: (tile: number) => void;
+  // A right-click on a tile, with a tool that builds
+  onTileRemove: (tile: number) => void;
   onTownClick: (town: number) => void;
   onVehicleClick: (vehicleId: string) => void;
   // The player moved the map themselves
@@ -98,6 +102,8 @@ type Props = {
 type Drag = {
   pointerId: number;
   mode: "pan" | "line" | "click";
+  // The mouse button that was pressed: 2 is the right one
+  button: number;
   x: number;
   y: number;
   cameraX: number;
@@ -119,6 +125,8 @@ const MAX_ZOOM = 2.5;
 // least so many pixels on screen, as vehicles are small and don't sit still
 const VEHICLE_REACH = 0.75;
 const VEHICLE_REACH_PIXELS = 24;
+// How far off a signal a click may be and still be on it, in pixels
+const SIGNAL_REACH = 5;
 // How far above the ground the middle of a vehicle is drawn, in pixels
 const VEHICLE_MIDDLE = 5;
 const PAN_KEYS: Record<string, [number, number]> = {
@@ -469,6 +477,22 @@ export function MapCanvas(props: Props) {
     return x >= 0 && y >= 0 && x < size && y < size ? y * size + x : null;
   };
 
+  // One of the player's own signals under a point of the map, as its tile.
+  // It can be clicked anywhere on its pole and lights, which stand over the
+  // tiles behind it.
+  const mySignalAt = (point: { x: number; y: number }) => {
+    const { network, myCompany } = latest.current;
+    const tile = signalAt(
+      network,
+      point.x,
+      point.y,
+      Math.max(SIGNAL_REACH, SIGNAL_REACH / camera.current.zoom)
+    );
+    return tile !== null && network.signals.get(tile)?.owner === myCompany
+      ? tile
+      : null;
+  };
+
   // The vehicle under a point of the map, if one is on its way there. One
   // that is at a station leaves the click to the station, and one that is
   // still inside its depot to the depot.
@@ -517,13 +541,18 @@ export function MapCanvas(props: Props) {
     if (!isLineTool(tool)) {
       return;
     }
-    // A platform is straight, and a railway runs straight and diagonally
+    // A platform is straight, a railway runs straight and diagonally, and
+    // the bulldozer clears a whole rectangle
+    const { size } = world;
+    const from = current.startTile;
     const tiles =
       tool === "rail-station"
-        ? straightLine(world.size, current.startTile, tile)
+        ? straightLine(size, from, tile)
         : tool === "rail"
-          ? railDragLine(network, current.startTile, tile, current.flipped)
-          : lineBetween(world.size, current.startTile, tile, current.flipped);
+          ? railDragLine(network, from, tile, current.flipped)
+          : tool === "bulldoze"
+            ? areaBetween(size, from, tile, CLEAR_AREA_SIDE)
+            : lineBetween(size, from, tile, current.flipped);
     current.tiles = tiles;
     current.lastTile = tile;
 
@@ -594,6 +623,7 @@ export function MapCanvas(props: Props) {
     drag.current = {
       pointerId: event.pointerId,
       mode,
+      button: event.button,
       x: event.clientX,
       y: event.clientY,
       cameraX: camera.current.x,
@@ -668,6 +698,7 @@ export function MapCanvas(props: Props) {
       onLine,
       onDragPlan,
       onTileClick,
+      onTileRemove,
       onTownClick,
       onVehicleClick,
     } = latest.current;
@@ -692,14 +723,29 @@ export function MapCanvas(props: Props) {
       const town = townAt(event);
       const point = pointAt(event);
       const tile = tileOf(point);
-      const vehicle =
-        tool === "select" && !latest.current.picking ? vehicleAt(point) : null;
+      const selecting = tool === "select" && !latest.current.picking;
+      const vehicle = selecting ? vehicleAt(point) : null;
+      const signal = selecting ? mySignalAt(point) : null;
       if (town !== null) {
         onTownClick(town);
       } else if (vehicle !== null) {
         onVehicleClick(vehicle);
+      } else if (signal !== null) {
+        onTileClick(signal);
       } else if (tile !== null) {
         onTileClick(tile);
+      }
+    } else if (
+      current.mode === "pan" &&
+      current.button === 2 &&
+      !current.moved &&
+      tool !== "select"
+    ) {
+      // Dragging with the right button moves the map. A right-click that
+      // doesn't, with a tool that builds, takes away what was built.
+      const tile = tileOf(pointAt(event));
+      if (tile !== null) {
+        onTileRemove(tile);
       }
     }
   };

@@ -452,9 +452,35 @@ export function railDragLine(
   return lines[flipped ? 1 - best : best];
 }
 
+// Every tile of the rectangle between two tiles, used when dragging the
+// bulldozer. It is no more than `maxSide` tiles long or wide, counted from
+// the first tile.
+export function areaBetween(
+  size: number,
+  from: number,
+  to: number,
+  maxSide: number
+) {
+  const fromX = from % size;
+  const fromY = Math.floor(from / size);
+  const reach = (start: number, end: number) =>
+    start +
+    Math.sign(end - start) * Math.min(Math.abs(end - start), maxSide - 1);
+  const toX = reach(fromX, to % size);
+  const toY = reach(fromY, Math.floor(to / size));
+  const tiles: number[] = [];
+  for (let y = Math.min(fromY, toY); y <= Math.max(fromY, toY); y++) {
+    for (let x = Math.min(fromX, toX); x <= Math.max(fromX, toX); x++) {
+      tiles.push(y * size + x);
+    }
+  }
+  return tiles;
+}
+
 // The tiles of an L-shaped line between two tiles, used when dragging to
-// build a road or a canal. The longer side of the L comes first, or the shorter one when the
-// line is flipped, which puts its corner on the other side.
+// build a road or a canal. The longer side of the L comes first, or the
+// shorter one when the line is flipped, which puts its corner on the other
+// side.
 export function lineBetween(
   size: number,
   from: number,

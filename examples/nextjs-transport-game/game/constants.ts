@@ -112,6 +112,8 @@ export const INDUSTRY_MAX_LEVEL = 3;
 export const BRIDGE_MULTIPLIER = 5;
 // What taking away a tile of a town's street costs
 export const STREET_REMOVAL_COST = 250;
+// The longest side of the area that the bulldozer clears in one go, in tiles
+export const CLEAR_AREA_SIDE = 32;
 export const TREE_CLEAR_COST = 40;
 
 export const CARGO: Record<

@@ -160,6 +160,22 @@ const DEPOT_NEXT_TO: Record<Transport, string> = {
   rail: "your railway",
   water: "the water",
 };
+// What a tool builds for. A right-click with it removes that first, on a
+// tile where a road and a railway cross.
+const TOOL_TRANSPORT: { [tool in Tool]?: Transport } = {
+  road: "road",
+  "road-station": "road",
+  "road-depot": "road",
+  rail: "rail",
+  "rail-station": "rail",
+  "rail-depot": "rail",
+  "signal-block": "rail",
+  "signal-path": "rail",
+  "signal-oneway": "rail",
+  canal: "water",
+  "water-station": "water",
+  "water-depot": "water",
+};
 const SIGNAL_TOOLS: { [tool in Tool]?: SignalKind } = {
   "signal-block": "block",
   "signal-path": "path",
@@ -433,6 +449,17 @@ function Board() {
       return lineTool === "bulldoze"
         ? bulldoze(storage, world, id, tiles)
         : buildTrack(storage, world, id, lineTool, tiles);
+    },
+    [world]
+  );
+
+  // Takes away one thing that the company built on a tile, for free
+  const removeOwn = useMutation(
+    ({ storage, self }, tile: number, prefer: Transport | undefined) => {
+      const { company: id } = self.presence;
+      return id === null
+        ? NO_COMPANY
+        : bulldoze(storage, world, id, [tile], { own: true, prefer });
     },
     [world]
   );
@@ -725,6 +752,13 @@ function Board() {
       if (station || depot) {
         return;
       }
+      // Clicking one of your signals changes which way it faces, as its own
+      // tool does
+      const signal = network.signals.get(tile);
+      if (signal?.owner === myCompany) {
+        settle(placeSignal(signal.kind, tile));
+        return;
+      }
       if (world.industryAt[tile] >= 0) {
         setSelectedIndustry(world.industryAt[tile]);
       } else if (world.houseAt[tile] >= 0) {
@@ -746,6 +780,10 @@ function Board() {
     } else if (signalKind) {
       settle(placeSignal(signalKind, tile));
     }
+  };
+
+  const onTileRemove = (tile: number) => {
+    settle(removeOwn(tile, TOOL_TRANSPORT[tool]));
   };
 
   const onLine = (lineTool: LineTool, tiles: number[]) => {
@@ -833,6 +871,7 @@ function Board() {
           onDragPlan={setDragPlan}
           onLine={onLine}
           onTileClick={onTileClick}
+          onTileRemove={onTileRemove}
           onTownClick={setSelectedTown}
           onVehicleClick={showVehicle}
           onStopFollow={() => setFollowing(false)}
@@ -1414,11 +1453,11 @@ function describe({
       );
     }
     if (tool === "canal") {
-      return `${label} · Drag across land to dig a waterway for ships · Hold ${flipKey} to flip the corner · ${formatMoney(cost)} per tile`;
+      return `${label} · Drag across land to dig a waterway for ships · Hold ${flipKey} to flip the corner · Right-click a tile to take yours away · ${formatMoney(cost)} per tile`;
     }
     return tool === "rail"
-      ? `${label} · Drag across the map to build, straight or diagonally · Tracks only join where you drag one into another, so two can run side by side · Hold ${flipKey} to lay it the other way around · ${formatMoney(cost)} per tile`
-      : `${label} · Drag across the map to build · Hold ${flipKey} to flip the corner · ${formatMoney(cost)} per tile`;
+      ? `${label} · Drag across the map to build, straight or diagonally · Tracks only join where you drag one into another, so two can run side by side · Hold ${flipKey} to lay it the other way around · Right-click a tile to take yours away · ${formatMoney(cost)} per tile`
+      : `${label} · Drag across the map to build · Hold ${flipKey} to flip the corner · Right-click a tile to take yours away · ${formatMoney(cost)} per tile`;
   }
 
   if (tool === "bulldoze") {
@@ -1431,7 +1470,7 @@ function describe({
           : `Clear ${tiles}`)
       );
     }
-    return `Clear · Click or drag over your tracks, signals, stations and depots to remove them, or over a town's streets (${formatMoney(STREET_REMOVAL_COST)} a tile) and buildings (from ${formatMoney(BUILDINGS[0].demolishCost)})`;
+    return `Clear · Click, or drag a rectangle over, your tracks, signals, stations and depots to remove them, or a town's streets (${formatMoney(STREET_REMOVAL_COST)} a tile) and buildings (from ${formatMoney(BUILDINGS[0].demolishCost)})`;
   }
 
   const view = snapshotView(network, stationTiles);
@@ -1579,7 +1618,13 @@ function describe({
   }
   const signal = network.signals.get(hover);
   if (signal) {
-    return `${SIGNALS[signal.kind].label} · ${SIGNALS[signal.kind].detail}`;
+    const turn =
+      signal.owner !== myCompany
+        ? ""
+        : signal.kind === "block"
+          ? " · Click to change which way it faces: both ways, one way, the other"
+          : " · Click to turn it around";
+    return `${SIGNALS[signal.kind].label} · ${SIGNALS[signal.kind].detail}${turn}`;
   }
   if (world.industryAt[hover] >= 0) {
     const industry = world.industries[world.industryAt[hover]];
