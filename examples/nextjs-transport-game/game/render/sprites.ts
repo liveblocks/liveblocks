@@ -15,7 +15,7 @@ import {
   shade,
   windowBand,
 } from "./shapes";
-import { type Look, LOOKS } from "./looks";
+import { type Look, LOOKS, type TreeKind, type TreeSpec } from "./looks";
 import { currentTheme, ink, outline, type Theme } from "./theme";
 
 // Everything that never changes (trees, houses, industries) is drawn once
@@ -124,87 +124,31 @@ function groundShadow(ctx: Ctx, x: number, y: number, rx: number) {
   ctx.fill();
 }
 
-function drawTree(
+function pickTree(rng: Rng, trees: TreeSpec[]): TreeSpec {
+  let total = 0;
+  for (const tree of trees) {
+    total += tree.weight;
+  }
+  let roll = rng() * total;
+  for (const tree of trees) {
+    roll -= tree.weight;
+    if (roll <= 0) {
+      return tree;
+    }
+  }
+  return trees[trees.length - 1]!;
+}
+
+function coniferTiers(
   ctx: Ctx,
   x: number,
   y: number,
-  conifer: boolean,
-  scale: number
+  color: string,
+  scale: number,
+  tiers: number,
+  snowy: boolean
 ) {
-  const { kind, color } = conifer ? look.conifer : look.leafy;
-  groundShadow(ctx, x, y, (kind === "cactus" ? 4 : 6) * scale);
-
-  if (kind === "cactus") {
-    ctx.fillStyle = ink(color);
-    ctx.beginPath();
-    ctx.roundRect(
-      x - 1.6 * scale,
-      y - 12 * scale,
-      3.2 * scale,
-      12 * scale,
-      1.6
-    );
-    ctx.roundRect(x - 5 * scale, y - 9 * scale, 2.2 * scale, 5 * scale, 1.1);
-    ctx.roundRect(x - 5 * scale, y - 5.6 * scale, 4 * scale, 2 * scale, 1);
-    ctx.roundRect(
-      x + 2.8 * scale,
-      y - 10.5 * scale,
-      2.2 * scale,
-      4.5 * scale,
-      1.1
-    );
-    ctx.roundRect(x + 1 * scale, y - 7.6 * scale, 4 * scale, 2 * scale, 1);
-    ctx.fill();
-    outline(ctx);
-    return;
-  }
-
-  if (kind === "palm") {
-    const top = y - 15 * scale;
-    ctx.strokeStyle = ink("#8a6a45");
-    ctx.lineWidth = 1.8 * scale;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x + 2.5 * scale, y - 8 * scale, x + scale, top);
-    ctx.stroke();
-    // Fronds hang down all around the top of the trunk
-    const fronds: [number, number, string][] = [
-      [-8, 3, shade(color, 0.8)],
-      [8.5, 3.5, shade(color, 0.8)],
-      [-7, -3.5, color],
-      [7.5, -3, color],
-      [-3, 6, shade(color, 0.9)],
-      [4, 6.5, shade(color, 0.9)],
-      [0.5, -6, shade(color, 1.1)],
-    ];
-    ctx.lineWidth = 2.4 * scale;
-    for (const [dx, dy, frond] of fronds) {
-      ctx.strokeStyle = ink(frond);
-      ctx.beginPath();
-      ctx.moveTo(x + scale, top);
-      ctx.quadraticCurveTo(
-        x + scale + dx * 0.55 * scale,
-        top + (dy - 5) * 0.6 * scale,
-        x + scale + dx * scale,
-        top + dy * scale
-      );
-      ctx.stroke();
-    }
-    ctx.lineCap = "butt";
-    return;
-  }
-
-  ctx.fillStyle = ink("#6b4a2b");
-  ctx.fillRect(x - 1, y - 5 * scale, 2, 5 * scale);
-
-  if (kind === "round") {
-    circle(ctx, x, y - 10 * scale, 6.5 * scale, shade(color, 0.85));
-    circle(ctx, x - 1.5 * scale, y - 11.5 * scale, 4.2 * scale, color);
-    return;
-  }
-
-  for (let tier = 0; tier < 3; tier++) {
+  for (let tier = 0; tier < tiers; tier++) {
     const half = (6.5 - tier * 1.5) * scale;
     const base = y - (3 + tier * 5) * scale;
     ctx.beginPath();
@@ -214,8 +158,7 @@ function drawTree(
     ctx.closePath();
     ctx.fillStyle = ink(shade(color, 0.8 + tier * 0.12));
     ctx.fill();
-    if (kind === "snowy") {
-      // Snow lies on the top of every layer of branches
+    if (snowy) {
       ctx.beginPath();
       ctx.moveTo(x - half * 0.62, base - 9 * scale * 0.38);
       ctx.lineTo(x - half * 0.2, base - 9 * scale * 0.3);
@@ -229,6 +172,381 @@ function drawTree(
   }
 }
 
+function palmFronds(
+  ctx: Ctx,
+  x: number,
+  top: number,
+  color: string,
+  scale: number,
+  fronds: [number, number, string][]
+) {
+  ctx.lineWidth = 2.4 * scale;
+  ctx.lineCap = "round";
+  for (const [dx, dy, frond] of fronds) {
+    ctx.strokeStyle = ink(frond);
+    ctx.beginPath();
+    ctx.moveTo(x + scale, top);
+    ctx.quadraticCurveTo(
+      x + scale + dx * 0.55 * scale,
+      top + (dy - 5) * 0.6 * scale,
+      x + scale + dx * scale,
+      top + dy * scale
+    );
+    ctx.stroke();
+  }
+  ctx.lineCap = "butt";
+}
+
+function drawSaguaroCactus(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  color: string,
+  scale: number
+) {
+  ctx.fillStyle = ink(color);
+  ctx.beginPath();
+  ctx.roundRect(x - 1.6 * scale, y - 12 * scale, 3.2 * scale, 12 * scale, 1.6);
+  ctx.roundRect(x - 5 * scale, y - 9 * scale, 2.2 * scale, 5 * scale, 1.1);
+  ctx.roundRect(x - 5 * scale, y - 5.6 * scale, 4 * scale, 2 * scale, 1);
+  ctx.roundRect(
+    x + 2.8 * scale,
+    y - 10.5 * scale,
+    2.2 * scale,
+    4.5 * scale,
+    1.1
+  );
+  ctx.roundRect(x + 1 * scale, y - 7.6 * scale, 4 * scale, 2 * scale, 1);
+  ctx.fill();
+  outline(ctx);
+}
+
+function treeShadow(kind: TreeKind, scale: number) {
+  if (kind === "cactus" || kind === "barrelCactus") {
+    return 4 * scale;
+  }
+  if (
+    kind === "bush" ||
+    kind === "snowBush" ||
+    kind === "thornBush" ||
+    kind === "fernBush"
+  ) {
+    return 5 * scale;
+  }
+  return 6 * scale;
+}
+
+function drawTree(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  kind: TreeKind,
+  color: string,
+  scale: number
+) {
+  groundShadow(ctx, x, y, treeShadow(kind, scale));
+
+  if (kind === "cactus") {
+    drawSaguaroCactus(ctx, x, y, color, scale);
+    return;
+  }
+
+  if (kind === "barrelCactus") {
+    ctx.fillStyle = ink(color);
+    ctx.beginPath();
+    ctx.ellipse(x, y - 7 * scale, 4 * scale, 5.5 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    outline(ctx);
+    ctx.strokeStyle = ink(shade(color, 0.75));
+    ctx.lineWidth = 0.8 * scale;
+    for (const t of [-3, 0, 3]) {
+      ctx.beginPath();
+      ctx.moveTo(x + t * scale, y - 12 * scale);
+      ctx.lineTo(x + t * scale, y - 2 * scale);
+      ctx.stroke();
+    }
+    return;
+  }
+
+  if (kind === "palm") {
+    const top = y - 15 * scale;
+    ctx.strokeStyle = ink("#8a6a45");
+    ctx.lineWidth = 1.8 * scale;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + 2.5 * scale, y - 8 * scale, x + scale, top);
+    ctx.stroke();
+    palmFronds(ctx, x, top, color, scale, [
+      [-8, 3, shade(color, 0.8)],
+      [8.5, 3.5, shade(color, 0.8)],
+      [-7, -3.5, color],
+      [7.5, -3, color],
+      [-3, 6, shade(color, 0.9)],
+      [4, 6.5, shade(color, 0.9)],
+      [0.5, -6, shade(color, 1.1)],
+    ]);
+    return;
+  }
+
+  if (kind === "datePalm") {
+    const top = y - 20 * scale;
+    ctx.strokeStyle = ink("#7a5a38");
+    ctx.lineWidth = 2 * scale;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 0.5 * scale, top);
+    ctx.stroke();
+    palmFronds(ctx, x, top, color, scale, [
+      [-11, 5, shade(color, 0.78)],
+      [11, 5.5, shade(color, 0.78)],
+      [-9, -2, color],
+      [9.5, -1.5, color],
+      [-5, 8, shade(color, 0.88)],
+      [5.5, 8.5, shade(color, 0.88)],
+      [-2, -7, shade(color, 1.05)],
+      [2.5, -7.5, shade(color, 1.05)],
+      [0, 9, shade(color, 0.82)],
+    ]);
+    return;
+  }
+
+  if (
+    kind === "bush" ||
+    kind === "snowBush" ||
+    kind === "thornBush" ||
+    kind === "fernBush"
+  ) {
+    const base = y - 3 * scale;
+    circle(ctx, x + 1 * scale, base - 3 * scale, 5 * scale, shade(color, 0.82));
+    circle(ctx, x - 2.5 * scale, base - 2 * scale, 4 * scale, color);
+    circle(
+      ctx,
+      x + 3 * scale,
+      base - 1.5 * scale,
+      3.5 * scale,
+      shade(color, 1.05)
+    );
+    if (kind === "snowBush") {
+      circle(ctx, x - 1 * scale, base - 4.5 * scale, 3 * scale, "#f2f6fa");
+      circle(ctx, x + 2 * scale, base - 3.5 * scale, 2.2 * scale, "#f4f8fb");
+    }
+    if (kind === "thornBush") {
+      ctx.strokeStyle = ink(shade(color, 0.55));
+      ctx.lineWidth = 0.9 * scale;
+      for (const [dx, dy] of [
+        [-4, -6],
+        [3, -7],
+        [-1, -8],
+        [5, -4],
+      ]) {
+        ctx.beginPath();
+        ctx.moveTo(x + dx * scale * 0.3, base - 2 * scale);
+        ctx.lineTo(x + dx * scale * 0.5, base + dy * scale * 0.35);
+        ctx.stroke();
+      }
+    }
+    if (kind === "fernBush") {
+      ctx.lineWidth = 1.6 * scale;
+      ctx.lineCap = "round";
+      for (const [dx, lift] of [
+        [-5, 7],
+        [-2, 9],
+        [2, 8],
+        [5, 7],
+      ]) {
+        ctx.strokeStyle = ink(shade(color, lift > 8 ? 1.08 : 0.88));
+        ctx.beginPath();
+        ctx.moveTo(x, base - 1 * scale);
+        ctx.quadraticCurveTo(
+          x + dx * 0.4 * scale,
+          base - lift * 0.5 * scale,
+          x + dx * scale,
+          base - lift * scale
+        );
+        ctx.stroke();
+      }
+      ctx.lineCap = "butt";
+    }
+    return;
+  }
+
+  if (kind === "acacia") {
+    ctx.fillStyle = ink("#6b4a2b");
+    ctx.fillRect(x - 0.8 * scale, y - 10 * scale, 1.6 * scale, 10 * scale);
+    ctx.beginPath();
+    ctx.ellipse(x, y - 12 * scale, 9 * scale, 3.5 * scale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = ink(shade(color, 0.82));
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(
+      x - 2 * scale,
+      y - 12.5 * scale,
+      6 * scale,
+      2.8 * scale,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fillStyle = ink(color);
+    ctx.fill();
+    return;
+  }
+
+  if (kind === "banana") {
+    ctx.fillStyle = ink("#6b4a2b");
+    ctx.fillRect(x - 1.2 * scale, y - 6 * scale, 2.4 * scale, 6 * scale);
+    ctx.lineWidth = 2.8 * scale;
+    ctx.lineCap = "round";
+    for (const [dx, dy, leaf] of [
+      [-9, -14, shade(color, 0.78)],
+      [9, -13, shade(color, 0.8)],
+      [-6, -16, color],
+      [7, -15, color],
+      [0, -17, shade(color, 1.06)],
+    ] as const) {
+      ctx.strokeStyle = ink(leaf);
+      ctx.beginPath();
+      ctx.moveTo(x, y - 6 * scale);
+      ctx.quadraticCurveTo(
+        x + dx * 0.45 * scale,
+        y - (10 + dy * 0.15) * scale,
+        x + dx * scale,
+        y + dy * scale
+      );
+      ctx.stroke();
+    }
+    ctx.lineCap = "butt";
+    return;
+  }
+
+  if (kind === "bare") {
+    ctx.strokeStyle = ink(color);
+    ctx.lineWidth = 1.6 * scale;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y - 14 * scale);
+    ctx.stroke();
+    for (const [dx, dy] of [
+      [-7, -11],
+      [8, -12],
+      [-5, -15],
+      [6, -16],
+      [-3, -9],
+      [4, -10],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(x, y - 11 * scale);
+      ctx.lineTo(x + dx * scale, y + dy * scale);
+      ctx.stroke();
+    }
+    ctx.fillStyle = ink("#f0f4f8");
+    for (const [sx, sy] of [
+      [-2, -13],
+      [3, -14],
+      [0, -16],
+    ]) {
+      circle(ctx, x + sx * scale, y + sy * scale, 1.2 * scale, "#f0f4f8");
+    }
+    ctx.lineCap = "butt";
+    return;
+  }
+
+  const trunkBrown = kind === "birch" ? "#e8e4dc" : "#6b4a2b";
+  const trunkH =
+    kind === "poplar"
+      ? 11
+      : kind === "emergent"
+        ? 18
+        : kind === "birch"
+          ? 6
+          : 5;
+  ctx.fillStyle = ink(trunkBrown);
+  ctx.fillRect(x - 1 * scale, y - trunkH * scale, 2 * scale, trunkH * scale);
+  if (kind === "birch") {
+    ctx.fillStyle = ink("#2a2a2a");
+    for (const mark of [-4, -2, 0]) {
+      ctx.fillRect(x - 0.4 * scale, y + mark * scale, 0.8 * scale, 0.6 * scale);
+    }
+  }
+
+  if (kind === "round" || kind === "roundAutumn") {
+    circle(ctx, x, y - 10 * scale, 6.5 * scale, shade(color, 0.85));
+    circle(ctx, x - 1.5 * scale, y - 11.5 * scale, 4.2 * scale, color);
+    return;
+  }
+
+  if (kind === "roundSnowCap") {
+    circle(ctx, x, y - 10 * scale, 6.5 * scale, shade(color, 0.85));
+    circle(ctx, x - 1.5 * scale, y - 11.5 * scale, 4.2 * scale, color);
+    ctx.beginPath();
+    ctx.moveTo(x - 4 * scale, y - 14 * scale);
+    ctx.lineTo(x + 1 * scale, y - 17 * scale);
+    ctx.lineTo(x + 5 * scale, y - 13.5 * scale);
+    ctx.lineTo(x - 1 * scale, y - 11 * scale);
+    ctx.closePath();
+    ctx.fillStyle = ink("#f4f8fb");
+    ctx.fill();
+    return;
+  }
+
+  if (kind === "roundDark") {
+    circle(ctx, x, y - 10 * scale, 6.5 * scale, shade(color, 0.75));
+    circle(ctx, x - 1.5 * scale, y - 11.5 * scale, 4.5 * scale, color);
+    circle(
+      ctx,
+      x + 1 * scale,
+      y - 13.5 * scale,
+      3.2 * scale,
+      shade(color, 1.35)
+    );
+    return;
+  }
+
+  if (kind === "poplar") {
+    ctx.beginPath();
+    ctx.ellipse(x, y - 14 * scale, 2.8 * scale, 7.5 * scale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = ink(shade(color, 0.82));
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(
+      x - 0.5 * scale,
+      y - 15 * scale,
+      2 * scale,
+      6 * scale,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fillStyle = ink(color);
+    ctx.fill();
+    return;
+  }
+
+  if (kind === "emergent") {
+    circle(ctx, x, y - 20 * scale, 7.5 * scale, shade(color, 0.82));
+    circle(ctx, x - 2 * scale, y - 21.5 * scale, 5.5 * scale, color);
+    circle(ctx, x + 2.5 * scale, y - 19 * scale, 4 * scale, shade(color, 1.08));
+    return;
+  }
+
+  if (kind === "conifer") {
+    coniferTiers(ctx, x, y, color, scale, 3, false);
+    return;
+  }
+
+  if (kind === "snowy") {
+    coniferTiers(ctx, x, y, color, scale, 3, true);
+    return;
+  }
+
+  if (kind === "tallSpruce") {
+    coniferTiers(ctx, x, y, color, scale, 4, true);
+  }
+}
+
 // A few trees scattered over an area of `tiles` by `tiles` tiles, drawn back
 // to front. `keep` lets callers leave room for something else.
 function drawTrees(
@@ -238,10 +556,15 @@ function drawTrees(
   rng: Rng,
   count: number,
   tiles: number,
-  conifers: number,
   keep: (x: number, y: number) => boolean = () => true
 ) {
-  const trees: { x: number; y: number; conifer: boolean; scale: number }[] = [];
+  const trees: {
+    x: number;
+    y: number;
+    kind: TreeKind;
+    color: string;
+    scale: number;
+  }[] = [];
   for (
     let attempt = 0;
     attempt < count * 6 && trees.length < count;
@@ -250,10 +573,12 @@ function drawTrees(
     const x = 0.16 + rng() * (tiles - 0.32);
     const y = 0.16 + rng() * (tiles - 0.32);
     if (keep(x, y)) {
+      const spec = pickTree(rng, look.trees);
       trees.push({
         x,
         y,
-        conifer: rng() < conifers,
+        kind: spec.kind,
+        color: spec.color,
         scale: 0.85 + rng() * 0.35,
       });
     }
@@ -264,7 +589,8 @@ function drawTrees(
       ctx,
       ox + (tree.x - tree.y) * HALF_W,
       oy + (tree.x + tree.y) * HALF_H,
-      tree.conifer,
+      tree.kind,
+      tree.color,
       tree.scale
     );
   }
@@ -475,14 +801,16 @@ function drawCottage(
       ctx,
       ox + (0.8 - 0.42) * HALF_W,
       oy + (0.8 + 0.42) * HALF_H,
-      false,
+      look.leafy.kind,
+      look.leafy.color,
       0.75
     );
     drawTree(
       ctx,
       ox + (0.36 - 0.82) * HALF_W,
       oy + (0.36 + 0.82) * HALF_H,
-      color % 2 === 1,
+      color % 2 === 1 ? look.conifer.kind : look.leafy.kind,
+      color % 2 === 1 ? look.conifer.color : look.leafy.color,
       0.7
     );
     box(ctx, ox, oy, 0.08, 0.9, 0.94, 0.94, 0, 2.5, "#3f8a3a");
@@ -1151,7 +1479,6 @@ function drawPark(ctx: Ctx, ox: number, oy: number, variant: number) {
     createRng(31 + variant),
     5,
     1,
-    0.15,
     (x, y) => Math.abs(x - 0.5) > 0.2 && Math.abs(y - 0.5) > 0.2
   );
 }
@@ -1552,7 +1879,7 @@ const INDUSTRY_ARTISTS: Record<
 
   forest(ctx, ox, oy, rng) {
     ground(ctx, ox, oy, shade(look.wooded, 0.9));
-    drawTrees(ctx, ox, oy, rng, 16, 2, 0.9, (x, y) => x < 1.1 || y < 1.1);
+    drawTrees(ctx, ox, oy, rng, 16, 2, (x, y) => x < 1.1 || y < 1.1);
     box(ctx, ox, oy, 1.3, 1.35, 1.78, 1.75, 0, 7, "#9a6a3e");
     gableRoof(ctx, ox, oy, 1.26, 1.31, 1.82, 1.79, 7, 6, "#5b3d24", "#9a6a3e");
   },
@@ -1742,8 +2069,8 @@ const INDUSTRY_ARTISTS: Record<
     ctx.ellipse(px, py, 20, 8.5, 0, 0, Math.PI * 2);
     ctx.fillStyle = ink(look.water);
     ctx.fill();
-    drawTree(ctx, px - 22, py - 2, false, 0.9);
-    drawTree(ctx, px + 4, py - 11, false, 0.75);
+    drawTree(ctx, px - 22, py - 2, look.leafy.kind, look.leafy.color, 0.9);
+    drawTree(ctx, px + 4, py - 11, look.leafy.kind, look.leafy.color, 0.75);
     // A wind pump
     const wx = ox + (1.5 - 0.5) * HALF_W;
     const wy = oy + (1.5 + 0.5) * HALF_H;
@@ -2136,14 +2463,14 @@ export function createSprites(
   // Randomly placed details start from a fixed seed per sprite, so that a
   // sprite looks the same every time it's drawn
   const trees: Sprite[][] = [];
+  const TREE_VARIANTS = 10;
   for (let count = 1; count <= 3; count++) {
     const variants: Sprite[] = [];
-    for (let variant = 0; variant < 4; variant++) {
-      const seed = 7 + count * 4 + variant;
-      const conifers = variant % 2 === 0 ? 0.75 : 0.25;
+    for (let variant = 0; variant < TREE_VARIANTS; variant++) {
+      const seed = 7 + count * 41 + variant * 17;
       variants.push(
         make(1, 30, (ctx, ox, oy) =>
-          drawTrees(ctx, ox, oy, createRng(seed), count, 1, conifers)
+          drawTrees(ctx, ox, oy, createRng(seed), count, 1)
         )
       );
     }

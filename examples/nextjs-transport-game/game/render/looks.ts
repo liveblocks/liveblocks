@@ -1,6 +1,29 @@
 import type { Climate } from "../climate";
 
-export type TreeKind = "round" | "conifer" | "snowy" | "palm" | "cactus";
+export type TreeKind =
+  | "round"
+  | "conifer"
+  | "snowy"
+  | "palm"
+  | "cactus"
+  | "birch"
+  | "poplar"
+  | "bush"
+  | "roundAutumn"
+  | "tallSpruce"
+  | "bare"
+  | "snowBush"
+  | "roundSnowCap"
+  | "acacia"
+  | "thornBush"
+  | "barrelCactus"
+  | "datePalm"
+  | "emergent"
+  | "banana"
+  | "fernBush"
+  | "roundDark";
+
+export type TreeSpec = { kind: TreeKind; color: string; weight: number };
 
 // What a climate looks like: the colors of the ground, what houses are
 // built of, and what grows there
@@ -20,6 +43,7 @@ export type Look = {
   // The two kinds of tree that grow here. Woods are a mix of both.
   leafy: { kind: TreeKind; color: string };
   conifer: { kind: TreeKind; color: string };
+  trees: TreeSpec[];
 };
 
 export const LOOKS: Record<Climate, Look> = {
@@ -34,6 +58,14 @@ export const LOOKS: Record<Climate, Look> = {
     flatRoofs: false,
     leafy: { kind: "round", color: "#4f9a3f" },
     conifer: { kind: "conifer", color: "#2f7a4a" },
+    trees: [
+      { kind: "round", color: "#4f9a3f", weight: 26 },
+      { kind: "conifer", color: "#2f7a4a", weight: 22 },
+      { kind: "birch", color: "#8fcf5a", weight: 18 },
+      { kind: "poplar", color: "#5aaa48", weight: 14 },
+      { kind: "bush", color: "#3d8f38", weight: 14 },
+      { kind: "roundAutumn", color: "#c47a3a", weight: 6 },
+    ],
   },
   // Timber houses, painted, with snow on their roofs
   snow: {
@@ -47,6 +79,14 @@ export const LOOKS: Record<Climate, Look> = {
     flatRoofs: false,
     leafy: { kind: "snowy", color: "#3c7d5c" },
     conifer: { kind: "snowy", color: "#2b6a4b" },
+    trees: [
+      { kind: "snowy", color: "#2b6a4b", weight: 24 },
+      { kind: "tallSpruce", color: "#285f42", weight: 20 },
+      { kind: "roundSnowCap", color: "#3c7d5c", weight: 18 },
+      { kind: "bare", color: "#4a4038", weight: 16 },
+      { kind: "snowBush", color: "#3a6e52", weight: 14 },
+      { kind: "birch", color: "#6a9a58", weight: 8 },
+    ],
   },
   // Whitewashed and mud brick houses with flat roofs
   desert: {
@@ -60,6 +100,14 @@ export const LOOKS: Record<Climate, Look> = {
     flatRoofs: true,
     leafy: { kind: "palm", color: "#5a9a45" },
     conifer: { kind: "cactus", color: "#5c9458" },
+    trees: [
+      { kind: "cactus", color: "#5c9458", weight: 22 },
+      { kind: "palm", color: "#5a9a45", weight: 20 },
+      { kind: "acacia", color: "#6a9a40", weight: 18 },
+      { kind: "thornBush", color: "#8a7a45", weight: 16 },
+      { kind: "barrelCactus", color: "#4f8a50", weight: 14 },
+      { kind: "datePalm", color: "#4a8f3c", weight: 10 },
+    ],
   },
   // Wooden houses under thatch and painted tin
   jungle: {
@@ -73,5 +121,13 @@ export const LOOKS: Record<Climate, Look> = {
     flatRoofs: false,
     leafy: { kind: "round", color: "#2f8f3c" },
     conifer: { kind: "palm", color: "#3f9a3f" },
+    trees: [
+      { kind: "round", color: "#2f8f3c", weight: 22 },
+      { kind: "palm", color: "#3f9a3f", weight: 20 },
+      { kind: "emergent", color: "#256a30", weight: 18 },
+      { kind: "banana", color: "#4faf44", weight: 16 },
+      { kind: "fernBush", color: "#1f7a32", weight: 14 },
+      { kind: "roundDark", color: "#1a6b28", weight: 10 },
+    ],
   },
 };
