@@ -546,21 +546,36 @@ export function findPath(
 // side, or 0 for a train that can leave either way) can go on out of the
 // given side: there has to be a piece of track from where it came in to
 // there. A one-way signal on the next tile that faces this way stops it.
+// With `anyCorner` it also gets from one piece onto another where the two
+// meet in a point at a side of the tile, which no train can do.
 export function canRun(
   network: Network,
   tile: number,
   arrived: number,
-  side: number
+  side: number,
+  anyCorner = false
 ) {
   if (isOnBridge(network, "rail", tile, arrived)) {
     // Straight on, to the end of the bridge
     return side === arrived;
   }
+  const from = opposite(arrived);
+  const track = network.track[tile];
   if (
     !(network.links[tile] & side) ||
     (arrived !== 0 &&
-      (side === opposite(arrived) ||
-        !(network.track[tile] & pieceBetween(opposite(arrived), side))))
+      (side === from ||
+        !(
+          track & pieceBetween(from, side) ||
+          (anyCorner &&
+            SIDES.some(
+              (tip) =>
+                tip !== from &&
+                tip !== side &&
+                track & pieceBetween(from, tip) &&
+                track & pieceBetween(tip, side)
+            ))
+        )))
   ) {
     return false;
   }
@@ -582,13 +597,16 @@ export function isSharpTurn(first: number, second: number, third: number) {
 // follows the pieces of track, and never turns a right angle. `isGoal` is
 // given the side the train arrives from. Every tile costs 1, or less where
 // the train cuts the corner on a diagonal, plus whatever `extra` says: that
-// keeps trains away from busy tracks.
+// keeps trains away from busy tracks. With `anyCorner` it does turn right
+// angles: no train drives that way, but it tells a missing railway from one
+// with a corner that is too tight.
 export function findRailPath(
   network: Network,
   from: number,
   heading: number,
   isGoal: (tile: number, heading: number) => boolean,
-  extra?: (tile: number) => number
+  extra?: (tile: number) => number,
+  anyCorner = false
 ): number[] | null {
   const { size } = network;
   // Where a train can go next depends on how it got to a tile: by which
@@ -643,8 +661,8 @@ export function findRailPath(
 
     for (const side of SIDES) {
       if (
-        !canRun(network, tile, arrived, side) ||
-        isSharpTurn(step.before, arrived, side)
+        !canRun(network, tile, arrived, side, anyCorner) ||
+        (!anyCorner && isSharpTurn(step.before, arrived, side))
       ) {
         continue;
       }

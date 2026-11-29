@@ -1595,20 +1595,39 @@ export function routeProblem(
     return findPath(grid, size, from.tiles[0], to.tiles) ? null : NO_WAY[kind];
   }
 
-  const way =
-    exit >= 0 && network.rail[exit]
-      ? findRailPath(network, exit, depot.side, (tile, heading) =>
-          isPlatformEnd(network, from, tile, heading)
-        )
-      : null;
-  if (!way) {
+  // Where the track is there but a train can't get round one of its
+  // corners, the player is told so
+  const railway = (
+    start: number,
+    heading: number,
+    station: Station,
+    anyCorner = false
+  ) =>
+    findRailPath(
+      network,
+      start,
+      heading,
+      (tile, arrived) => isPlatformEnd(network, station, tile, arrived),
+      undefined,
+      anyCorner
+    );
+  const tooSharp = "has a corner that is too sharp for a train";
+  if (exit < 0 || !network.rail[exit]) {
     return noWayOut;
   }
+  const way = railway(exit, depot.side, from);
+  if (!way) {
+    return railway(exit, depot.side, from, true)
+      ? `The railway from this ${depotLabel.toLowerCase()} to ${from.name} ${tooSharp}`
+      : noWayOut;
+  }
   // From there the train goes on, or back the way it came
-  return findRailPath(network, way[way.length - 1], 0, (tile, heading) =>
-    isPlatformEnd(network, to, tile, heading)
-  )
-    ? null
+  const start = way[way.length - 1];
+  if (railway(start, 0, to)) {
+    return null;
+  }
+  return railway(start, 0, to, true)
+    ? `The railway between these two stations ${tooSharp}`
     : NO_WAY.rail;
 }
 
