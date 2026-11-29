@@ -13,6 +13,7 @@ import {
   ScanEye,
   Signpost,
   TowerControl,
+  TrainFront,
   TrainTrack,
   Trash2,
   Undo2,
@@ -47,32 +48,6 @@ import type {
 } from "@/game/types";
 import { useIsMac } from "@/hooks/use-is-mac";
 
-// A train station: a train under the roof of its platform
-function StationIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-      className={className}
-    >
-      <path d="M2 8 12 3l10 5" />
-      <path d="M4 8v13" />
-      <path d="M20 8v13" />
-      <rect x="7.5" y="9" width="9" height="9" rx="2" />
-      <path d="M7.5 13.5h9" />
-      <path d="M10.5 16h.01" />
-      <path d="M13.5 16h.01" />
-      <path d="m9.5 18-1.5 3" />
-      <path d="m14.5 18 1.5 3" />
-    </svg>
-  );
-}
-
 // A bridge: a deck that hangs from cables between two towers
 function BridgeIcon({ className }: { className?: string }) {
   return (
@@ -89,9 +64,9 @@ function BridgeIcon({ className }: { className?: string }) {
       <path d="M7 4v17" />
       <path d="M17 4v17" />
       <path d="M2 17h20" />
-      <path d="M7 5.5c1 4.5 2.7 6.5 5 6.5s4-2 5-6.5" />
-      <path d="M2 13c2.3-.8 4-3.3 5-7.5" />
-      <path d="M22 13c-2.3-.8-4-3.3-5-7.5" />
+      <path d="M7 5.5c1 4.7 2.7 7 5 7s4-2.3 5-7" />
+      <path d="M2 16.5c2.6-1.6 4.2-5.4 5-11" />
+      <path d="M22 16.5c-2.6-1.6-4.2-5.4-5-11" />
     </svg>
   );
 }
@@ -228,7 +203,7 @@ export const MENUS: {
         id: "rail-station",
         label: "Train station",
         detail: `Drag for a longer platform, or along an existing one to extend it · ${formatMoney(TRANSPORT.rail.stationCost)} per tile`,
-        icon: StationIcon,
+        icon: TrainFront,
       },
       depotTool("rail", "rail-depot", Warehouse),
       signalTool("block", "signal-block"),
