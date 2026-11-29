@@ -519,8 +519,8 @@ export function Toolbar({
             <TooltipContent side="bottom" sideOffset={6}>
               <span className="font-bold">X-ray</span> (X)
               <div>
-                See through buildings, to find the stations and tracks behind
-                them. Only you see this.
+                See through buildings and trees, to find the stations and tracks
+                behind them. Only you see this.
               </div>
             </TooltipContent>
           </Tooltip>

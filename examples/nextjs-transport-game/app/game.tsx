@@ -376,7 +376,7 @@ function Board() {
   const [selectedTown, setSelectedTown] = useState<number | null>(null);
   const [selectedIndustry, setSelectedIndustry] = useState<number | null>(null);
   const [choosingMap, setChoosingMap] = useState(false);
-  // Buildings are see-through, for this player only
+  // Buildings and trees are see-through, for this player only
   const [xray, setXray] = useState(false);
   // Where the map was last asked to go, e.g. to an industry picked in a list
   const [focus, setFocus] = useState<Focus>(null);

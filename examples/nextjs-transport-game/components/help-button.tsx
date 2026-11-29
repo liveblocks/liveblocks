@@ -25,7 +25,7 @@ const FEATURES: Feature[] = [
     icon: <TruckIcon />,
     title: "Run vehicles",
     description:
-      "Vehicles are bought at a depot: build a garage, an engine shed or a shipyard next to your road, railway or water, or use the hangar that comes with an airport. Click it, choose one of its four vehicles (and for a train, how many carriages), then click the two stations it should run between. A station takes everything around it, so one vehicle can carry passengers and freight together. Click an industry, or open the Cargo window, to see what needs to go where. Click a vehicle to watch it, follow it or sell it. Pin a window to keep it open when you open the next one. Press X to see through buildings when a station is hard to find.",
+      "Vehicles are bought at a depot: build a garage, an engine shed or a shipyard next to your road, railway or water, or use the hangar that comes with an airport. Click it, choose one of its four vehicles (and for a train, how many carriages), then click the two stations it should run between. A station takes everything around it, so one vehicle can carry passengers and freight together. Click an industry, or open the Cargo window, to see what needs to go where. Click a vehicle to watch it, follow it or sell it. Pin a window to keep it open when you open the next one. Press X to see through buildings and trees when a station is hard to find.",
   },
   {
     icon: <SignalIcon />,
