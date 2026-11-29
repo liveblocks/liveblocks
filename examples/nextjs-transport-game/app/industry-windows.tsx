@@ -55,6 +55,8 @@ export function IndustryWindow({
   companies,
   onShowIndustry,
   onClose,
+  pinned,
+  onPin,
 }: {
   world: World;
   industry: Industry;
@@ -66,6 +68,8 @@ export function IndustryWindow({
   companies: ReadonlyMap<string, CompanyData>;
   onShowIndustry: (industry: Industry) => void;
   onClose: () => void;
+  pinned?: boolean;
+  onPin?: (pinned: boolean) => void;
 }) {
   const { produces, accepts } = INDUSTRY[industry.type];
   const cargo = produces ?? accepts;
@@ -91,7 +95,13 @@ export function IndustryWindow({
   );
 
   return (
-    <Window title={industry.name} className="w-64" onClose={onClose}>
+    <Window
+      title={industry.name}
+      className="w-64"
+      onClose={onClose}
+      pinned={pinned}
+      onPin={onPin}
+    >
       <div className="flex flex-col gap-1.5 px-1 pt-1.5 pb-1">
         {cargo ? (
           <p>

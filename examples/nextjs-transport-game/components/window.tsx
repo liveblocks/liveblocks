@@ -1,6 +1,6 @@
 "use client";
 
-import { Minus, Square, X } from "lucide-react";
+import { Minus, Pin, Square, X } from "lucide-react";
 import {
   type CSSProperties,
   type PointerEvent,
@@ -21,6 +21,8 @@ type Props = {
   // Windows without `onClose` have no X button
   onClose?: () => void;
   canMinimize?: boolean;
+  pinned?: boolean;
+  onPin?: (pinned: boolean) => void;
 };
 
 // A window that floats over the map. Drag it by its title bar, roll it up
@@ -32,6 +34,8 @@ export function Window({
   style,
   onClose,
   canMinimize = true,
+  pinned = false,
+  onPin,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -123,6 +127,21 @@ export function Window({
             ) : (
               <Minus className="mt-1.5 size-2.5" strokeWidth={5} />
             )}
+          </button>
+        ) : null}
+        {onPin ? (
+          <button
+            type="button"
+            className="win-title-button"
+            aria-label={pinned ? "Unpin" : "Pin"}
+            aria-pressed={pinned}
+            onClick={() => onPin(!pinned)}
+          >
+            <Pin
+              className="size-2.5"
+              strokeWidth={4}
+              fill={pinned ? "currentColor" : "none"}
+            />
           </button>
         ) : null}
         {onClose ? (

@@ -26,6 +26,8 @@ type Props = {
   // When the map started, on the game clock
   startedAt: number;
   onClose: () => void;
+  pinned?: boolean;
+  onPin?: (pinned: boolean) => void;
 };
 
 export function StationWindow({
@@ -38,6 +40,8 @@ export function StationWindow({
   industries,
   startedAt,
   onClose,
+  pinned,
+  onPin,
 }: Props) {
   // Waiting cargo isn't stored as a number that ticks up: it is computed
   // from when a vehicle last loaded some
@@ -64,7 +68,13 @@ export function StationWindow({
   );
 
   return (
-    <Window title={station.name} className="w-64" onClose={onClose}>
+    <Window
+      title={station.name}
+      className="w-64"
+      onClose={onClose}
+      pinned={pinned}
+      onPin={onPin}
+    >
       <div className="flex flex-col gap-1.5 px-1 pt-1.5 pb-1">
         <p className="flex items-center gap-1.5">
           <span

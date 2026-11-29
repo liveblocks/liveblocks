@@ -615,6 +615,11 @@
     background: var(--ui-title-button-hover, var(--ui-title-button-bg));
   }
 
+  .win-title-button[aria-pressed="true"] {
+    background: var(--ui-pressed-bg);
+    box-shadow: var(--ui-pressed-shadow);
+  }
+
   .win-button {
     display: inline-flex;
     align-items: center;

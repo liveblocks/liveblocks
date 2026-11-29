@@ -13,6 +13,8 @@ type Props = {
   // How far the town is to its full size, from 0 to 1
   progress: number;
   onClose: () => void;
+  pinned?: boolean;
+  onPin?: (pinned: boolean) => void;
 };
 
 function pluralize(label: string) {
@@ -26,6 +28,8 @@ export function TownWindow({
   stations,
   progress,
   onClose,
+  pinned,
+  onPin,
 }: Props) {
   const grown = progress >= 0.995;
   const { name } = world.towns[town];
@@ -69,7 +73,13 @@ export function TownWindow({
   }
 
   return (
-    <Window title={name} className="w-64" onClose={onClose}>
+    <Window
+      title={name}
+      className="w-64"
+      onClose={onClose}
+      pinned={pinned}
+      onPin={onPin}
+    >
       <div className="flex flex-col gap-1.5 px-1 pt-1.5 pb-1">
         <dl className="win-inset grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 px-1.5 py-1">
           <dt>Population</dt>
