@@ -2,7 +2,7 @@
 
 import { CSSProperties, ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Button } from "./ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 const EXAMPLE_NAME = "Transport Game";
 const EXAMPLE_URL =
@@ -19,7 +19,7 @@ const FEATURES: Feature[] = [
     icon: <RouteIcon />,
     title: "Build a network",
     description:
-      "The Build window has a menu for railways, one for roads, one for waterways and one for airports. Drag across the map to lay track, then place stations next to towns and industries. Railways can run diagonally too: drag at an angle, and drag one line into another to join them. Water, and other roads and railways, are crossed with a bridge: pick it and drag from one end to the other. Right-click with a building tool to take away what you built on a tile, or drag a rectangle with the bulldozer to clear all of it. Drag a train station for a platform as long as your trains, and drag along it again to make it longer. Docks go on the water by the shore, and ships need no track at all: dig a canal to bring them inland. Planes need nothing but an airport at both ends, but a runway has room for one plane at a time. Press R to turn what you are placing: an airport, the way a depot faces, or the corner of a line that you are dragging.",
+      "The Build window has a menu for railways, one for roads, one for waterways and one for airports. Drag across the map to lay track, then place stations next to towns and industries. Railways can run diagonally too: drag at an angle, and drag one line into another to join them. Water, and other roads and railways, are crossed with a bridge: pick it and drag from one end to the other. Right-click while you lay a road, a railway or a canal to take a piece of yours away, or drag a rectangle with the bulldozer to clear all of it. With anything else in hand, a right-click puts it away. Drag a train station for a platform as long as your trains, and drag along it again to make it longer. Docks go on the water by the shore, and ships need no track at all: dig a canal to bring them inland. Planes need nothing but an airport at both ends, but a runway has room for one plane at a time. Press R to turn what you are placing: an airport, the way a depot faces, or the corner of a line that you are dragging.",
   },
   {
     icon: <TruckIcon />,
@@ -43,23 +43,11 @@ const FEATURES: Feature[] = [
     icon: <GlobeIcon />,
     title: "Shared world",
     description:
-      "Roads are shared, so your buses and trucks can drive on another company's. Towns grow along a grid of streets, from cottages to skyscrapers, but only while vehicles call at their stations, and industries make more once enough of their output is carried away. The game can be paused or fast-forwarded, for everyone at once. The Stats window has graphs of how every company is doing, and the Theme window changes the look of the map and of the windows, for you alone. Your company window starts a new map: a mainland or an island, in the snow, the desert or the jungle.",
+      "Roads are shared, so your buses and trucks can drive on another company's. Towns grow along a grid of streets, from cottages to skyscrapers, but only while vehicles call at their stations, and industries make more once enough of their output is carried away. The game can be paused or fast-forwarded, for everyone at once. The Stats window has graphs of how every company is doing, and the Theme window changes the look of the map and of the windows, for you alone. Your company window starts a new map: a mainland or an island, in the snow, the desert or the jungle. The music is yours alone too: turn it down or off at the bottom right, or press M.",
   },
 ];
 
 const styles: Record<string, CSSProperties> = {
-  button: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: 28,
-    height: 28,
-    background: "transparent",
-    border: "none",
-    borderRadius: 6,
-    color: "#737373",
-    cursor: "pointer",
-  },
   backdrop: {
     position: "fixed",
     inset: 0,
@@ -135,7 +123,6 @@ const styles: Record<string, CSSProperties> = {
 };
 
 const HOVER_CSS = `
-.lb-help-button:hover { background:#fafafa !important; color:#171717 !important; }
 .lb-help-title-link:hover { text-decoration: underline !important; }
 .lb-help-close:hover { background:#f5f5f5 !important; color:#171717 !important; }
 .lb-help-link { color:#404040 !important; text-decoration: underline !important; }
@@ -164,14 +151,21 @@ export function HelpButton() {
   return (
     <>
       <style>{HOVER_CSS}</style>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={() => setIsOpen(true)}
-        aria-label="How to use this example"
-      >
-        <HelpIcon />
-      </Button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className="win-button px-1.5"
+            onClick={() => setIsOpen(true)}
+            aria-label="How to use this example"
+          >
+            <HelpIcon />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={6}>
+          How to play
+        </TooltipContent>
+      </Tooltip>
 
       {isOpen && typeof document !== "undefined"
         ? createPortal(
@@ -236,8 +230,8 @@ export function HelpButton() {
 function HelpIcon() {
   return (
     <svg
-      width={16}
-      height={16}
+      width={14}
+      height={14}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
