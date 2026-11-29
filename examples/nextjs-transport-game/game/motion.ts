@@ -15,6 +15,7 @@ import {
   LANDING_TILES,
   type Model,
   MODELS,
+  RENAMED_MODELS,
   TAKE_OFF_MS,
   TAXI_SPEED,
   TILE_H,
@@ -44,8 +45,9 @@ function cutsCorners(kind: Transport) {
 }
 
 export function modelOf(vehicle: { kind: Transport; model: string }): Model {
+  const id = RENAMED_MODELS[vehicle.model] ?? vehicle.model;
   return (
-    MODELS.find((model) => model.id === vehicle.model) ??
+    MODELS.find((model) => model.id === id) ??
     MODELS.find((model) => model.id === DEFAULT_MODEL[vehicle.kind])!
   );
 }

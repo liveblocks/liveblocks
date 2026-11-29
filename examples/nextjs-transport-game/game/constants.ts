@@ -359,16 +359,16 @@ export const MODELS: readonly Model[] = [
     id: "barge",
     kind: "water",
     name: "Barge",
-    detail: "Slow, but nothing carries more",
+    detail: "A long open hold: slow, but nothing carries more",
     cost: 13_000,
     capacity: 190,
     speed: 1.1,
     runningCost: 4,
   },
   {
-    id: "freighter",
+    id: "ferry",
     kind: "water",
-    name: "Freighter",
+    name: "Ferry",
     detail: "A dependable ship for any cargo",
     cost: 20_000,
     capacity: 130,
@@ -376,10 +376,10 @@ export const MODELS: readonly Model[] = [
     runningCost: 5,
   },
   {
-    id: "clipper",
+    id: "hovercraft",
     kind: "water",
-    name: "Clipper",
-    detail: "Fast for a ship, with less room on board",
+    name: "Hovercraft",
+    detail: "Rides on a cushion of air: fast, with less room on board",
     cost: 30_000,
     capacity: 80,
     speed: 2.4,
@@ -389,7 +389,7 @@ export const MODELS: readonly Model[] = [
     id: "hydrofoil",
     kind: "water",
     name: "Hydrofoil",
-    detail: "Skims over the water with a few on board",
+    detail: "Rises out of the water on its foils, with a few on board",
     cost: 44_000,
     capacity: 44,
     speed: 3.6,
@@ -441,8 +441,14 @@ export const MODELS: readonly Model[] = [
 export const DEFAULT_MODEL: Record<Transport, string> = {
   road: "hauler",
   rail: "diesel",
-  water: "freighter",
+  water: "ferry",
   air: "puffin",
+};
+// Models that went by another name once. Vehicles that were bought under it
+// are these now, with the same price, speed and room on board.
+export const RENAMED_MODELS: Record<string, string> = {
+  freighter: "ferry",
+  clipper: "hovercraft",
 };
 export const DEFAULT_CARS = 3;
 // What each carriage adds to the price of a train, and to what it costs to

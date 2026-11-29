@@ -17,6 +17,7 @@ import {
   capacityOf,
   headDistance,
   isInside,
+  modelOf,
   priceOf,
   runningCostOf,
 } from "@/game/motion";
@@ -55,8 +56,7 @@ function InsideSection({
       ) : (
         <ul className="win-inset flex flex-col">
           {inside.map(([vehicleId, vehicle]) => {
-            const model = MODELS.find((each) => each.id === vehicle.model);
-            const name = model?.name ?? "Vehicle";
+            const { name } = modelOf(vehicle);
             const title =
               vehicle.kind === "rail"
                 ? `${name} · ${vehicle.cars} ${

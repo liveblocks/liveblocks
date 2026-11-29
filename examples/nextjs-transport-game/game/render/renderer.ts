@@ -1584,10 +1584,11 @@ export class Renderer {
           const offset = lane(index) * (1 - along) + lane(index + 1) * along;
           const x = point.x - dy * offset;
           const y = point.y + dx * offset;
+          const half = SHIP_LENGTH * 0.5 * (SHIP_SIZES[model] ?? 1);
           const under =
             isBridge(x, y) ||
-            isBridge(x + dx * SHIP_LENGTH * 0.5, y + dy * SHIP_LENGTH * 0.5) ||
-            isBridge(x - dx * SHIP_LENGTH * 0.5, y - dy * SHIP_LENGTH * 0.5);
+            isBridge(x + dx * half, y + dy * half) ||
+            isBridge(x - dx * half, y - dy * half);
           (under ? underBridges : dynamics).push({
             depth: depthOf("water", x, y, dx, dy, SHIP_LENGTH * 0.5),
             draw: () =>
@@ -2663,14 +2664,16 @@ const SHIP_LENGTH = 0.74;
 const SHIP_LANE = 0.2;
 // How big each kind of ship is next to the others
 const SHIP_SIZES: Record<string, number> = {
-  barge: 1.1,
-  freighter: 1,
-  clipper: 0.86,
-  hydrofoil: 0.72,
+  barge: 1.25,
+  ferry: 1.1,
+  hovercraft: 0.95,
+  hydrofoil: 0.8,
 };
-// The outline of a hull seen from above, as [along, across] in tiles, with
-// the bow pointing along the first axis
-const HULL: readonly (readonly [number, number])[] = [
+
+// A shape seen from above, as [along, across] in tiles, with the bow
+// pointing along the first axis
+type Outline = readonly (readonly [number, number])[];
+const HULL: Outline = [
   [0.37, 0],
   [0.2, 0.1],
   [-0.33, 0.1],
@@ -2679,8 +2682,42 @@ const HULL: readonly (readonly [number, number])[] = [
   [-0.33, -0.1],
   [0.2, -0.1],
 ];
+// A barge is as blunt at the bow as at the stern
+const BARGE_HULL: Outline = [
+  [0.37, 0.06],
+  [0.33, 0.1],
+  [-0.33, 0.1],
+  [-0.37, 0.06],
+  [-0.37, -0.06],
+  [-0.33, -0.1],
+  [0.33, -0.1],
+  [0.37, -0.06],
+];
+// The skirt of a hovercraft: broad, with its corners cut off
+const SKIRT: Outline = [
+  [0.3, 0.07],
+  [0.25, 0.14],
+  [-0.27, 0.14],
+  [-0.32, 0.09],
+  [-0.32, -0.09],
+  [-0.27, -0.14],
+  [0.25, -0.14],
+  [0.3, -0.07],
+];
 const HULL_HEIGHT = 5;
+const BARGE_HEIGHT = 3;
+const SKIRT_HEIGHT = 4;
+// How far above the water the hull of a hydrofoil rides
+const FOIL_LIFT = 4;
+const FOAM = "rgba(255, 255, 255, 0.4)";
+const HULL_PAINT = "#2b3440";
+const WINDOWS = "#3a4858";
 
+// A ship that sails the way of (dx, dy). Every model has a shape of its
+// own. A barge is long and low: a wheelhouse at the stern, and an open hold
+// in front of it. A ferry is a broad ship with a long cabin and a funnel. A
+// hovercraft is a flat deck on a black skirt, with two fans at the back. A
+// hydrofoil is a slim white boat that stands above the water on its foils.
 function drawShip(
   ctx: Ctx,
   x: number,
@@ -2693,41 +2730,50 @@ function drawShip(
   model: string
 ) {
   const scale = SHIP_SIZES[model] ?? 1;
-  const lift = model === "hydrofoil" ? 2 : 0;
-  // A barge is broad, a clipper slim
-  const beam =
-    model === "barge"
-      ? 1.15
-      : model === "clipper"
-        ? 0.85
-        : model === "hydrofoil"
-          ? 0.75
-          : 1;
-  const outline = (z: number, grow = 1): Point3[] =>
-    HULL.map(([along, across]) => [
-      x + (dx * along - dy * across * beam) * grow * scale,
-      y + (dy * along + dx * across * beam) * grow * scale,
-      z + lift,
-    ]);
+  const load = passengers ? null : cargoColor(cargo);
+  // Which side of the ship the camera sees: 1 for its right, -1 for its left
+  const nearSide = dx - dy > 0 ? 1 : -1;
 
-  const whiteHull = model === "clipper" || model === "hydrofoil";
-  // Foam around the hull, then the hull itself, built up in thin layers so
-  // it looks right from every direction
-  quad(ctx, 0, 0, outline(0, 1.18), "rgba(255, 255, 255, 0.4)");
-  for (let z = 0; z < HULL_HEIGHT; z++) {
+  // A flat shape at a height, `beam` times as wide as its outline and
+  // `grow` times as big
+  const flat = (
+    shape: Outline,
+    z: number,
+    beam: number,
+    fill: string,
+    grow = 1
+  ) =>
     quad(
       ctx,
       0,
       0,
-      outline(z),
-      z >= HULL_HEIGHT - 2 ? color : whiteHull ? "#eef1f4" : "#2b3440"
+      shape.map(
+        ([along, across]): Point3 => [
+          x + (dx * along - dy * across * beam) * grow * scale,
+          y + (dy * along + dx * across * beam) * grow * scale,
+          z,
+        ]
+      ),
+      fill
     );
-  }
-  quad(ctx, 0, 0, outline(HULL_HEIGHT), passengers ? "#e8edf2" : "#c9b48a");
-
-  // Parts on deck, by how far along the hull they are (the bow is positive)
+  // A hull is built up in thin layers, so that it looks right from every
+  // direction. The top two are in the color of the company.
+  const hull = (
+    shape: Outline,
+    beam: number,
+    from: number,
+    height: number,
+    paint: string
+  ) => {
+    for (let layer = 0; layer < height; layer++) {
+      flat(shape, from + layer, beam, layer < height - 2 ? paint : color);
+    }
+  };
+  // A box on board, by how far along the hull its middle is (the bow is
+  // positive) and how far across it
   const part = (
     along: number,
+    across: number,
     length: number,
     width: number,
     z0: number,
@@ -2737,94 +2783,212 @@ function drawShip(
   ) =>
     orientedBox(
       ctx,
-      x + dx * along * scale,
-      y + dy * along * scale,
+      x + (dx * along - dy * across) * scale,
+      y + (dy * along + dx * across) * scale,
       dx,
       dy,
       length * scale,
-      width * scale * beam,
+      width * scale,
       z0,
       z1,
       side,
       top
     );
-  const deck = HULL_HEIGHT + lift;
-  const load = cargoColor(cargo);
+  // A cabin: a white wall, a row of windows around it, and a roof
+  const cabin = (
+    along: number,
+    length: number,
+    width: number,
+    floor: number,
+    [wall, glass, roof]: readonly [number, number, number],
+    panes: string,
+    roofSide: string,
+    roofTop = roofSide
+  ) => {
+    const sill = floor + wall;
+    part(along, 0, length, width, floor, sill, "#f4f4f5");
+    part(along, 0, length, width, sill, sill + glass, panes);
+    part(
+      along,
+      0,
+      length,
+      width,
+      sill + glass,
+      sill + glass + roof,
+      roofSide,
+      roofTop
+    );
+  };
+  // What stands on a ship, from its stern to its bow: whichever is further
+  // from the camera goes first
+  const inOrder = (...parts: (() => void)[]) => {
+    if (dx + dy < 0) {
+      parts.reverse();
+    }
+    for (const draw of parts) {
+      draw();
+    }
+  };
 
-  const parts =
-    model === "hydrofoil"
-      ? [
-          () => {
-            part(-0.08, 0.26, 0.09, deck, deck + 3, "#f4f4f5");
-            part(-0.08, 0.26, 0.09, deck + 3, deck + 4.5, "#3a4858");
-            part(
-              -0.08,
-              0.22,
-              0.08,
-              deck + 4.5,
-              deck + 7,
-              color,
-              shade(color, 0.88)
-            );
-          },
-          () =>
-            part(
-              0.08,
-              0.12,
-              0.06,
-              deck,
-              deck + 2.5,
-              "#6b7078",
-              passengers ? "#e8edf2" : (load ?? "#4b5057")
-            ),
-        ]
-      : passengers
-        ? [
-            // A ferry: a long cabin, with a funnel toward the stern
-            () =>
-              part(
-                -0.16,
-                0.07,
-                0.07,
-                deck + 5,
-                deck + 10,
-                color,
-                shade(color, 0.7)
-              ),
-            () => {
-              part(-0.02, 0.44, 0.15, deck, deck + 1.5, "#f4f4f5");
-              part(-0.02, 0.44, 0.15, deck + 1.5, deck + 3.5, "#6f8fae");
-              part(
-                -0.02,
-                0.44,
-                0.15,
-                deck + 3.5,
-                deck + 5,
-                "#f4f4f5",
-                "#ffffff"
-              );
-            },
-          ]
-        : [
-            // A freighter: the bridge at the stern, and a hold in front of it
-            () => part(-0.25, 0.12, 0.15, deck, deck + 8, "#f4f4f5", color),
-            () =>
-              part(
-                0.01,
-                0.36,
-                0.13,
-                deck,
-                deck + 2,
-                "#6b7078",
-                load ?? "#4b5057"
-              ),
-          ];
-  // Whichever part is further from the camera goes first
-  if (dx + dy < 0) {
-    parts.reverse();
-  }
-  for (const draw of parts) {
-    draw();
+  if (model === "barge") {
+    const deck = BARGE_HEIGHT;
+    flat(BARGE_HULL, 0, 1.1, FOAM, 1.08);
+    hull(BARGE_HULL, 1.1, 0, deck, HULL_PAINT);
+    flat(BARGE_HULL, deck, 1.1, "#c9b48a");
+    inOrder(
+      () =>
+        cabin(
+          -0.29,
+          0.11,
+          0.15,
+          deck,
+          [3.5, 2, 1.5],
+          WINDOWS,
+          "#f4f4f5",
+          color
+        ),
+      () => {
+        // The hold is open: what the barge carries shows over its rim
+        part(0.05, 0, 0.56, 0.19, deck, deck + 1.5, "#59606a", "#343a42");
+        if (load) {
+          part(
+            0.05,
+            0,
+            0.52,
+            0.15,
+            deck + 0.5,
+            deck + 2.5,
+            shade(load, 0.8),
+            load
+          );
+        } else if (passengers) {
+          part(
+            0.05,
+            0,
+            0.52,
+            0.15,
+            deck + 0.5,
+            deck + 2.5,
+            "#6b7078",
+            "#e8edf2"
+          );
+        }
+      }
+    );
+  } else if (model === "hovercraft") {
+    const deck = SKIRT_HEIGHT;
+    // Spray all around it, and a skirt that bulges out at the bottom
+    flat(SKIRT, 0, 1, FOAM, 1.25);
+    flat(SKIRT, 0, 1, "#1f2329", 1.06);
+    flat(SKIRT, 1, 1, "#1f2329", 1.06);
+    flat(SKIRT, 2, 1, "#1f2329");
+    flat(SKIRT, 3, 1, color);
+    flat(SKIRT, deck, 1, "#d5d9de", 0.94);
+    const fan = (across: number) =>
+      part(
+        -0.22,
+        across,
+        0.07,
+        0.085,
+        deck + 1,
+        deck + 8,
+        "#3f4650",
+        "#8a929c"
+      );
+    inOrder(
+      () => {
+        // A fin between the two fans that push it along
+        fan(-0.065 * nearSide);
+        part(-0.27, 0, 0.07, 0.02, deck, deck + 9, color);
+        fan(0.065 * nearSide);
+      },
+      () => {
+        if (load) {
+          part(-0.11, 0, 0.06, 0.1, deck, deck + 2, load);
+        }
+      },
+      () => cabin(0.08, 0.26, 0.17, deck, [2, 2, 1.5], WINDOWS, color)
+    );
+  } else if (model === "hydrofoil") {
+    const deck = HULL_HEIGHT + FOIL_LIFT;
+    const strut = (along: number, across: number) =>
+      part(along, across, 0.025, 0.025, 0, FOIL_LIFT, WINDOWS);
+    const foil = (along: number, width: number) =>
+      part(along, 0, 0.03, width, 0, 0.8, "#4b5563");
+    flat(HULL, 0, 0.75, FOAM, 1.2);
+    // A wide foil on two struts at the stern, and a small one at the bow
+    inOrder(
+      () => {
+        foil(-0.22, 0.2);
+        strut(-0.22, -0.06 * nearSide);
+        strut(-0.22, 0.06 * nearSide);
+      },
+      () => {
+        foil(0.2, 0.12);
+        strut(0.2, 0);
+      }
+    );
+    hull(HULL, 0.75, FOIL_LIFT, HULL_HEIGHT, "#eef1f4");
+    flat(HULL, deck, 0.75, "#e8edf2");
+    inOrder(
+      () =>
+        cabin(
+          -0.08,
+          0.26,
+          0.07,
+          deck,
+          [3, 1.5, 2.5],
+          WINDOWS,
+          color,
+          shade(color, 0.88)
+        ),
+      () =>
+        part(
+          0.12,
+          0,
+          0.12,
+          0.045,
+          deck,
+          deck + 2.5,
+          "#6b7078",
+          load ?? (passengers ? "#e8edf2" : "#4b5057")
+        )
+    );
+  } else {
+    const deck = HULL_HEIGHT;
+    flat(HULL, 0, 1.15, FOAM, 1.18);
+    hull(HULL, 1.15, 0, deck, HULL_PAINT);
+    flat(HULL, deck, 1.15, passengers ? "#e8edf2" : "#c9b48a");
+    inOrder(
+      () => {
+        cabin(
+          -0.02,
+          0.44,
+          0.17,
+          deck,
+          [1.5, 2, 1.5],
+          "#6f8fae",
+          "#f4f4f5",
+          "#ffffff"
+        );
+        // The funnel stands on the roof of the cabin, toward the stern
+        part(
+          -0.16,
+          0,
+          0.07,
+          0.08,
+          deck + 5,
+          deck + 10,
+          color,
+          shade(color, 0.7)
+        );
+      },
+      () => {
+        if (load) {
+          part(0.25, 0, 0.07, 0.09, deck, deck + 2, load);
+        }
+      }
+    );
   }
 }
 
