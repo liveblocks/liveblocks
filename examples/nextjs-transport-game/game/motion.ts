@@ -1,10 +1,14 @@
 import {
+  AIRPORT_WIDTH,
   CAR_COST,
   CAR_GAP,
   CAR_RUNNING_COST,
+  CLIMB_TILES,
+  CRUISE_ALTITUDE,
   DEFAULT_MODEL,
   type Model,
   MODELS,
+  TILE_H,
   VEHICLE_LENGTH,
 } from "./constants";
 import type { Transport, Vehicle } from "./types";
@@ -22,6 +26,13 @@ type Moving = Pick<
   Vehicle,
   "kind" | "model" | "path" | "status" | "from" | "departAt" | "limit"
 >;
+
+// Trains and planes go straight from one edge of a tile to the next, where
+// road vehicles and ships round the corner. A turn at every tile makes a
+// diagonal line.
+function cutsCorners(kind: Transport) {
+  return kind === "rail" || kind === "air";
+}
 
 export function modelOf(vehicle: { kind: Transport; model: string }): Model {
   return (
@@ -45,13 +56,13 @@ export function runningCostOf(model: Model, cars: number) {
 }
 
 // A distance along a path counts tiles: 2.5 is halfway between the third
-// tile and the fourth. That is not how far it is on the ground for a train,
-// though. Where its path turns, a train cuts the corner of the tile on a
-// diagonal piece of track, which is shorter than a tile is wide. Two turns
-// one after the other, and so on, make a diagonal line.
+// tile and the fourth. That is not how far it is on the ground for a train
+// or a plane, though. Where its path turns, a train cuts the corner of the
+// tile on a diagonal piece of track, which is shorter than a tile is wide.
+// Two turns one after the other, and so on, make a diagonal line.
 const DIAGONAL = Math.SQRT1_2;
 
-// For the path of a train that turns somewhere: how far it is on the
+// For the path of a train or a plane that turns somewhere: how far it is on the
 // ground from the start of the path to where each of its tiles starts, and
 // to the end of the path as the last entry. Null for a path that never
 // turns, where a tile is a tile.
@@ -139,7 +150,7 @@ type OnPath = Pick<Vehicle, "kind" | "path">;
 // negative. Only for a train on a path with turns is that anything but the
 // sum of the two.
 export function along(vehicle: OnPath, distance: number, ground: number) {
-  const table = vehicle.kind === "rail" ? groundTable(vehicle.path) : null;
+  const table = cutsCorners(vehicle.kind) ? groundTable(vehicle.path) : null;
   return table
     ? fromGround(table, toGround(table, distance) + ground)
     : distance + ground;
@@ -147,7 +158,7 @@ export function along(vehicle: OnPath, distance: number, ground: number) {
 
 // How far it is on the ground between two distances along a vehicle's path
 function groundBetween(vehicle: OnPath, from: number, to: number) {
-  const table = vehicle.kind === "rail" ? groundTable(vehicle.path) : null;
+  const table = cutsCorners(vehicle.kind) ? groundTable(vehicle.path) : null;
   return table ? toGround(table, to) - toGround(table, from) : to - from;
 }
 
@@ -274,42 +285,69 @@ export function pointOnPath(
   return out;
 }
 
-// Where a vehicle is at a given time, in tile coordinates
+// How high a plane is above the ground when it is `distance` along its
+// path, in pixels. It takes off from the runway that its path starts on,
+// after the way out of its hangar if it is new, and lands on the one that
+// its path ends on.
+export function altitudeAt(
+  vehicle: Pick<Vehicle, "kind" | "leg" | "path">,
+  distance: number
+) {
+  if (vehicle.kind !== "air") {
+    return 0;
+  }
+  const roll = AIRPORT_WIDTH - 1.5;
+  const takeOff = (vehicle.leg < 0 ? 1 : 0) + roll;
+  const touchDown = vehicle.path.length - 1 - roll;
+  const climbed = Math.min(
+    1,
+    Math.min(distance - takeOff, touchDown - distance) / CLIMB_TILES
+  );
+  return climbed <= 0
+    ? 0
+    : CRUISE_ALTITUDE * climbed * climbed * (3 - 2 * climbed);
+}
+
+// Where a vehicle is at a given time, in tile coordinates. For a plane in
+// the air, that is where on the map it shows, which is further up the
+// screen than the ground it is over.
 export function vehiclePoint(
-  vehicle: Moving,
+  vehicle: Moving & Pick<Vehicle, "leg">,
   size: number,
   time: number,
   out: PathPoint
 ): PathPoint {
-  return pointOnPath(
-    vehicle.path,
-    size,
-    headDistance(vehicle, time),
-    out,
-    vehicle.kind === "rail"
-  );
+  const head = headDistance(vehicle, time);
+  pointOnPath(vehicle.path, size, head, out, cutsCorners(vehicle.kind));
+  const up = altitudeAt(vehicle, head) / TILE_H;
+  out.x -= up;
+  out.y -= up;
+  return out;
 }
 
 // How far a point of the map is from a vehicle, in tiles. A train is as
 // close as the closest of its carriages. `scratch` is overwritten.
 export function distanceToVehicle(
-  vehicle: Moving & Pick<Vehicle, "cars">,
+  vehicle: Moving & Pick<Vehicle, "cars" | "leg">,
   size: number,
   time: number,
   x: number,
   y: number,
   scratch: PathPoint
 ) {
+  if (vehicle.kind !== "rail") {
+    vehiclePoint(vehicle, size, time, scratch);
+    return Math.hypot(scratch.x - x, scratch.y - y);
+  }
   const head = headDistance(vehicle, time);
   let nearest = Infinity;
-  const cars = vehicle.kind === "rail" ? vehicle.cars : 0;
-  for (let car = 0; car <= cars; car++) {
+  for (let car = 0; car <= vehicle.cars; car++) {
     pointOnPath(
       vehicle.path,
       size,
       Math.max(0, along(vehicle, head, -car * CAR_GAP)),
       scratch,
-      vehicle.kind === "rail"
+      true
     );
     nearest = Math.min(nearest, Math.hypot(scratch.x - x, scratch.y - y));
   }

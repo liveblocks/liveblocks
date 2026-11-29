@@ -4,6 +4,10 @@ import { useRoom, useUpdateMyPresence } from "@liveblocks/react/suspense";
 import { Minus, Plus } from "lucide-react";
 import { PointerEvent, type RefObject, useEffect, useRef } from "react";
 import {
+  airportPlan,
+  airportProblem,
+  bridgePlan,
+  bridgeProblem,
   clearingCost,
   snapshotView,
   stationPlan,
@@ -42,13 +46,26 @@ import type {
   LineKind,
   StationData,
   Tool,
+  TrackKind,
   Vehicle,
 } from "@/game/types";
 import { nearestTown, type World } from "@/game/world";
 
 // The tools that are dragged across the map. A train station is one too:
 // its platform is as long as the line that was dragged.
-export type LineTool = LineKind | "rail-station" | "bulldoze";
+export type LineTool = LineKind | "rail-station" | BridgeTool | "bulldoze";
+
+// The tools that drag a bridge from one end to the other, and what it is
+// for
+type BridgeTool = "road-bridge" | "rail-bridge";
+export const BRIDGE_TOOLS: Record<BridgeTool, TrackKind> = {
+  "road-bridge": "road",
+  "rail-bridge": "rail",
+};
+
+export function isBridgeTool(tool: Tool): tool is BridgeTool {
+  return tool === "road-bridge" || tool === "rail-bridge";
+}
 
 // A spot the map should move to, in tile coordinates. Every new object moves
 // the map again, even to the same spot.
@@ -147,6 +164,8 @@ function isLineTool(tool: Tool): tool is LineTool {
     tool === "rail" ||
     tool === "canal" ||
     tool === "rail-station" ||
+    tool === "road-bridge" ||
+    tool === "rail-bridge" ||
     tool === "bulldoze"
   );
 }
@@ -206,6 +225,15 @@ export function MapCanvas(props: Props) {
       xray: props.xray,
     });
   });
+
+  // What the pointer is over can change under it, and so can the tool
+  const { tool, network, stations, balance } = props;
+  useEffect(() => {
+    if (!drag.current) {
+      scene.current.preview = null;
+      previewAirport();
+    }
+  }, [tool, network, stations, balance]);
 
   const clampCamera = () => {
     const { size } = latest.current.world;
@@ -526,10 +554,36 @@ export function MapCanvas(props: Props) {
     return nearest;
   };
 
+  // An airport shows where it would stand before it is built, as it covers
+  // more than the tile under the pointer
+  const previewAirport = () => {
+    const { world, tool, network, stations, balance } = latest.current;
+    const { hover } = scene.current;
+    if (tool !== "air-station" || hover === null) {
+      return;
+    }
+    const view = snapshotView(network, stations);
+    const plan = airportPlan(world, view, hover);
+    // Too close to the edge of the map, there is only the one tile to show
+    const tiles = plan.tiles.length > 0 ? plan.tiles : [hover];
+    const all = plan.cost > balance || plan.tiles.length === 0;
+    scene.current.preview = {
+      tiles,
+      bad: new Set(
+        tiles.filter((tile) => all || airportProblem(world, view, tile))
+      ),
+      tone: "build",
+    };
+  };
+
   const setHover = (tile: number | null) => {
     if (scene.current.hover !== tile) {
       scene.current.hover = tile;
       latest.current.onHover(tile);
+      if (latest.current.tool === "air-station") {
+        scene.current.preview = null;
+        previewAirport();
+      }
     }
   };
 
@@ -541,12 +595,12 @@ export function MapCanvas(props: Props) {
     if (!isLineTool(tool)) {
       return;
     }
-    // A platform is straight, a railway runs straight and diagonally, and
-    // the bulldozer clears a whole rectangle
+    // A platform and a bridge are straight, a railway runs straight and
+    // diagonally, and the bulldozer clears a whole rectangle
     const { size } = world;
     const from = current.startTile;
     const tiles =
-      tool === "rail-station"
+      tool === "rail-station" || isBridgeTool(tool)
         ? straightLine(size, from, tile)
         : tool === "rail"
           ? railDragLine(network, from, tile, current.flipped)
@@ -574,6 +628,30 @@ export function MapCanvas(props: Props) {
       };
       onDragPlan({
         tiles: plan.build.length,
+        cost: plan.cost,
+        problem: plan.problem ?? (tooExpensive ? "Not enough money" : null),
+      });
+      return;
+    }
+    if (isBridgeTool(tool)) {
+      const bridge = BRIDGE_TOOLS[tool];
+      const plan = bridgePlan(world, view, bridge, tiles);
+      const tooExpensive = plan.cost > balance;
+      const bad = new Set(
+        tiles.filter(
+          (_, index) =>
+            tooExpensive ||
+            tiles.length < 3 ||
+            bridgeProblem(world, view, bridge, tiles, index)
+        )
+      );
+      scene.current.preview = {
+        tiles,
+        bad: plan.problem && bad.size === 0 ? new Set(tiles) : bad,
+        tone: "build",
+      };
+      onDragPlan({
+        tiles: tiles.length,
         cost: plan.cost,
         problem: plan.problem ?? (tooExpensive ? "Not enough money" : null),
       });

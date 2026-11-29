@@ -1,4 +1,10 @@
-import type { DepotData, SignalData, Transport } from "./types";
+import type {
+  BridgeData,
+  DepotData,
+  SignalData,
+  TrackKind,
+  Transport,
+} from "./types";
 import { WATER, type World } from "./world";
 
 // Which tiles have a road or a railway on them, including the streets that
@@ -11,16 +17,19 @@ export type Network = {
   rail: Uint8Array;
   canal: Uint8Array;
   water: Uint8Array;
-  // For every railway tile, the sides its track runs to, as direction bits.
-  // Trains get from one tile to the next only where both run to each other.
+  // For every railway tile, the pieces of track on it: see `PIECES`. Only
+  // the ones that lead somewhere are here.
+  track: Uint16Array;
+  // The sides of the tile that its track runs to another railway tile by,
+  // as direction bits
   links: Uint8Array;
-  // The same, plus the short piece of track that leads into an engine
-  // shed: what is drawn
-  arms: Uint8Array;
   // Tile → the signal beside its track
   signals: ReadonlyMap<number, SignalData>;
   // Tile → the depot on it
   depots: ReadonlyMap<number, DepotData>;
+  // Tile → the bridge over it. `road` and `rail` only say what is on the
+  // ground: of a bridge, that is its two ramps.
+  bridges: ReadonlyMap<number, BridgeData>;
 };
 
 export const NORTH = 1;
@@ -28,6 +37,11 @@ export const EAST = 2;
 export const SOUTH = 4;
 export const WEST = 8;
 export const SIDES: readonly number[] = [NORTH, EAST, SOUTH, WEST];
+
+// Whether a side is east or west, as opposed to north or south
+export function isAlongX(side: number) {
+  return side === EAST || side === WEST;
+}
 
 export function opposite(side: number) {
   return side === NORTH
@@ -72,14 +86,106 @@ export function sideIndex(side: number) {
   return side === NORTH ? 0 : side === EAST ? 1 : side === SOUTH ? 2 : 3;
 }
 
+// The track on a railway tile is made of pieces. Each runs from one side of
+// the tile to another: straight across it, or diagonally across one of its
+// corners. These are the two sides of each piece, and a tile's track is a
+// mask with one bit for each of them. A train only gets from one side of a
+// tile to another where there is a piece between the two, so a tile can
+// hold a junction that branches one way and not the other.
+export const PIECES: readonly number[] = [
+  NORTH | SOUTH,
+  EAST | WEST,
+  NORTH | EAST,
+  EAST | SOUTH,
+  SOUTH | WEST,
+  WEST | NORTH,
+];
+const PIECE_BITS = (1 << PIECES.length) - 1;
+
+// The bit of the piece between two sides of a tile
+export function pieceBetween(a: number, b: number) {
+  return 1 << PIECES.indexOf(a | b);
+}
+
+// Where a line ends, its last tile has a stub: track from one side of the
+// tile to its middle. Stubs have the four bits after those of the pieces.
+export function stubAt(side: number) {
+  return side << PIECES.length;
+}
+
+// The sides of a tile that the pieces and stubs of a mask run to
+export function sidesOf(track: number) {
+  let sides = track >> PIECES.length;
+  for (let index = 0; index < PIECES.length; index++) {
+    if (track & (1 << index)) {
+      sides |= PIECES[index];
+    }
+  }
+  return sides;
+}
+
+// The pieces of a mask that run to a side of the tile
+export function piecesAt(track: number, side: number) {
+  let pieces = 0;
+  for (let index = 0; index < PIECES.length; index++) {
+    if (track & (1 << index) && PIECES[index] & side) {
+      pieces |= 1 << index;
+    }
+  }
+  return pieces;
+}
+
+// Whether a tile's track is one plain piece: no junction, no crossing, and
+// not the end of a line
+export function isPlainTrack(track: number) {
+  return track !== 0 && (track & (track - 1)) === 0 && track <= PIECE_BITS;
+}
+
+// The track of a tile without what ran to one of its sides. The pieces
+// that did leave a stub behind, unless other track runs to where they came
+// from.
+export function withoutSide(track: number, side: number) {
+  let left = track & ~piecesAt(track, side) & ~stubAt(side);
+  for (const other of SIDES) {
+    if (
+      other !== side &&
+      track & pieceBetween(side, other) &&
+      !(sidesOf(left) & other)
+    ) {
+      left |= stubAt(other);
+    }
+  }
+  return left;
+}
+
+// What of a tile's track leads somewhere. `stored` is what was built on a
+// tile, and `isOpen` whether what is on the next tile runs up to a side of
+// this one. A piece that only does so on one side counts as a stub.
+export function liveTrack(stored: number, isOpen: (side: number) => boolean) {
+  let open = 0;
+  for (const side of SIDES) {
+    if (sidesOf(stored) & side && isOpen(side)) {
+      open |= side;
+    }
+  }
+  let track = 0;
+  for (let index = 0; index < PIECES.length; index++) {
+    if (stored & (1 << index) && (PIECES[index] & open) === PIECES[index]) {
+      track |= 1 << index;
+    }
+  }
+  return track | stubAt(open & ~sidesOf(track));
+}
+
 export function buildNetwork(
   world: World,
   roads: Iterable<string>,
   rails: Iterable<string>,
   canals: Iterable<string>,
-  railLinks: Readonly<Record<string, number>> = {},
+  railPieces: Readonly<Record<string, number>> = {},
   signals: Readonly<Record<string, SignalData>> = {},
-  depots: Readonly<Record<string, DepotData>> = {}
+  depots: Readonly<Record<string, DepotData>> = {},
+  bridges: Readonly<Record<string, BridgeData>> = {}
 ): Network {
   const { size } = world;
   const road = Uint8Array.from(world.townRoads);
@@ -97,35 +203,44 @@ export function buildNetwork(
     water[Number(key)] = 1;
   }
 
-  // Two railway tiles are joined when each runs to the other
+  const depotMap = new Map<number, DepotData>();
+  for (const [key, depot] of Object.entries(depots)) {
+    depotMap.set(Number(key), depot);
+  }
+  const bridgeMap = new Map<number, BridgeData>();
+  for (const [key, bridge] of Object.entries(bridges)) {
+    bridgeMap.set(Number(key), bridge);
+  }
+
+  // Two railway tiles are joined when the track of each runs to the other.
+  // Track also runs up to the doors of an engine shed.
+  const track = new Uint16Array(size * size);
   const links = new Uint8Array(size * size);
-  for (const [key, sides] of Object.entries(railLinks)) {
+  for (const [key, stored] of Object.entries(railPieces)) {
     const tile = Number(key);
     if (!rail[tile]) {
       continue;
     }
-    for (const side of SIDES) {
+    let joined = 0;
+    track[tile] = liveTrack(stored, (side) => {
       const other = neighbor(size, tile, side);
-      if (
-        sides & side &&
-        other >= 0 &&
-        rail[other] &&
-        (railLinks[other] ?? 0) & opposite(side)
-      ) {
-        links[tile] |= side;
+      if (other < 0) {
+        return false;
       }
-    }
-  }
-
-  const arms = Uint8Array.from(links);
-  const depotMap = new Map<number, DepotData>();
-  for (const [key, depot] of Object.entries(depots)) {
-    const tile = Number(key);
-    depotMap.set(tile, depot);
-    const exit = neighbor(size, tile, depot.side);
-    if (depot.kind === "rail" && exit >= 0 && rail[exit]) {
-      arms[exit] |= opposite(depot.side);
-    }
+      if (rail[other] && sidesOf(railPieces[other] ?? 0) & opposite(side)) {
+        joined |= side;
+        return true;
+      }
+      // The track on a ramp goes on over the bridge
+      const ramp = bridgeMap.get(tile);
+      if (ramp?.kind === "rail" && ramp.low === opposite(side)) {
+        joined |= side;
+        return true;
+      }
+      const depot = depotMap.get(other);
+      return depot?.kind === "rail" && depot.side === opposite(side);
+    });
+    links[tile] = joined;
   }
 
   const signalMap = new Map<number, SignalData>();
@@ -143,14 +258,196 @@ export function buildNetwork(
     rail,
     canal,
     water,
+    track,
     links,
-    arms,
     signals: signalMap,
     depots: depotMap,
+    bridges: bridgeMap,
   };
 }
 
-export function gridOf(network: Network, kind: Transport) {
+// Whether a vehicle that crosses a tile going `heading` is up on a bridge
+// there, and not on the ground under it. A road or a railway never runs
+// along under a bridge of its own kind, so which way a vehicle is going
+// tells where it is. On a ramp it still counts as on the ground: nothing
+// can be under a ramp.
+export function isOnBridge(
+  network: Network,
+  kind: Transport,
+  tile: number,
+  heading: number
+) {
+  const bridge = heading !== 0 ? network.bridges.get(tile) : undefined;
+  return (
+    bridge !== undefined &&
+    bridge.kind === kind &&
+    bridge.low === undefined &&
+    bridge.alongX === isAlongX(heading)
+  );
+}
+
+// Every tile of the bridge that a tile is part of, from one ramp to the
+// other
+export function bridgeTiles(
+  size: number,
+  bridgeAt: (tile: number) => Pick<BridgeData, "alongX" | "low"> | undefined,
+  tile: number
+) {
+  const bridge = bridgeAt(tile);
+  if (!bridge) {
+    return [];
+  }
+  const tiles = [tile];
+  const [back, ahead] = bridge.alongX ? [WEST, EAST] : [NORTH, SOUTH];
+  for (const side of [back, ahead]) {
+    let at = tile;
+    // A ramp is where the bridge ends, on the side that it comes down to
+    while (bridgeAt(at)?.low !== side) {
+      at = neighbor(size, at, side);
+      if (at < 0 || bridgeAt(at)?.alongX !== bridge.alongX) {
+        break;
+      }
+      tiles.push(at);
+    }
+  }
+  return tiles;
+}
+
+// The sides by which the road on a tile joins the roads next to it, on the
+// ground. Roads join wherever they touch, except at a road bridge: a ramp
+// only joins the road at its foot, and a road under the bridge doesn't join
+// the tiles that the bridge runs on to.
+export function roadSides(network: Network, tile: number) {
+  const { size, road, bridges } = network;
+  const joins = (at: number, side: number) => {
+    const bridge = bridges.get(at);
+    return (
+      bridge?.kind !== "road" ||
+      (bridge.low === undefined
+        ? bridge.alongX !== isAlongX(side)
+        : bridge.low === side)
+    );
+  };
+  let mask = 0;
+  for (const side of SIDES) {
+    const other = neighbor(size, tile, side);
+    if (
+      other >= 0 &&
+      road[other] &&
+      joins(tile, side) &&
+      joins(other, opposite(side))
+    ) {
+      mask |= side;
+    }
+  }
+  return mask;
+}
+
+// Where a road vehicle can get to from a tile: `up` says whether it is on
+// a bridge there. Calls `visit` with each tile next to it that it can drive
+// to, the side that is on, and whether it is up on a bridge there.
+function roadSteps(
+  network: Network,
+  tile: number,
+  up: boolean,
+  visit: (other: number, side: number, up: boolean) => void
+) {
+  const { size, bridges } = network;
+  const bridge = bridges.get(tile);
+  if (!up) {
+    const sides = roadSides(network, tile);
+    for (const side of SIDES) {
+      if (sides & side) {
+        visit(neighbor(size, tile, side), side, false);
+      }
+    }
+  }
+  if (bridge?.kind !== "road" || (!up && bridge.low === undefined)) {
+    return;
+  }
+  // Along the bridge, from a ramp or from the tile before
+  for (const side of bridge.alongX ? [WEST, EAST] : [NORTH, SOUTH]) {
+    const other = neighbor(size, tile, side);
+    const next = other >= 0 ? bridges.get(other) : undefined;
+    if (
+      side !== bridge.low &&
+      next?.kind === "road" &&
+      next.alongX === bridge.alongX &&
+      next.low !== opposite(side)
+    ) {
+      visit(other, side, next.low === undefined);
+    }
+  }
+}
+
+// The shortest way by road from a tile to the nearest of some other tiles,
+// over bridges too, as a list of tiles including both ends. Among equally
+// short ways, it prefers the one with the fewest turns.
+export function findRoadPath(
+  network: Network,
+  from: number,
+  to: number | readonly number[]
+): number[] | null {
+  const { size, road } = network;
+  const goals = (typeof to === "number" ? [to] : to).filter(
+    (tile) => road[tile]
+  );
+  if (!road[from] || goals.length === 0) {
+    return null;
+  }
+  if (goals.includes(from)) {
+    return [from];
+  }
+
+  // Every tile counts twice: on the ground, and up on a bridge. Breadth
+  // first, outward from the destinations.
+  const distance = new Int32Array(size * size * 2).fill(-1);
+  const queue = new Int32Array(size * size * 2);
+  let head = 0;
+  let tail = 0;
+  for (const goal of goals) {
+    distance[goal * 2] = 0;
+    queue[tail++] = goal * 2;
+  }
+  while (head < tail && distance[from * 2] === -1) {
+    const cell = queue[head++];
+    roadSteps(network, cell >> 1, (cell & 1) === 1, (other, _side, up) => {
+      const next = other * 2 + (up ? 1 : 0);
+      if (distance[next] === -1) {
+        distance[next] = distance[cell] + 1;
+        queue[tail++] = next;
+      }
+    });
+  }
+  if (distance[from * 2] === -1) {
+    return null;
+  }
+
+  // Walk downhill toward a destination, going straight whenever possible
+  const path = [from];
+  let cell = from * 2;
+  let direction = 0;
+  while (distance[cell] !== 0) {
+    let chosen = -1;
+    let chosenSide = 0;
+    roadSteps(network, cell >> 1, (cell & 1) === 1, (other, side, up) => {
+      const next = other * 2 + (up ? 1 : 0);
+      if (
+        distance[next] === distance[cell] - 1 &&
+        (chosen === -1 || side === direction)
+      ) {
+        chosen = next;
+        chosenSide = side;
+      }
+    });
+    cell = chosen;
+    direction = chosenSide;
+    path.push(cell >> 1);
+  }
+  return path;
+}
+
+export function gridOf(network: Network, kind: "road" | "water") {
   return network[kind];
 }
 
@@ -245,23 +542,47 @@ export function findPath(
   return path;
 }
 
-// Whether a train can go from a railway tile out of the given side. A
-// one-way signal on the next tile that faces this way stops it.
-export function canRun(network: Network, tile: number, side: number) {
-  if (!(network.links[tile] & side)) {
+// Whether a train that came onto a railway tile heading for `arrived` (a
+// side, or 0 for a train that can leave either way) can go on out of the
+// given side: there has to be a piece of track from where it came in to
+// there. A one-way signal on the next tile that faces this way stops it.
+export function canRun(
+  network: Network,
+  tile: number,
+  arrived: number,
+  side: number
+) {
+  if (isOnBridge(network, "rail", tile, arrived)) {
+    // Straight on, to the end of the bridge
+    return side === arrived;
+  }
+  if (
+    !(network.links[tile] & side) ||
+    (arrived !== 0 &&
+      (side === opposite(arrived) ||
+        !(network.track[tile] & pieceBetween(opposite(arrived), side))))
+  ) {
     return false;
   }
   const signal = network.signals.get(neighbor(network.size, tile, side));
   return !(signal?.kind === "oneway" && signal.side & opposite(side));
 }
 
+// Whether a train that went `first`, then `second`, then `third` (three
+// sides, from tile to tile) turned a right angle: from one diagonal straight
+// onto the one across it. Trains can't take a corner that tight.
+export function isSharpTurn(first: number, second: number, third: number) {
+  return first !== 0 && first !== second && third === opposite(first);
+}
+
 // The cheapest way for a train from a tile to one of the tiles where
 // `isGoal` holds, as a list of tiles including both ends. A train never
 // turns around on the spot: one that is heading for `heading` (a side, or 0
-// for a train that can leave either way) doesn't set off the other way.
-// `isGoal` is given the side the train arrives from. Every tile costs 1,
-// or less where the train turns and cuts the corner on a diagonal, plus
-// whatever `extra` says: that keeps trains away from busy tracks.
+// for a train that can leave either way) doesn't set off the other way. It
+// follows the pieces of track, and never turns a right angle. `isGoal` is
+// given the side the train arrives from. Every tile costs 1, or less where
+// the train cuts the corner on a diagonal, plus whatever `extra` says: that
+// keeps trains away from busy tracks.
 export function findRailPath(
   network: Network,
   from: number,
@@ -270,54 +591,72 @@ export function findRailPath(
   extra?: (tile: number) => number
 ): number[] | null {
   const { size } = network;
-  const cost = new Map<number, number>([[from, 0]]);
-  const previous = new Map<number, number>();
+  // Where a train can go next depends on how it got to a tile: by which
+  // side it came in, and by which one it came onto the tile before
+  type Step = {
+    tile: number;
+    arrived: number;
+    before: number;
+    cost: number;
+    previous: Step | null;
+  };
+  const keyOf = (tile: number, arrived: number, before: number) =>
+    tile * 25 +
+    (arrived === 0 ? 0 : 1 + sideIndex(arrived)) * 5 +
+    (before === 0 ? 0 : 1 + sideIndex(before));
+  const start: Step = {
+    tile: from,
+    arrived: heading,
+    before: 0,
+    cost: 0,
+    previous: null,
+  };
+  const best = new Map<number, number>([[keyOf(from, heading, 0), 0]]);
   const done = new Set<number>();
   // Railways are small next to the map: a plain list does for a queue
-  const open = [from];
+  const open = [start];
 
   while (open.length > 0) {
-    let best = 0;
+    let nearest = 0;
     for (let index = 1; index < open.length; index++) {
-      if (cost.get(open[index])! < cost.get(open[best])!) {
-        best = index;
+      if (open[index].cost < open[nearest].cost) {
+        nearest = index;
       }
     }
-    const tile = open[best];
-    open[best] = open[open.length - 1];
+    const step = open[nearest];
+    open[nearest] = open[open.length - 1];
     open.pop();
-    if (done.has(tile)) {
+    const key = keyOf(step.tile, step.arrived, step.before);
+    if (done.has(key)) {
       continue;
     }
-    done.add(tile);
+    done.add(key);
 
-    const before = previous.get(tile);
-    const arrived =
-      before === undefined ? heading : sideToward(size, before, tile);
-    if (before !== undefined && isGoal(tile, arrived)) {
-      const path = [tile];
-      let at = tile;
-      while (previous.has(at)) {
-        at = previous.get(at)!;
-        path.push(at);
+    const { tile, arrived } = step;
+    if (step.previous && isGoal(tile, arrived)) {
+      const path: number[] = [];
+      for (let at: Step | null = step; at; at = at.previous) {
+        path.push(at.tile);
       }
       return path.reverse();
     }
 
     for (const side of SIDES) {
       if (
-        (arrived !== 0 && side === opposite(arrived)) ||
-        !canRun(network, tile, side)
+        !canRun(network, tile, arrived, side) ||
+        isSharpTurn(step.before, arrived, side)
       ) {
         continue;
       }
       const other = neighbor(size, tile, side);
       const length = arrived !== 0 && side !== arrived ? Math.SQRT1_2 : 1;
-      const next = cost.get(tile)! + length + (extra?.(other) ?? 0);
-      if (!done.has(other) && next < (cost.get(other) ?? Infinity)) {
-        cost.set(other, next);
-        previous.set(other, tile);
-        open.push(other);
+      const cost = step.cost + length + (extra?.(other) ?? 0);
+      // Only a turn can be followed by one that is too tight
+      const before = arrived !== side ? arrived : 0;
+      const next = keyOf(other, side, before);
+      if (!done.has(next) && cost < (best.get(next) ?? Infinity)) {
+        best.set(next, cost);
+        open.push({ tile: other, arrived: side, before, cost, previous: step });
       }
     }
   }
@@ -326,9 +665,17 @@ export function findRailPath(
 
 const blockCache = new WeakMap<Network, Map<number, readonly number[]>>();
 
+// What stands for a tile of railway in a block: the track on the ground,
+// or the track up on a bridge over it
+export function railCell(tile: number, up: boolean) {
+  return tile * 2 + (up ? 1 : 0);
+}
+
 // The block of track that starts at `tile` for a train that enters it from
-// its `side`: every tile it could get to without passing a signal. Signals
-// are where one block ends and the next one starts.
+// its `side`: every tile it could get to without passing a signal, as what
+// `railCell` gives for each. Signals are where one block ends and the next
+// one starts. A bridge is part of the block that it runs on from, and not
+// of the one under it.
 export function blockFrom(network: Network, tile: number, side: number) {
   let cache = blockCache.get(network);
   if (!cache) {
@@ -342,31 +689,41 @@ export function blockFrom(network: Network, tile: number, side: number) {
   }
 
   const { size, signals } = network;
-  const block = [tile];
+  const first = railCell(
+    tile,
+    isOnBridge(network, "rail", tile, opposite(side))
+  );
+  const block = [first];
   const seen = new Set(block);
   for (let index = 0; index < block.length; index++) {
-    const at = block[index];
+    const at = block[index] >> 1;
+    const up = (block[index] & 1) === 1;
+    const bridge = network.bridges.get(at);
     for (const out of SIDES) {
       const other = neighbor(size, at, out);
       if (
-        !(network.links[at] & out) ||
-        seen.has(other) ||
-        (at === tile && out === side) ||
-        (signals.get(at)?.side ?? 0) & out ||
-        (signals.get(other)?.side ?? 0) & opposite(out)
+        (block[index] === first && out === side) ||
+        (up
+          ? bridge?.alongX !== isAlongX(out)
+          : !(network.links[at] & out) ||
+            (signals.get(at)?.side ?? 0) & out ||
+            (signals.get(other)?.side ?? 0) & opposite(out))
       ) {
         continue;
       }
-      seen.add(other);
-      block.push(other);
+      const cell = railCell(other, isOnBridge(network, "rail", other, out));
+      if (!seen.has(cell)) {
+        seen.add(cell);
+        block.push(cell);
+      }
     }
   }
   cache.set(key, block);
   return block;
 }
 
-// Whether a tile's track runs straight through it, or ends on it: what a
-// platform needs
+// Whether track that runs to these sides of a tile runs straight through
+// it, or ends on it: what a platform needs
 export function isStraight(mask: number) {
   return (mask & (NORTH | SOUTH)) === mask || (mask & (EAST | WEST)) === mask;
 }

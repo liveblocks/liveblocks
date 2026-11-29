@@ -22,6 +22,9 @@ import {
   addMoney,
   buildDepot,
   buildSignal,
+  airportPlan,
+  buildAirport,
+  buildBridge,
   buildStation,
   buildTrack,
   bulldoze,
@@ -58,6 +61,7 @@ import {
   SIGNALS,
   STADIUM,
   STEP_MS,
+  BRIDGE_MULTIPLIER,
   STORAGE_VERSION,
   STREET_REMOVAL_COST,
   TRACK,
@@ -71,6 +75,7 @@ import {
   nothingToCarry,
 } from "@/game/economy";
 import { buildNetwork, type Network } from "@/game/network";
+import { hangarOf } from "@/game/air";
 import { isHost, newMemory } from "@/game/simulation";
 import { groupStations, type Stations } from "@/game/stations";
 import {
@@ -82,7 +87,13 @@ import {
   townSteps as townStepsAt,
   townStats,
 } from "@/game/towns";
-import type { ActionResult, SignalKind, Tool, Transport } from "@/game/types";
+import type {
+  ActionResult,
+  GroundTransport,
+  SignalKind,
+  Tool,
+  Transport,
+} from "@/game/types";
 import {
   generateWorld,
   type Industry,
@@ -103,7 +114,9 @@ import { DepotWindow } from "./depot-window";
 import { CargoWindow, IndustryWindow } from "./industry-windows";
 import { NewMapWindow } from "./new-map-window";
 import {
+  BRIDGE_TOOLS,
   type DragPlan,
+  isBridgeTool,
   type Focus,
   type LineTool,
   MapCanvas,
@@ -115,7 +128,8 @@ import { type OpenWindows, Taskbar } from "./taskbar";
 import {
   type History,
   MENUS,
-  type OpenMenus,
+  NO_MENUS,
+  toggleMenu,
   Toolbar,
   TOOL_SHORTCUTS,
 } from "./toolbar";
@@ -144,29 +158,52 @@ const CRASH_NEWS_COLOR = "#c00000";
 
 // The tools that place a station, a depot or a signal, and the kind they
 // place
-const STATION_TOOLS: { [tool in Tool]?: Transport } = {
+const STATION_TOOLS: { [tool in Tool]?: GroundTransport } = {
   "road-station": "road",
   "rail-station": "rail",
   "water-station": "water",
 };
-const DEPOT_TOOLS: { [tool in Tool]?: Transport } = {
+const DEPOT_TOOLS: { [tool in Tool]?: GroundTransport } = {
   "road-depot": "road",
   "rail-depot": "rail",
   "water-depot": "water",
 };
 // What a depot has to be next to, for its vehicles to get out
-const DEPOT_NEXT_TO: Record<Transport, string> = {
+const DEPOT_NEXT_TO: Record<GroundTransport, string> = {
   road: "a road",
   rail: "your railway",
   water: "the water",
 };
+// What a station on these tiles would pick up and accept, in a few words
+function serving(world: World, tiles: number | readonly number[]) {
+  const info = getStationInfo(world, tiles);
+  const supplies = info.supply.map((entry) =>
+    entry.cargo === "passengers"
+      ? `passengers from ${info.population.toLocaleString("en-US")} people`
+      : CARGO[entry.cargo].label.toLowerCase()
+  );
+  const accepts = info.accepts.map((cargo) => CARGO[cargo].label);
+  return supplies.length + accepts.length === 0
+    ? "nothing in range"
+    : [
+        supplies.length > 0 ? `picks up ${supplies.join(", ")}` : null,
+        accepts.length > 0
+          ? `accepts ${accepts.join(", ").toLowerCase()}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+}
+
 // What a tool builds for. A right-click with it removes that first, on a
 // tile where a road and a railway cross.
 const TOOL_TRANSPORT: { [tool in Tool]?: Transport } = {
   road: "road",
+  "road-bridge": "road",
   "road-station": "road",
   "road-depot": "road",
   rail: "rail",
+  "rail-bridge": "rail",
   "rail-station": "rail",
   "rail-depot": "rail",
   "signal-block": "rail",
@@ -175,6 +212,7 @@ const TOOL_TRANSPORT: { [tool in Tool]?: Transport } = {
   canal: "water",
   "water-station": "water",
   "water-depot": "water",
+  "air-station": "air",
 };
 const SIGNAL_TOOLS: { [tool in Tool]?: SignalKind } = {
   "signal-block": "block",
@@ -230,9 +268,10 @@ function Board() {
   const roads = useStorage((root) => root.roads);
   const rails = useStorage((root) => root.rails);
   const canals = useStorage((root) => root.canals);
-  const railLinks = useStorage((root) => root.railLinks);
+  const railPieces = useStorage((root) => root.railPieces);
   const signals = useStorage((root) => root.signals);
   const depots = useStorage((root) => root.depots);
+  const bridges = useStorage((root) => root.bridges);
   const demolished = useStorage((root) => root.demolished);
   const stations = useStorageMap((root) => root.stations);
   const vehicles = useStorageMap((root) => root.vehicles);
@@ -259,19 +298,34 @@ function Board() {
       station.kind === "road" ? [] : [key]
     ),
     ...Object.keys(depots),
+    ...Object.keys(bridges),
   ].join();
+  const airportKeys = [...stations]
+    .flatMap(([key, station]) => (station.kind === "air" ? [key] : []))
+    .join();
   const built = useMemo<Built>(
     () => ({
-      tracks: new Set(
-        [roads, rails, canals, depots]
+      // Towns don't build on an airport either
+      tracks: new Set([
+        ...[roads, rails, canals, depots, bridges]
           .flatMap((layer) => Object.keys(layer))
-          .map(Number)
-      ),
+          .map(Number),
+        ...toTiles(airportKeys),
+      ]),
       canals: new Set(Object.keys(canals).map(Number)),
       noStreets: new Set(toTiles(noStreetKeys)),
       demolished: new Set(Object.keys(demolished).map(Number)),
     }),
-    [roads, rails, canals, depots, noStreetKeys, demolished]
+    [
+      roads,
+      rails,
+      canals,
+      depots,
+      bridges,
+      airportKeys,
+      noStreetKeys,
+      demolished,
+    ]
   );
   const isMac = useIsMac();
   const clock = useClock();
@@ -293,11 +347,12 @@ function Board() {
         Object.keys(roads),
         Object.keys(rails),
         Object.keys(canals),
-        railLinks,
+        railPieces,
         signals,
-        depots
+        depots,
+        bridges
       ),
-    [world, roads, rails, canals, railLinks, signals, depots]
+    [world, roads, rails, canals, railPieces, signals, depots, bridges]
   );
 
   const { toasts, notify } = useToasts();
@@ -311,12 +366,8 @@ function Board() {
   const [tool, setTool] = useState<Tool>("select");
   const [hover, setHover] = useState<number | null>(null);
   const [dragPlan, setDragPlan] = useState<DragPlan>(null);
-  // Which of the build menus are open. They stay open until they are closed.
-  const [menus, setMenus] = useState<OpenMenus>({
-    rail: false,
-    road: false,
-    water: false,
-  });
+  // Which of the build menus is open
+  const [menus, setMenus] = useState(NO_MENUS);
   // The vehicle that is being bought at a depot, and the first of the two
   // stations that were picked for it
   const [order, setOrder] = useState<Order | null>(null);
@@ -336,6 +387,9 @@ function Board() {
   // The vehicle whose window is open, and whether the map follows it around
   const [selectedVehicle, setSelectedVehicle] = useState<string | null>(null);
   const [following, setFollowing] = useState(false);
+  // The windows that stay open when another one of their kind is opened.
+  // A station goes by its oldest tile.
+  const [pins, setPins] = useState(NO_PINS);
   const mapView = useRef<MapView | null>(null);
   // On small screens the map comes first: windows start closed
   const [open, setOpen] = useState<OpenWindows>(() => {
@@ -396,6 +450,7 @@ function Board() {
     setSelectedDepot(null);
     setSelectedTown(null);
     setSelectedIndustry(null);
+    setPins(NO_PINS);
     setHover(null);
     setChoosingMap(false);
   }, [seed, size]);
@@ -446,6 +501,10 @@ function Board() {
           timeOf(storage, Date.now())
         );
       }
+      if (isBridgeTool(lineTool)) {
+        const bridge = BRIDGE_TOOLS[lineTool];
+        return buildBridge(storage, world, id, bridge, tiles);
+      }
       return lineTool === "bulldoze"
         ? bulldoze(storage, world, id, tiles)
         : buildTrack(storage, world, id, lineTool, tiles);
@@ -465,7 +524,7 @@ function Board() {
   );
 
   const placeStation = useMutation(
-    ({ storage, self }, kind: Transport, tile: number) => {
+    ({ storage, self }, kind: GroundTransport, tile: number) => {
       const { company: id } = self.presence;
       return id === null
         ? NO_COMPANY
@@ -482,7 +541,7 @@ function Board() {
   );
 
   const placeDepot = useMutation(
-    ({ storage, self }, kind: Transport, tile: number) => {
+    ({ storage, self }, kind: GroundTransport, tile: number) => {
       const { company: id } = self.presence;
       return id === null
         ? NO_COMPANY
@@ -494,6 +553,16 @@ function Board() {
             tile,
             timeOf(storage, Date.now())
           );
+    },
+    [world]
+  );
+
+  const placeAirport = useMutation(
+    ({ storage, self }, tile: number) => {
+      const { company: id } = self.presence;
+      return id === null
+        ? NO_COMPANY
+        : buildAirport(storage, world, id, tile, timeOf(storage, Date.now()));
     },
     [world]
   );
@@ -647,7 +716,7 @@ function Board() {
       if (match) {
         selectTool(match.id);
       } else if (menu) {
-        setMenus((current) => ({ ...current, [menu.id]: !current[menu.id] }));
+        setMenus((current) => toggleMenu(current, menu.id));
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -687,6 +756,26 @@ function Board() {
       setRouteFrom(null);
     }
   }, [selectedDepot, orderDepot, network]);
+
+  // What a pinned window shows can disappear too
+  useEffect(() => {
+    setPins((current) => {
+      const next: Pins = {
+        station: current.station.filter(
+          (tile) => grouped.at(tile)?.tile === tile
+        ),
+        depot: current.depot.filter((tile) => network.depots.has(tile)),
+        vehicle: current.vehicle.filter((id) => vehicles.has(id)),
+        town: current.town,
+        industry: current.industry,
+      };
+      return next.station.length === current.station.length &&
+        next.depot.length === current.depot.length &&
+        next.vehicle.length === current.vehicle.length
+        ? current
+        : next;
+    });
+  }, [grouped, network.depots, vehicles]);
 
   // What a vehicle is called when it is bought, e.g. "a train (Arrow, 5
   // carriages)"
@@ -764,8 +853,10 @@ function Board() {
       } else if (world.houseAt[tile] >= 0) {
         setSelectedTown(world.houses[world.houseAt[tile]].town);
       }
-    } else if (stationKind) {
-      const result = settle(placeStation(stationKind, tile));
+    } else if (stationKind || tool === "air-station") {
+      const result = settle(
+        stationKind ? placeStation(stationKind, tile) : placeAirport(tile)
+      );
       // Only a new station has a name to announce, not a bigger one
       if (result.ok && result.message && company) {
         announce(`${company.name} opened ${result.message}`);
@@ -819,10 +910,19 @@ function Board() {
     setFocus({ x: town.x + 0.5, y: town.y + 0.5 });
   };
 
-  const selected =
-    selectedStation !== null ? grouped.at(selectedStation) : undefined;
-  const depot =
-    selectedDepot !== null ? network.depots.get(selectedDepot) : undefined;
+  // The windows that are open: the pinned ones, and the one that was
+  // opened last
+  const openStations = [
+    ...new Set(
+      [...pins.station, selectedStation].flatMap((tile) =>
+        tile === null ? [] : (grouped.at(tile) ?? [])
+      )
+    ),
+  ];
+  const openDepots = withLatest(pins.depot, selectedDepot);
+  const openVehicles = withLatest(pins.vehicle, selectedVehicle);
+  const openTowns = withLatest(pins.town, selectedTown);
+  const openIndustries = withLatest(pins.industry, selectedIndustry);
 
   const hint =
     myCompany === null
@@ -891,91 +991,210 @@ function Board() {
               onXray={setXray}
             />
           ) : null}
-          {selectedStation !== null && selected ? (
-            <StationWindow
-              key={selected.id}
-              world={world}
-              network={network}
-              station={selected}
-              stations={grouped}
-              owner={companies.get(selected.owner)}
-              vehicles={vehicles}
-              industries={industries}
-              startedAt={startedAt}
-              onClose={() => setSelectedStation(null)}
-            />
-          ) : null}
-          {selectedDepot !== null && depot ? (
-            <DepotWindow
-              key={selectedDepot}
-              tile={selectedDepot}
-              depot={depot}
-              owner={companies.get(depot.owner)}
-              mine={depot.owner === myCompany}
-              balance={balance}
-              order={order?.depot === selectedDepot ? order : null}
-              routeFrom={
-                routeFrom !== null
-                  ? (grouped.at(routeFrom)?.name ?? null)
-                  : null
-              }
-              onOrder={startOrder}
-              onClose={() => {
-                setSelectedDepot(null);
-                if (order?.depot === selectedDepot) {
-                  startOrder(null);
+          {openStations.map((station) => {
+            const { tile } = station;
+            return (
+              <StationWindow
+                key={station.id}
+                world={world}
+                network={network}
+                station={station}
+                stations={grouped}
+                owner={companies.get(station.owner)}
+                vehicles={vehicles}
+                industries={industries}
+                startedAt={startedAt}
+                pinned={pins.station.includes(tile)}
+                onPin={(next) => {
+                  setPins((current) => ({
+                    ...current,
+                    station: withPin(current.station, tile, next),
+                  }));
+                  if (!next) {
+                    setSelectedStation(tile);
+                  }
+                }}
+                onClose={() => {
+                  setPins((current) => ({
+                    ...current,
+                    station: withPin(current.station, tile, false),
+                  }));
+                  if (
+                    selectedStation !== null &&
+                    grouped.at(selectedStation)?.id === station.id
+                  ) {
+                    setSelectedStation(null);
+                  }
+                }}
+              />
+            );
+          })}
+          {openDepots.map((tile) => {
+            const depot = network.depots.get(tile);
+            if (!depot) {
+              return null;
+            }
+            return (
+              <DepotWindow
+                key={tile}
+                tile={tile}
+                depot={depot}
+                owner={companies.get(depot.owner)}
+                mine={depot.owner === myCompany}
+                balance={balance}
+                order={order?.depot === tile ? order : null}
+                routeFrom={
+                  routeFrom !== null
+                    ? (grouped.at(routeFrom)?.name ?? null)
+                    : null
                 }
-              }}
-            />
-          ) : null}
-          {selectedVehicle !== null && watched ? (
-            <VehicleWindow
-              key={selectedVehicle}
-              world={world}
-              vehicleId={selectedVehicle}
-              vehicle={watched}
-              stations={grouped}
-              owner={companies.get(watched.owner)}
-              mine={watched.owner === myCompany}
-              following={following}
-              view={mapView}
-              onFollow={setFollowing}
-              onClone={() => onClone(selectedVehicle)}
-              onSell={() => settle(sell(selectedVehicle))}
-              onClose={() => {
-                setSelectedVehicle(null);
-                setFollowing(false);
-              }}
-            />
-          ) : null}
-          {selectedTown !== null && world.towns[selectedTown] ? (
-            <TownWindow
-              key={selectedTown}
-              world={world}
-              town={selectedTown}
-              stations={townStations(world, servedTiles)[selectedTown]}
-              progress={
-                townSteps[selectedTown] > 0
-                  ? townSteps[selectedTown] /
-                    townPlan(generated, selectedTown).length
-                  : 0
-              }
-              onClose={() => setSelectedTown(null)}
-            />
-          ) : null}
-          {selectedIndustry !== null && world.industries[selectedIndustry] ? (
-            <IndustryWindow
-              key={selectedIndustry}
-              world={world}
-              industry={world.industries[selectedIndustry]}
-              saved={industries.get(String(selectedIndustry))}
-              startedAt={startedAt}
-              stations={grouped}
-              companies={companies}
-              onShowIndustry={showIndustry}
-              onClose={() => setSelectedIndustry(null)}
-            />
-          ) : null}
+                clock={clock}
+                vehicles={vehicles}
+                onOrder={startOrder}
+                onShowVehicle={showVehicle}
+                pinned={pins.depot.includes(tile)}
+                onPin={(next) => {
+                  setPins((current) => ({
+                    ...current,
+                    depot: withPin(current.depot, tile, next),
+                  }));
+                  if (!next) {
+                    setSelectedDepot(tile);
+                  }
+                }}
+                onClose={() => {
+                  setPins((current) => ({
+                    ...current,
+                    depot: withPin(current.depot, tile, false),
+                  }));
+                  if (selectedDepot === tile) {
+                    setSelectedDepot(null);
+                    if (order?.depot === tile) {
+                      startOrder(null);
+                    }
+                  }
+                }}
+              />
+            );
+          })}
+          {openVehicles.map((vehicleId) => {
+            const vehicle = vehicles.get(vehicleId);
+            if (!vehicle) {
+              return null;
+            }
+            return (
+              <VehicleWindow
+                key={vehicleId}
+                world={world}
+                vehicleId={vehicleId}
+                vehicle={vehicle}
+                stations={grouped}
+                owner={companies.get(vehicle.owner)}
+                mine={vehicle.owner === myCompany}
+                following={following && selectedVehicle === vehicleId}
+                view={mapView}
+                onFollow={(follow) => {
+                  setSelectedVehicle(vehicleId);
+                  setFollowing(follow);
+                }}
+                onClone={() => onClone(vehicleId)}
+                onSell={() => settle(sell(vehicleId))}
+                pinned={pins.vehicle.includes(vehicleId)}
+                onPin={(next) => {
+                  setPins((current) => ({
+                    ...current,
+                    vehicle: withPin(current.vehicle, vehicleId, next),
+                  }));
+                  if (!next) {
+                    setSelectedVehicle(vehicleId);
+                  }
+                }}
+                onClose={() => {
+                  setPins((current) => ({
+                    ...current,
+                    vehicle: withPin(current.vehicle, vehicleId, false),
+                  }));
+                  if (selectedVehicle === vehicleId) {
+                    setSelectedVehicle(null);
+                    setFollowing(false);
+                  }
+                }}
+              />
+            );
+          })}
+          {openTowns.map((townId) => {
+            if (!world.towns[townId]) {
+              return null;
+            }
+            return (
+              <TownWindow
+                key={townId}
+                world={world}
+                town={townId}
+                stations={townStations(world, servedTiles)[townId]}
+                progress={
+                  townSteps[townId] > 0
+                    ? townSteps[townId] / townPlan(generated, townId).length
+                    : 0
+                }
+                pinned={pins.town.includes(townId)}
+                onPin={(next) => {
+                  setPins((current) => ({
+                    ...current,
+                    town: withPin(current.town, townId, next),
+                  }));
+                  if (!next) {
+                    setSelectedTown(townId);
+                  }
+                }}
+                onClose={() => {
+                  setPins((current) => ({
+                    ...current,
+                    town: withPin(current.town, townId, false),
+                  }));
+                  if (selectedTown === townId) {
+                    setSelectedTown(null);
+                  }
+                }}
+              />
+            );
+          })}
+          {openIndustries.map((industryId) => {
+            if (!world.industries[industryId]) {
+              return null;
+            }
+            return (
+              <IndustryWindow
+                key={industryId}
+                world={world}
+                industry={world.industries[industryId]}
+                saved={industries.get(String(industryId))}
+                startedAt={startedAt}
+                stations={grouped}
+                companies={companies}
+                onShowIndustry={showIndustry}
+                pinned={pins.industry.includes(industryId)}
+                onPin={(next) => {
+                  setPins((current) => ({
+                    ...current,
+                    industry: withPin(current.industry, industryId, next),
+                  }));
+                  if (!next) {
+                    setSelectedIndustry(industryId);
+                  }
+                }}
+                onClose={() => {
+                  setPins((current) => ({
+                    ...current,
+                    industry: withPin(current.industry, industryId, false),
+                  }));
+                  if (selectedIndustry === industryId) {
+                    setSelectedIndustry(null);
+                  }
+                }}
+              />
+            );
+          })}
         </div>
 
         {speed !== "play" ? (
@@ -1134,6 +1353,31 @@ function useHistory(
     };
     return { canUndo, canRedo, undo: track(undo), redo: track(redo) };
   }, [canUndo, canRedo, undo, redo]);
+}
+
+// The windows that are pinned, by what they show
+type Pins = {
+  station: readonly number[];
+  depot: readonly number[];
+  vehicle: readonly string[];
+  town: readonly number[];
+  industry: readonly number[];
+};
+const NO_PINS: Pins = {
+  station: [],
+  depot: [],
+  vehicle: [],
+  town: [],
+  industry: [],
+};
+
+function withPin<Id>(pins: readonly Id[], id: Id, pinned: boolean) {
+  const others = pins.filter((each) => each !== id);
+  return pinned ? [...others, id] : others;
+}
+
+function withLatest<Id>(pins: readonly Id[], latest: Id | null) {
+  return latest === null || pins.includes(latest) ? pins : [...pins, latest];
 }
 
 function toTiles(keys: string) {
@@ -1460,6 +1704,15 @@ function describe({
       : `${label} · Drag across the map to build · Hold ${flipKey} to flip the corner · Right-click a tile to take yours away · ${formatMoney(cost)} per tile`;
   }
 
+  if (isBridgeTool(tool)) {
+    const bridge = BRIDGE_TOOLS[tool];
+    const label = bridge === "rail" ? "Railway bridge" : "Road bridge";
+    return dragPlan
+      ? (dragPlan.problem ??
+          `${label} · ${dragPlan.tiles} tiles · ${formatMoney(dragPlan.cost)}`)
+      : `${label} · Drag from where it starts to where it ends, in a straight line: over water, a canal, a road or a railway · Its two ends are ramps, on land · ${formatMoney(TRACK[bridge].cost * BRIDGE_MULTIPLIER)} per tile`;
+  }
+
   if (tool === "bulldoze") {
     if (dragPlan) {
       const tiles = `${dragPlan.tiles} ${dragPlan.tiles === 1 ? "tile" : "tiles"}`;
@@ -1474,6 +1727,24 @@ function describe({
   }
 
   const view = snapshotView(network, stationTiles);
+
+  if (tool === "air-station") {
+    const { stationLabel, stationCost: baseCost } = TRANSPORT.air;
+    if (hover === null) {
+      return `${stationLabel} · A runway, a terminal and a hangar, where you buy planes · Click open land near a town or an industry · ${formatMoney(baseCost)}`;
+    }
+    const plan = airportPlan(world, view, hover);
+    if (plan.problem) {
+      return plan.problem;
+    }
+    const hangar = hangarOf(plan.tiles);
+    return plan.cost > balance
+      ? "Not enough money"
+      : `${stationLabel} · ${formatMoney(plan.cost)} · ${serving(
+          world,
+          plan.tiles.filter((tile) => tile !== hangar)
+        )}`;
+  }
 
   const kind = STATION_TOOLS[tool];
   if (kind) {
@@ -1503,25 +1774,7 @@ function describe({
     if (cost > balance) {
       return "Not enough money";
     }
-    const info = getStationInfo(world, hover);
-    const supplies = info.supply.map((entry) =>
-      entry.cargo === "passengers"
-        ? `passengers from ${info.population.toLocaleString("en-US")} people`
-        : CARGO[entry.cargo].label.toLowerCase()
-    );
-    const accepts = info.accepts.map((cargo) => CARGO[cargo].label);
-    const serves =
-      supplies.length + accepts.length === 0
-        ? "nothing in range"
-        : [
-            supplies.length > 0 ? `picks up ${supplies.join(", ")}` : null,
-            accepts.length > 0
-              ? `accepts ${accepts.join(", ").toLowerCase()}`
-              : null,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-    return `${stationLabel} · ${formatMoney(cost)}${kind === "rail" ? " per tile" : ""} · ${serves}`;
+    return `${stationLabel} · ${formatMoney(cost)}${kind === "rail" ? " per tile" : ""} · ${serving(world, hover)}`;
   }
 
   const depotKind = DEPOT_TOOLS[tool];
@@ -1637,6 +1890,10 @@ function describe({
   if (world.houseAt[hover] >= 0) {
     const house = world.houses[world.houseAt[hover]];
     return `${world.towns[house.town].name} · ${BUILDINGS[house.variant].label} · Supplies and accepts passengers`;
+  }
+  const over = network.bridges.get(hover);
+  if (over) {
+    return `${over.kind === "rail" ? "Railway bridge" : "Road bridge"} · ${companies.get(over.owner)?.name ?? "Unknown"}`;
   }
   if (network.rail[hover]) {
     return "Railway · Trains crash when they meet: signals keep them apart";

@@ -1,4 +1,6 @@
+import { hangarOf } from "../air";
 import {
+  AIRPORT_WIDTH,
   BUILDINGS,
   CARGO,
   CATCHMENT,
@@ -11,6 +13,7 @@ import { type Clock, gameTime } from "../clock";
 import { cargoBetween, catchmentOf, formatMoney, loadOf } from "../economy";
 import {
   along,
+  altitudeAt,
   headDistance,
   isInside,
   modelOf,
@@ -19,13 +22,16 @@ import {
   vehiclePoint,
 } from "../motion";
 import {
-  connectionsAt,
   countSides,
   EAST,
   neighbor,
   type Network,
   NORTH,
+  PIECES,
+  roadSides,
+  sidesOf,
   SOUTH,
+  stubAt,
   WEST,
 } from "../network";
 import { hashInt } from "../rng";
@@ -33,8 +39,10 @@ import { greenSignals, signalKey } from "../simulation";
 import { groupStations } from "../stations";
 import { townStats } from "../towns";
 import type {
+  BridgeData,
   Cargo,
   CompanyData,
+  GroundTransport,
   SignalKind,
   StationData,
   Tool,
@@ -73,6 +81,7 @@ import {
   spriteImage,
   spriteScale,
 } from "./sprites";
+import { drawAirportTile, drawHangar, drawPlane } from "./aircraft";
 import { LOOKS } from "./looks";
 import { currentTheme, ink, reduceColors, type Theme } from "./theme";
 
@@ -216,32 +225,206 @@ function addTrackTile(path: Path2D, x: number, y: number, mask: number) {
   return arms.length === 1;
 }
 
-// The same for a railway tile. A railway has no curves: track runs straight
-// from one side of a tile to another, across it or diagonally across one of
-// its corners, and there is a piece for every two sides that are joined.
-function addRailTile(path: Path2D, x: number, y: number, mask: number) {
+// The same for a railway tile. A railway has no curves: each of its pieces
+// runs straight from one side of the tile to another, across it or
+// diagonally across one of its corners. Where a line ends, a stub runs from
+// the side of the tile to its middle.
+function addRailTile(path: Path2D, x: number, y: number, track: number) {
   const cx = x + 0.5;
   const cy = y + 0.5;
-  const ends = DIRECTIONS.filter((direction) => mask & direction).map(
-    (direction) => EDGE_OFFSETS[direction]
-  );
-
-  if (ends.length === 0) {
+  if (track === 0) {
     path.moveTo(cx - 0.25, cy);
     path.lineTo(cx + 0.25, cy);
     return;
   }
-  if (ends.length === 1) {
-    path.moveTo(cx, cy);
-    path.lineTo(cx + ends[0][0], cy + ends[0][1]);
-    return;
-  }
-  for (let a = 0; a < ends.length; a++) {
-    for (let b = a + 1; b < ends.length; b++) {
-      path.moveTo(cx + ends[a][0], cy + ends[a][1]);
-      path.lineTo(cx + ends[b][0], cy + ends[b][1]);
+  for (let index = 0; index < PIECES.length; index++) {
+    if (track & (1 << index)) {
+      const [a, b] = DIRECTIONS.filter((side) => PIECES[index] & side).map(
+        (side) => EDGE_OFFSETS[side]
+      );
+      path.moveTo(cx + a[0], cy + a[1]);
+      path.lineTo(cx + b[0], cy + b[1]);
     }
   }
+  for (const side of DIRECTIONS) {
+    if (track & stubAt(side)) {
+      path.moveTo(cx, cy);
+      path.lineTo(cx + EDGE_OFFSETS[side][0], cy + EDGE_OFFSETS[side][1]);
+    }
+  }
+}
+
+// How a road and a railway are painted along their centerline, from the
+// widest stroke to the narrowest: width in tiles, color, and dashes. A road
+// is a pavement and the asphalt. A railway is a ballast bed, sleepers across
+// it, and two rails: one dark stroke with the bed and sleepers painted
+// again inside.
+type Stroke = readonly [width: number, color: string, dash?: number[]];
+const ROAD_STROKES: readonly Stroke[] = [
+  [0.58, "#b7b3a8"],
+  [0.46, "#6d7179"],
+  [0.42, "#7b8088"],
+];
+const ROAD_LINE: Stroke = [0.028, "rgba(255, 255, 255, 0.75)", [0.14, 0.11]];
+const RAIL_STROKES: readonly Stroke[] = [
+  [0.52, "#8f8674"],
+  [0.46, "#aba28f"],
+  [0.36, "#5d4a38", [0.05, 0.075]],
+  [0.27, "#2c2f34"],
+  [0.19, "#aba28f"],
+  [0.19, "#5d4a38", [0.05, 0.075]],
+  [0.25, "rgba(255, 255, 255, 0.18)", [0.02, 0.105]],
+];
+
+// How high the deck of a bridge is above the ground, in pixels, and how
+// thick
+const BRIDGE_HEIGHT = 15;
+const BRIDGE_THICKNESS = 3;
+// Bridge decks and the vehicles on them are drawn this much later than what
+// is on the ground of their tile, so that they cover it
+const BRIDGE_DEPTH = 1;
+
+// How high a road vehicle or a train at a point of the map is above the
+// ground, if it is on a bridge: up on its deck, or part of the way up one
+// of its ramps. Null if it is on the ground.
+function bridgeLift(
+  network: Network,
+  kind: Transport,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number
+) {
+  const bridge = network.bridges.get(
+    Math.floor(y) * network.size + Math.floor(x)
+  );
+  if (
+    !bridge ||
+    bridge.kind !== kind ||
+    Math.abs(bridge.alongX ? dx : dy) < 0.9
+  ) {
+    return null;
+  }
+  if (bridge.low === undefined) {
+    return BRIDGE_HEIGHT;
+  }
+  const along = bridge.alongX ? x - Math.floor(x) : y - Math.floor(y);
+  return (
+    BRIDGE_HEIGHT *
+    (bridge.low === WEST || bridge.low === NORTH ? along : 1 - along)
+  );
+}
+
+// One tile of a bridge: a deck, on a pier where there is room for one, or a
+// ramp up to it, with its road or railway on top
+function drawBridge(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  bridge: BridgeData,
+  pier: boolean
+) {
+  const { alongX, low, kind } = bridge;
+  const half = kind === "rail" ? 0.29 : 0.32;
+  // A point of the bridge, from how far along and across its tile it is
+  const at = (along: number, across: number, z: number): Point3 =>
+    alongX ? [x + along, y + across, z] : [x + across, y + along, z];
+  const near = 0.5 + half;
+  const far = 0.5 - half;
+  const rising = low === WEST || low === NORTH;
+  const heightAt = (along: number) =>
+    low === undefined
+      ? BRIDGE_HEIGHT
+      : BRIDGE_HEIGHT * (rising ? along : 1 - along);
+  const concrete = "#a9a59b";
+
+  if (low === undefined && pier) {
+    box(
+      ctx,
+      0,
+      0,
+      ...(alongX
+        ? ([x, y + far + 0.05, x + 0.1, y + near - 0.05] as const)
+        : ([x + far + 0.05, y, x + near - 0.05, y + 0.1] as const)),
+      0,
+      BRIDGE_HEIGHT - BRIDGE_THICKNESS,
+      shade(concrete, 0.9)
+    );
+  } else if (low !== undefined && rising) {
+    // The end of the ramp that faces the camera, under the deck
+    quad(
+      ctx,
+      0,
+      0,
+      [
+        at(1, far, BRIDGE_HEIGHT),
+        at(1, near, BRIDGE_HEIGHT),
+        at(1, near, 0),
+        at(1, far, 0),
+      ],
+      shade(concrete, alongX ? 0.72 : 0.84)
+    );
+  }
+  // The side that faces the camera: of the deck, or of all of a ramp
+  const foot = (along: number) =>
+    low === undefined ? heightAt(along) - BRIDGE_THICKNESS : 0;
+  quad(
+    ctx,
+    0,
+    0,
+    [
+      at(0, near, heightAt(0)),
+      at(1, near, heightAt(1)),
+      at(1, near, foot(1)),
+      at(0, near, foot(0)),
+    ],
+    shade(concrete, alongX ? 0.84 : 0.72)
+  );
+
+  // What is on top is painted like it is on the ground, on a plane that is
+  // lifted, or tilted for a ramp
+  const slope = low === undefined ? 0 : rising ? 1 : -1;
+  const base =
+    low === undefined ? 1 : rising ? -(alongX ? x : y) : (alongX ? x : y) + 1;
+  ctx.save();
+  ctx.transform(
+    HALF_W,
+    HALF_H - (alongX ? slope * BRIDGE_HEIGHT : 0),
+    -HALF_W,
+    HALF_H - (alongX ? 0 : slope * BRIDGE_HEIGHT),
+    0,
+    -base * BRIDGE_HEIGHT
+  );
+  const line = new Path2D();
+  const [fromX, fromY] = at(-0.01, 0.5, 0);
+  const [toX, toY] = at(1.01, 0.5, 0);
+  line.moveTo(fromX, fromY);
+  line.lineTo(toX, toY);
+  ctx.lineCap = "butt";
+  const paint = ([width, color, dash]: Stroke) => {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = ink(color);
+    ctx.setLineDash(dash ?? []);
+    ctx.lineDashOffset = dash ? -dash[1] / 2 : 0;
+    ctx.stroke(line);
+  };
+  paint([half * 2, concrete]);
+  (kind === "rail" ? RAIL_STROKES : [...ROAD_STROKES, ROAD_LINE]).forEach(
+    paint
+  );
+  // A railing along both sides
+  const rails = new Path2D();
+  for (const across of [far + 0.015, near - 0.015]) {
+    const [startX, startY] = at(0, across, 0);
+    const [endX, endY] = at(1, across, 0);
+    rails.moveTo(startX, startY);
+    rails.lineTo(endX, endY);
+  }
+  ctx.setLineDash([]);
+  ctx.lineWidth = 0.03;
+  ctx.strokeStyle = ink("#6c7078");
+  ctx.stroke(rails);
+  ctx.restore();
 }
 
 // Where a signal is, and which way the trains that it is for are going. It
@@ -250,7 +433,7 @@ function addRailTile(path: Path2D, x: number, y: number, mask: number) {
 function signalPlace(network: Network, tile: number, side: number) {
   const { size } = network;
   const [bx, by] = EDGE_OFFSETS[side];
-  const from = network.links[tile] & ~side;
+  const from = sidesOf(network.track[tile]) & ~side;
   const [ax, ay] = countSides(from) === 1 ? EDGE_OFFSETS[from] : [-bx, -by];
   const length = Math.hypot(bx - ax, by - ay);
   return {
@@ -417,6 +600,8 @@ export class Renderer {
   private labels: Label[] = [];
 
   private trackNetwork: Network | null = null;
+  private airports = new Set<number>();
+  private airportsOf: Scene["stations"] | null = null;
   private roadPath = new Path2D();
   private roadLinePath = new Path2D();
   private roadBridgePath = new Path2D();
@@ -654,7 +839,12 @@ export class Renderer {
     this.drawCanals(ctx, scene.network);
 
     this.drawStationPads(ctx, scene);
-    const { dynamics, underBridges } = this.collectDynamics(ctx, scene, time);
+    const { dynamics, underBridges, flying } = this.collectDynamics(
+      ctx,
+      scene,
+      time
+    );
+    const airports = this.airportTiles(scene.stations);
     for (const ship of underBridges) {
       ship.draw();
     }
@@ -688,7 +878,9 @@ export class Renderer {
             (scene.network.road[item.tile] ||
               scene.network.rail[item.tile] ||
               scene.network.canal[item.tile] ||
-              scene.network.depots.has(item.tile)));
+              scene.network.depots.has(item.tile) ||
+              scene.network.bridges.has(item.tile) ||
+              airports.has(item.tile)));
         if (!hidden) {
           const ghost = scene.xray && item.building;
           if (ghost) {
@@ -709,6 +901,9 @@ export class Renderer {
         dynamicIndex++;
         dynamic.draw();
       }
+    }
+    for (const plane of flying) {
+      plane.draw();
     }
   }
 
@@ -843,8 +1038,10 @@ export class Renderer {
         this.canalPath.rect(x0, y0, x1 - x0, y1 - y0);
       }
 
-      if (network.road[tile]) {
-        const mask = connectionsAt(network.road, size, tile);
+      // The road or railway on a ramp is drawn with its bridge
+      const ramp = network.bridges.get(tile)?.low !== undefined;
+      if (network.road[tile] && !ramp) {
+        const mask = roadSides(network, tile);
         if (addTrackTile(this.roadPath, x, y, mask)) {
           addTrackTile(this.roadLinePath, x, y, mask);
         }
@@ -852,13 +1049,27 @@ export class Renderer {
           addTrackTile(this.roadBridgePath, x, y, mask);
         }
       }
-      if (network.rail[tile]) {
+      if (network.rail[tile] && !ramp) {
         // Railways only join where they were built to
-        const mask = network.arms[tile];
-        addRailTile(this.railPath, x, y, mask);
+        const track = network.track[tile];
+        addRailTile(this.railPath, x, y, track);
         if (onWater) {
-          addRailTile(this.railBridgePath, x, y, mask);
+          addRailTile(this.railBridgePath, x, y, track);
         }
+      }
+    }
+
+    // The track that runs from the railway into each engine shed, up to
+    // its doors
+    for (const [tile, depot] of network.depots) {
+      const exit = neighbor(size, tile, depot.side);
+      if (depot.kind === "rail" && exit >= 0 && network.rail[exit]) {
+        addRailTile(
+          this.railPath,
+          tile % size,
+          Math.floor(tile / size),
+          stubAt(depot.side)
+        );
       }
     }
 
@@ -931,24 +1142,18 @@ export class Renderer {
     stroke(this.roadBridgePath, 0.58, "#3b4047", undefined, 6);
     stroke(this.railBridgePath, 0.52, "#4a443b", undefined, 6);
 
-    // Roads: a verge that drops away on the side facing the camera, a
-    // pavement, the asphalt, and a dashed centerline
+    // Roads: a verge that drops away on the side facing the camera, the
+    // road itself, and a dashed centerline
     stroke(this.roadPath, 0.6, "rgba(40, 52, 30, 0.45)", undefined, 1.5);
-    stroke(this.roadPath, 0.58, "#b7b3a8");
-    stroke(this.roadPath, 0.46, "#6d7179");
-    stroke(this.roadPath, 0.42, "#7b8088");
-    stroke(this.roadLinePath, 0.028, "rgba(255, 255, 255, 0.75)", [0.14, 0.11]);
+    for (const [width, color, dash] of ROAD_STROKES) {
+      stroke(this.roadPath, width, color, dash);
+    }
+    stroke(this.roadLinePath, ...ROAD_LINE);
 
-    // Railways: a ballast bed, sleepers across it, and two rails. The rails
-    // are one dark stroke with the bed and sleepers painted again inside.
     stroke(this.railPath, 0.54, "rgba(40, 36, 26, 0.5)", undefined, 2);
-    stroke(this.railPath, 0.52, "#8f8674");
-    stroke(this.railPath, 0.46, "#aba28f");
-    stroke(this.railPath, 0.36, "#5d4a38", [0.05, 0.075]);
-    stroke(this.railPath, 0.27, "#2c2f34");
-    stroke(this.railPath, 0.19, "#aba28f");
-    stroke(this.railPath, 0.19, "#5d4a38", [0.05, 0.075]);
-    stroke(this.railPath, 0.25, "rgba(255, 255, 255, 0.18)", [0.02, 0.105]);
+    for (const [width, color, dash] of RAIL_STROKES) {
+      stroke(this.railPath, width, color, dash);
+    }
 
     // The arrows at signals, painted over the track
     ctx.save();
@@ -968,10 +1173,9 @@ export class Renderer {
       const tile = Number(key);
       const x = tile % size;
       const y = Math.floor(tile / size);
+      const color = scene.companies.get(station.owner)?.color ?? "#888888";
       ctx.lineWidth = 2;
-      ctx.strokeStyle = ink(
-        scene.companies.get(station.owner)?.color ?? "#888888"
-      );
+      ctx.strokeStyle = ink(color);
       if (station.kind === "rail") {
         // The tiles of a platform make one long pad: where the platform
         // goes on, there is no edge, and the pad runs a little into the
@@ -1012,6 +1216,11 @@ export class Renderer {
         ctx.stroke();
         continue;
       }
+      if (station.kind === "air") {
+        const [column, row] = this.airportPlace(scene, tile);
+        drawAirportTile(ctx, x, y, column, row, color, true);
+        continue;
+      }
       tileDiamond(ctx, x, y, 1);
       // Docks are out on the water: only their berth is marked
       ctx.fillStyle = ink(
@@ -1020,11 +1229,52 @@ export class Renderer {
       ctx.fill();
       ctx.stroke();
     }
+    // The ground in front of a hangar is part of its airport
+    for (const [tile, depot] of scene.network.depots) {
+      if (depot.kind === "air") {
+        const color = scene.companies.get(depot.owner)?.color ?? "#888888";
+        drawAirportTile(
+          ctx,
+          tile % size,
+          Math.floor(tile / size),
+          AIRPORT_WIDTH - 1,
+          0,
+          color,
+          true
+        );
+      }
+    }
+  }
+
+  // Where in its airport a tile is: its column and its row
+  private airportPlace(scene: Scene, tile: number) {
+    const { size } = this.world;
+    const origin = groupStations(scene.stations, size).at(tile)?.tile ?? tile;
+    return [
+      (tile % size) - (origin % size),
+      Math.floor(tile / size) - Math.floor(origin / size),
+    ] as const;
+  }
+
+  // The tiles of all airports. Trees don't show there.
+  private airportTiles(stations: Scene["stations"]) {
+    if (this.airportsOf !== stations) {
+      this.airportsOf = stations;
+      this.airports = new Set();
+      for (const [key, station] of stations) {
+        if (station.kind === "air") {
+          this.airports.add(Number(key));
+        }
+      }
+    }
+    return this.airports;
   }
 
   private collectDynamics(ctx: Ctx, scene: Scene, now: number) {
     const { size } = this.world;
     const dynamics: DynamicItem[] = [];
+    // Planes that are up in the air are drawn over everything else
+    const flying: DynamicItem[] = [];
     // Ships that are passing under a bridge: they are drawn before the
     // tracks, so that the bridge covers them
     const underBridges: DynamicItem[] = [];
@@ -1053,6 +1303,16 @@ export class Renderer {
       }
       const { kind } = station;
       const color = colorOf(station.owner);
+      if (kind === "air") {
+        const [column, row] = this.airportPlace(scene, tile);
+        if (row === 0) {
+          dynamics.push({
+            depth: x + y + 0.55,
+            draw: () => drawAirportTile(ctx, x, y, column, row, color, false),
+          });
+        }
+        continue;
+      }
       if (kind === "rail") {
         const { alongX, before, after } = platformAt(scene, size, tile);
         dynamics.push({
@@ -1061,7 +1321,7 @@ export class Renderer {
         });
         continue;
       }
-      const mask = connectionsAt(scene.network.road, size, tile);
+      const mask = roadSides(scene.network, tile);
       const alongX = mask === 0 || (mask & (EAST | WEST)) !== 0;
       dynamics.push({
         depth: x + y + 0.55,
@@ -1069,13 +1329,73 @@ export class Renderer {
       });
     }
 
+    const { network } = scene;
+    const { bridges } = network;
+    for (const [tile, bridge] of bridges) {
+      const x = tile % size;
+      const y = Math.floor(tile / size);
+      const pier = !network.road[tile] && !network.rail[tile];
+      dynamics.push({
+        depth: x + y + BRIDGE_DEPTH,
+        draw: () => drawBridge(ctx, x, y, bridge, pier),
+      });
+    }
+    // Where a vehicle is drawn among everything else: by how close to the
+    // camera it is. One that is on a bridge comes right after the tiles of
+    // the bridge that it is on, and one that is passing under a bridge
+    // before those. `reach` is how far its ends are from its middle.
+    const depthOf = (
+      kind: Transport,
+      x: number,
+      y: number,
+      dx: number,
+      dy: number,
+      reach: number
+    ) => {
+      let depth = x + y;
+      if (bridges.size === 0) {
+        return depth;
+      }
+      let onBridge = -1;
+      for (const along of [-reach, 0, reach]) {
+        const atX = x + dx * along;
+        const atY = y + dy * along;
+        const tileX = Math.floor(atX);
+        const tileY = Math.floor(atY);
+        const bridge = bridges.get(tileY * size + tileX);
+        if (!bridge) {
+          continue;
+        }
+        const deck = tileX + tileY + BRIDGE_DEPTH;
+        if (bridgeLift(network, kind, atX, atY, dx, dy) !== null) {
+          onBridge = Math.max(onBridge, deck + 0.005);
+        } else if (bridge.low === undefined) {
+          depth = Math.min(depth, deck - 0.01);
+        }
+      }
+      return onBridge >= 0 ? onBridge : depth;
+    };
+    const lifted = (lift: number | null, draw: () => void) =>
+      lift
+        ? () => {
+            ctx.save();
+            ctx.translate(0, -lift);
+            draw();
+            ctx.restore();
+          }
+        : draw;
+
     for (const [tile, depot] of scene.network.depots) {
       const x = tile % size;
       const y = Math.floor(tile / size);
       const color = colorOf(depot.owner);
+      const { kind, side } = depot;
       dynamics.push({
         depth: x + y + 1,
-        draw: () => drawDepot(ctx, x, y, depot.kind, depot.side, color),
+        draw: () =>
+          kind === "air"
+            ? drawHangar(ctx, x, y, color)
+            : drawDepot(ctx, x, y, kind, side, color),
       });
     }
 
@@ -1117,6 +1437,21 @@ export class Renderer {
         null;
       const passengers = route.passengers && (!route.freight || cargo === null);
 
+      if (vehicle.kind === "air") {
+        if (isInside(vehicle, head)) {
+          continue;
+        }
+        pointOnPath(vehicle.path, size, head, point, true);
+        const { x, y, dx, dy } = point;
+        const height = altitudeAt(vehicle, head);
+        (height > 0 ? flying : dynamics).push({
+          depth: x + y + 0.6,
+          draw: () =>
+            drawPlane(ctx, x, y, dx, dy, height, color, model, now / 1000),
+        });
+        continue;
+      }
+
       if (vehicle.kind !== "rail") {
         if (isInside(vehicle, head)) {
           continue;
@@ -1140,7 +1475,7 @@ export class Renderer {
             isBridge(x + dx * SHIP_LENGTH * 0.5, y + dy * SHIP_LENGTH * 0.5) ||
             isBridge(x - dx * SHIP_LENGTH * 0.5, y - dy * SHIP_LENGTH * 0.5);
           (under ? underBridges : dynamics).push({
-            depth: x + y,
+            depth: depthOf("water", x, y, dx, dy, SHIP_LENGTH * 0.5),
             draw: () =>
               drawShip(ctx, x, y, dx, dy, color, passengers, cargo, model),
           });
@@ -1150,10 +1485,12 @@ export class Renderer {
         // Keep to the right, so vehicles going opposite ways don't overlap
         const x = point.x - dy * 0.11;
         const y = point.y + dx * 0.11;
+        const lift = bridgeLift(scene.network, "road", x, y, dx, dy);
         dynamics.push({
-          depth: x + y,
-          draw: () =>
-            drawRoadVehicle(ctx, x, y, dx, dy, color, passengers, cargo, model),
+          depth: depthOf("road", x, y, dx, dy, 0.25),
+          draw: lifted(lift, () =>
+            drawRoadVehicle(ctx, x, y, dx, dy, color, passengers, cargo, model)
+          ),
         });
         continue;
       }
@@ -1177,9 +1514,17 @@ export class Renderer {
           y += Math.cos(turn * 5) * 0.08;
         }
         const smoke = wreck && car % 2 === 0 ? now / 1000 + car : null;
+        const lift = bridgeLift(
+          scene.network,
+          "rail",
+          point.x,
+          point.y,
+          point.dx,
+          point.dy
+        );
         dynamics.push({
-          depth: x + y,
-          draw: () => {
+          depth: depthOf("rail", x, y, point.dx, point.dy, 0.3),
+          draw: lifted(lift, () => {
             drawTrainCar(
               ctx,
               x,
@@ -1194,13 +1539,14 @@ export class Renderer {
             if (smoke !== null) {
               drawSmoke(ctx, x, y, smoke);
             }
-          },
+          }),
         });
       }
     }
 
     dynamics.sort((a, b) => a.depth - b.depth);
-    return { dynamics, underBridges };
+    flying.sort((a, b) => a.depth - b.depth);
+    return { dynamics, underBridges, flying };
   }
 
   // Which side of a water tile the land is on. A dock's pier goes there.
@@ -1342,13 +1688,18 @@ export class Renderer {
     const placing =
       scene.tool === "water-station" ||
       scene.tool === "road-station" ||
-      scene.tool === "rail-station";
+      scene.tool === "rail-station" ||
+      scene.tool === "air-station";
     if (placing && (scene.preview || scene.hover !== null)) {
       // A dock on a canal reaches as far as any other station
-      catchment(scene.preview?.tiles ?? [scene.hover ?? 0], (tile) =>
-        scene.tool === "water-station" && !scene.network.canal[tile]
-          ? DOCK_CATCHMENT
-          : CATCHMENT
+      const tiles = scene.preview?.tiles ?? [scene.hover ?? 0];
+      const hangar = scene.tool === "air-station" ? hangarOf(tiles) : -1;
+      catchment(
+        tiles.filter((tile) => tile !== hangar),
+        (tile) =>
+          scene.tool === "water-station" && !scene.network.canal[tile]
+            ? DOCK_CATCHMENT
+            : CATCHMENT
       );
     }
 
@@ -1637,7 +1988,7 @@ export class Renderer {
 // Which way the platform on a tile runs, and whether it goes on over the
 // tile before it and over the one after it, along that way
 function platformAt(scene: Scene, size: number, tile: number) {
-  const mask = scene.network.links[tile];
+  const mask = sidesOf(scene.network.track[tile]);
   const alongX = mask === 0 || (mask & (EAST | WEST)) !== 0;
   const owner = scene.stations.get(String(tile))?.owner;
   const goesOn = (side: number) => {
@@ -1764,7 +2115,7 @@ function drawPlatform(
 
 // What a depot's vehicles come out over, and what its walls look like
 const DEPOT_LOOKS: Record<
-  Transport,
+  GroundTransport,
   { apron: string; walls: string; height: number }
 > = {
   road: { apron: "#7b8088", walls: "#d6d0c4", height: 10 },
@@ -1778,7 +2129,7 @@ function drawDepot(
   ctx: Ctx,
   x: number,
   y: number,
-  kind: Transport,
+  kind: GroundTransport,
   side: number,
   color: string
 ) {
@@ -1803,18 +2154,21 @@ function drawDepot(
     x1 = x + 0.7;
     strip = [x1, y + 0.29, x + 1, y + 0.71];
   }
-  quad(
-    ctx,
-    0,
-    0,
-    [
-      [strip[0], strip[1], 0],
-      [strip[2], strip[1], 0],
-      [strip[2], strip[3], 0],
-      [strip[0], strip[3], 0],
-    ],
-    apron
-  );
+  // A train comes out over its track, which is drawn with the railways
+  if (kind !== "rail") {
+    quad(
+      ctx,
+      0,
+      0,
+      [
+        [strip[0], strip[1], 0],
+        [strip[2], strip[1], 0],
+        [strip[2], strip[3], 0],
+        [strip[0], strip[3], 0],
+      ],
+      apron
+    );
+  }
 
   if (kind === "road") {
     box(ctx, 0, 0, x0, y0, x1, y1, 0, height, walls, shade(color, 0.85));
@@ -1956,7 +2310,7 @@ function drawSignal(
     post();
   } else if (front) {
     // The back of the sign
-    onFace(0.02, 8.8, () => disc(2.9, "#8d9299"));
+    onFace(0.02, 8.8, () => disc(3.2, "#f4f4f5"));
     post();
   } else {
     post();

@@ -6,8 +6,12 @@ export type TrackKind = "road" | "rail";
 export type LineKind = TrackKind | "canal";
 
 // The ways of moving things around. Ships need no track: they sail on any
-// water, canals included, from dock to dock.
-export type Transport = TrackKind | "water";
+// water, canals included, from dock to dock. Planes need none either: they
+// fly from airport to airport, over everything.
+export type Transport = TrackKind | "water" | "air";
+// The ones that keep to a road, a railway or the water. Their stations and
+// depots are built a tile at a time, where an airport comes in one piece.
+export type GroundTransport = Exclude<Transport, "air">;
 
 export type Cargo =
   | "passengers"
@@ -35,8 +39,11 @@ export type Tool =
   | "rail"
   | "canal"
   | "road-station"
+  | "road-bridge"
+  | "rail-bridge"
   | "rail-station"
   | "water-station"
+  | "air-station"
   | "road-depot"
   | "rail-depot"
   | "water-depot"
@@ -96,6 +103,18 @@ export type DepotData = {
   kind: Transport;
   side: number;
   builtAt: number;
+};
+
+// One tile of a bridge, which carries a road or a railway over what is on
+// the ground: water, a canal, or another road or railway. A bridge runs
+// straight, and its first and last tile are the ramps up to it: there,
+// `low` is the side of the tile where the ramp is down on the ground.
+export type BridgeData = {
+  owner: string;
+  kind: TrackKind;
+  // Whether it runs east to west, or else north to south
+  alongX: boolean;
+  low?: number;
 };
 
 // What a vehicle is doing:

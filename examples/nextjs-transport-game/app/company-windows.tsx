@@ -3,6 +3,7 @@
 import {
   Bus,
   Copy,
+  Plane,
   Ship,
   TrainFront,
   Trash2,
@@ -192,6 +193,8 @@ function VehicleRow({
     Icon = TrainFront;
   } else if (vehicle.kind === "water") {
     Icon = Ship;
+  } else if (vehicle.kind === "air") {
+    Icon = Plane;
   }
   const model = modelOf(vehicle);
   const price = priceOf(model, vehicle.cars);

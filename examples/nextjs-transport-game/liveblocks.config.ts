@@ -2,6 +2,7 @@ import type { LiveMap, LiveObject } from "@liveblocks/client";
 import type { Climate, Landscape } from "./game/climate";
 import type { Clock } from "./game/clock";
 import type {
+  BridgeData,
   CompanyData,
   DepotData,
   IndustryState,
@@ -70,14 +71,19 @@ declare global {
       roads: LiveMap<string, string>;
       rails: LiveMap<string, string>;
       canals: LiveMap<string, string>;
-      // Railway tile → the sides of the tile its track runs to. Unlike
-      // roads, railways only join up where they were built to: two tracks
-      // can run side by side.
-      railLinks: LiveMap<string, number>;
+      // Railway tile → the pieces of track on it, as a mask: see `PIECES` in
+      // `game/network.ts`. Unlike roads, railways only join up where they
+      // were built to: two tracks can run side by side.
+      railPieces: LiveMap<string, number>;
+      // What rooms from before track came in pieces kept instead: the sides
+      // of each tile that its track ran to
+      railLinks?: LiveMap<string, number>;
       // Railway tile → the signal that stands beside it
       signals: LiveMap<string, SignalData>;
       // Tile → the depot built on it
       depots: LiveMap<string, DepotData>;
+      // Tile → the bridge over it: one entry for every tile of a bridge
+      bridges: LiveMap<string, BridgeData>;
       // Industry id → what it has waiting, and how much it makes
       industries: LiveMap<string, IndustryState>;
       // Tile → station

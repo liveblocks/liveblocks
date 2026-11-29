@@ -8,12 +8,13 @@ import {
   type LucideIcon,
   MousePointer2,
   Pause,
+  Plane,
   Play,
   Redo2,
   ScanEye,
   Ship,
   Signpost,
-  TrainFront,
+  TowerControl,
   TrainTrack,
   Trash2,
   Undo2,
@@ -29,6 +30,9 @@ import {
 import { Window } from "@/components/window";
 import { type Speed, SPEEDS } from "@/game/clock";
 import {
+  AIRPORT_DEPTH,
+  AIRPORT_WIDTH,
+  BRIDGE_MULTIPLIER,
   BUILDINGS,
   SIGNALS,
   STREET_REMOVAL_COST,
@@ -36,8 +40,64 @@ import {
   TRANSPORT,
 } from "@/game/constants";
 import { formatMoney } from "@/game/economy";
-import type { SignalKind, Tool, Transport } from "@/game/types";
+import type {
+  GroundTransport,
+  SignalKind,
+  Tool,
+  TrackKind,
+  Transport,
+} from "@/game/types";
 import { useIsMac } from "@/hooks/use-is-mac";
+
+// A train station: a canopy over a platform, with its name board, beside
+// the track
+function StationIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={className}
+    >
+      <path d="M2 8.5 12 4l10 4.5" />
+      <path d="M5 8.5V16" />
+      <path d="M19 8.5V16" />
+      <path d="M9.5 11.5h5" />
+      <path d="M2 16h20" />
+      <path d="M4 20.5h2" />
+      <path d="M9 20.5h2" />
+      <path d="M14 20.5h2" />
+      <path d="M19 20.5h1" />
+    </svg>
+  );
+}
+
+// A bridge: a deck on two piers, with an arch under it
+function BridgeIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={className}
+    >
+      <path d="M2 9h20" />
+      <path d="M6 9v10" />
+      <path d="M18 9v10" />
+      <path d="M6 16c0-4 2.5-6 6-6s6 2 6 6" />
+      <path d="M2 19h8" />
+      <path d="M14 19h8" />
+    </svg>
+  );
+}
 
 function RoadIcon({ className }: { className?: string }) {
   return (
@@ -102,6 +162,13 @@ type ToolButton = {
   icon: ComponentType<{ className?: string }>;
 };
 
+const bridgeTool = (kind: TrackKind, id: Tool): ToolButton => ({
+  id,
+  label: kind === "rail" ? "Railway bridge" : "Road bridge",
+  detail: `Drag from one end to the other, in a straight line, to cross water, a canal, a road or a railway · ${formatMoney(TRACK[kind].cost * BRIDGE_MULTIPLIER)} per tile`,
+  icon: BridgeIcon,
+});
+
 const signalTool = (kind: SignalKind, id: Tool): ToolButton => ({
   id,
   label: SIGNALS[kind].label,
@@ -110,7 +177,7 @@ const signalTool = (kind: SignalKind, id: Tool): ToolButton => ({
 });
 
 const depotTool = (
-  kind: Transport,
+  kind: GroundTransport,
   id: Tool,
   icon: LucideIcon
 ): ToolButton => ({
@@ -120,14 +187,14 @@ const depotTool = (
   icon,
 });
 
-const VEHICLES: Record<Transport, string> = {
+const VEHICLES: Record<GroundTransport, string> = {
   road: "buses and trucks",
   rail: "trains",
   water: "ships",
 };
 
 // Everything there is to build, by the kind of transport it is for. Each
-// kind has its own menu, which stays open until it is closed.
+// kind has its own menu, and one of them is open at a time.
 export const MENUS: {
   id: Transport;
   label: string;
@@ -149,16 +216,17 @@ export const MENUS: {
         detail: `Drag to lay track, straight or diagonally. Tracks only join where you drag one into another · ${formatMoney(TRACK.rail.cost)} per tile`,
         icon: TrainTrack,
       },
+      bridgeTool("rail", "rail-bridge"),
       {
         id: "rail-station",
         label: "Train station",
         detail: `Drag for a longer platform, or along an existing one to extend it · ${formatMoney(TRANSPORT.rail.stationCost)} per tile`,
-        icon: Warehouse,
+        icon: StationIcon,
       },
+      depotTool("rail", "rail-depot", Warehouse),
       signalTool("block", "signal-block"),
       signalTool("path", "signal-path"),
       signalTool("oneway", "signal-oneway"),
-      depotTool("rail", "rail-depot", TrainFront),
     ],
   },
   {
@@ -174,6 +242,7 @@ export const MENUS: {
         detail: `${formatMoney(TRACK.road.cost)} per tile`,
         icon: RoadIcon,
       },
+      bridgeTool("road", "road-bridge"),
       {
         id: "road-station",
         label: "Road stop",
@@ -205,10 +274,37 @@ export const MENUS: {
       depotTool("water", "water-depot", Ship),
     ],
   },
+  {
+    id: "air",
+    label: "Airports",
+    title: "Build airports",
+    shortcut: "5",
+    icon: Plane,
+    tools: [
+      {
+        id: "air-station",
+        label: "Airport",
+        detail: `A runway, a terminal and a hangar, where you buy planes. Click open land with room for ${AIRPORT_WIDTH} by ${AIRPORT_DEPTH} tiles · ${formatMoney(TRANSPORT.air.stationCost)}`,
+        icon: TowerControl,
+      },
+    ],
+  },
 ];
 
 // Which menus are open
 export type OpenMenus = { [menu in Transport]: boolean };
+
+export const NO_MENUS: OpenMenus = {
+  rail: false,
+  road: false,
+  water: false,
+  air: false,
+};
+
+// Opening a menu closes the one that was open
+export function toggleMenu(menus: OpenMenus, id: Transport): OpenMenus {
+  return { ...NO_MENUS, [id]: !menus[id] };
+}
 
 const SELECT: ToolButton & { shortcut: string } = {
   id: "select",
@@ -222,7 +318,7 @@ const CLEAR: ToolButton & { shortcut: string } = {
   id: "bulldoze",
   label: "Clear",
   detail: `Click, or drag a rectangle, to remove your tracks, signals, canals, stations and depots · Clear town streets, ${formatMoney(STREET_REMOVAL_COST)} a tile, and buildings, from ${formatMoney(BUILDINGS[0].demolishCost)}`,
-  shortcut: "5",
+  shortcut: "6",
   icon: Trash2,
 };
 
@@ -353,7 +449,7 @@ export function Toolbar({
                   aria-label={title}
                   aria-expanded={menus[id]}
                   aria-pressed={menus[id]}
-                  onClick={() => onMenus({ ...menus, [id]: !menus[id] })}
+                  onClick={() => onMenus(toggleMenu(menus, id))}
                 >
                   <Icon className="size-[18px]" />
                   <ChevronDown className="size-3" />
@@ -361,10 +457,7 @@ export function Toolbar({
               </TooltipTrigger>
               <TooltipContent side="bottom" sideOffset={6}>
                 <span className="font-bold">{label}</span> ({shortcut})
-                <div>
-                  {tools.map((each) => each.label).join(", ")}. Stays open until
-                  you close it.
-                </div>
+                <div>{tools.map((each) => each.label).join(", ")}</div>
               </TooltipContent>
             </Tooltip>
           ))}
@@ -435,7 +528,9 @@ export function Toolbar({
       </Window>
       {MENUS.filter(({ id }) => menus[id]).map(({ id, label, tools }) => (
         <Window
-          key={id}
+          // One key for all of them, so that the next menu opens where the
+          // last one was dragged to
+          key="menu"
           title={label}
           canMinimize={false}
           onClose={() => onMenus({ ...menus, [id]: false })}

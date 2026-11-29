@@ -110,6 +110,8 @@ export const INDUSTRY_PERIOD_MS = 120_000;
 export const INDUSTRY_MAX_LEVEL = 3;
 
 export const BRIDGE_MULTIPLIER = 5;
+// How many tiles long a bridge can be, with its two ramps
+export const MAX_BRIDGE_TILES = 24;
 // What taking away a tile of a town's street costs
 export const STREET_REMOVAL_COST = 250;
 // The longest side of the area that the bulldozer clears in one go, in tiles
@@ -200,7 +202,29 @@ export const TRANSPORT: Record<
     depotLabel: "Shipyard",
     depotCost: 3500,
   },
+  // Fast, and straight to where they are going, but an airport is a lot to
+  // pay for. Its hangar comes with it.
+  air: {
+    stationLabel: "Airport",
+    stationCost: 25_000,
+    vehicleLabel: "Plane",
+    depotLabel: "Hangar",
+    depotCost: 0,
+  },
 };
+
+// An airport is four tiles wide and two deep. Its back row has a terminal,
+// a tower and the hangar, where planes are bought. Its front row is the
+// runway.
+export const AIRPORT_WIDTH = 4;
+export const AIRPORT_DEPTH = 2;
+// How far from the edge of the map an airport has to be, so that planes
+// have room to turn
+export const AIRPORT_MARGIN = 3;
+// How high planes fly, in pixels, and how many tiles of their way it takes
+// them to get up there, and down again
+export const CRUISE_ALTITUDE = 64;
+export const CLIMB_TILES = 5;
 
 // What can be bought at a depot. A train is an engine with carriages behind
 // it: the engine sets the speed and how many it can pull, and every carriage
@@ -315,6 +339,26 @@ export const MODELS: readonly Model[] = [
     speed: 2.4,
     runningCost: 8,
   },
+  {
+    id: "puffin",
+    kind: "air",
+    name: "Puffin",
+    detail: "A small propeller plane",
+    cost: 35_000,
+    capacity: 40,
+    speed: 6,
+    runningCost: 10,
+  },
+  {
+    id: "comet",
+    kind: "air",
+    name: "Comet",
+    detail: "A jet: nothing is faster",
+    cost: 80_000,
+    capacity: 90,
+    speed: 9,
+    runningCost: 22,
+  },
 ];
 
 // What vehicles from before there was a choice count as
@@ -322,6 +366,7 @@ export const DEFAULT_MODEL: Record<Transport, string> = {
   road: "hauler",
   rail: "diesel",
   water: "freighter",
+  air: "puffin",
 };
 export const DEFAULT_CARS = 3;
 // What each carriage adds to the price of a train, and to what it costs to
@@ -332,11 +377,12 @@ export const CAR_RUNNING_COST = 2;
 export const CAR_GAP = 0.42;
 // How many carriages can load and unload for every tile of platform
 export const CARS_PER_PLATFORM_TILE = 2;
-// How long road vehicles and ships are, in tiles
+// How long road vehicles, ships and planes are, in tiles
 export const VEHICLE_LENGTH: Record<Transport, number> = {
   road: 0.4,
   rail: CAR_GAP,
   water: 0.74,
+  air: 0.7,
 };
 
 // Signals stand beside a piece of railway and face one way, or both ways
@@ -382,4 +428,4 @@ export const WRECK_MS = 12_000;
 
 // Storage from before the game had depots, signals and carriages is brought
 // up to date when a room is opened
-export const STORAGE_VERSION = 2;
+export const STORAGE_VERSION = 3;

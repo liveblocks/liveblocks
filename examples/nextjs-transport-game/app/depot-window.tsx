@@ -1,9 +1,10 @@
 "use client";
 
 import { Minus, Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Window } from "@/components/window";
 import type { Order } from "@/game/actions";
+import { type Clock, gameTime } from "@/game/clock";
 import {
   CARS_PER_PLATFORM_TILE,
   DEFAULT_CARS,
@@ -12,8 +13,74 @@ import {
   TRANSPORT,
 } from "@/game/constants";
 import { formatMoney } from "@/game/economy";
-import { capacityOf, priceOf, runningCostOf } from "@/game/motion";
-import type { CompanyData, DepotData } from "@/game/types";
+import {
+  capacityOf,
+  headDistance,
+  isInside,
+  priceOf,
+  runningCostOf,
+} from "@/game/motion";
+import type { CompanyData, DepotData, Vehicle } from "@/game/types";
+
+// The vehicles that were bought here and haven't come out yet: a new train
+// waits inside until the track in front of the doors is free. Clicking one
+// opens its window.
+function InsideSection({
+  tile,
+  vehicles,
+  time,
+  onShowVehicle,
+}: {
+  tile: number;
+  vehicles: ReadonlyMap<string, Vehicle>;
+  time: number;
+  onShowVehicle: (vehicleId: string) => void;
+}) {
+  const inside = useMemo(
+    () =>
+      [...vehicles.entries()].filter(
+        ([, vehicle]) =>
+          vehicle.leg < 0 &&
+          vehicle.path[0] === tile &&
+          isInside(vehicle, headDistance(vehicle, time))
+      ),
+    [vehicles, tile, time]
+  );
+
+  return (
+    <div>
+      <h3 className="mb-0.5 font-bold">Inside</h3>
+      {inside.length === 0 ? (
+        <p className="text-ui-muted">Nothing inside</p>
+      ) : (
+        <ul className="win-inset flex flex-col">
+          {inside.map(([vehicleId, vehicle]) => {
+            const model = MODELS.find((each) => each.id === vehicle.model);
+            const name = model?.name ?? "Vehicle";
+            const title =
+              vehicle.kind === "rail"
+                ? `${name} · ${vehicle.cars} ${
+                    vehicle.cars === 1 ? "carriage" : "carriages"
+                  }`
+                : name;
+            return (
+              <li key={vehicleId}>
+                <button
+                  type="button"
+                  className="flex w-full flex-col px-1.5 py-1 text-left hover:bg-ui-accent hover:text-ui-accent-text"
+                  onClick={() => onShowVehicle(vehicleId)}
+                >
+                  <span className="font-bold">{title}</span>
+                  <span className="opacity-75">waiting to leave</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 // Opens when a depot is clicked: this is where vehicles are bought. The
 // player picks one here, and then clicks the two stations it should run
@@ -26,8 +93,13 @@ export function DepotWindow({
   balance,
   order,
   routeFrom,
+  clock,
+  vehicles,
   onOrder,
+  onShowVehicle,
   onClose,
+  pinned,
+  onPin,
 }: {
   tile: number;
   depot: DepotData;
@@ -38,8 +110,13 @@ export function DepotWindow({
   order: Order | null;
   // The name of the first station that was picked for it
   routeFrom: string | null;
+  clock: Clock;
+  vehicles: ReadonlyMap<string, Vehicle>;
   onOrder: (order: Order | null) => void;
+  onShowVehicle: (vehicleId: string) => void;
   onClose: () => void;
+  pinned?: boolean;
+  onPin?: (pinned: boolean) => void;
 }) {
   const { kind } = depot;
   const models = MODELS.filter((model) => model.kind === kind);
@@ -52,8 +129,21 @@ export function DepotWindow({
   const { depotLabel, stationLabel, vehicleLabel } = TRANSPORT[kind];
   const picking = order !== null;
 
+  const [wallTime, setWallTime] = useState(() => Date.now());
+  useEffect(() => {
+    const interval = window.setInterval(() => setWallTime(Date.now()), 500);
+    return () => window.clearInterval(interval);
+  }, []);
+  const time = gameTime(clock, wallTime);
+
   return (
-    <Window title={depotLabel} className="w-72" onClose={onClose}>
+    <Window
+      title={depotLabel}
+      className="w-72"
+      onClose={onClose}
+      pinned={pinned}
+      onPin={onPin}
+    >
       <div className="flex flex-col gap-1.5 px-1 pt-1.5 pb-1">
         <p className="flex items-center gap-1.5">
           <span
@@ -62,6 +152,13 @@ export function DepotWindow({
           />
           <span className="truncate">{owner?.name ?? "Unknown"}</span>
         </p>
+
+        <InsideSection
+          tile={tile}
+          vehicles={vehicles}
+          time={time}
+          onShowVehicle={onShowVehicle}
+        />
 
         {mine ? (
           <>

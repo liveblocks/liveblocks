@@ -9,11 +9,13 @@ import {
   withSpeed,
 } from "./clock";
 import {
+  BRIDGE_MULTIPLIER,
   BUILDINGS,
   CLEAR_AREA_SIDE,
   COMPANIES,
   DEFAULT_CARS,
   DEFAULT_MODEL,
+  MAX_BRIDGE_TILES,
   MAX_VEHICLES_PER_COMPANY,
   MODELS,
   SIGNALS,
@@ -21,6 +23,7 @@ import {
   STATS_SAMPLES,
   STORAGE_VERSION,
   STREET_REMOVAL_COST,
+  TRACK,
   TRANSPORT,
   TREE_CLEAR_COST,
 } from "./constants";
@@ -32,22 +35,33 @@ import {
   tileDistance,
   trackCost,
 } from "./economy";
+import { airportTiles, hangarOf } from "./air";
 import { modelOf, priceOf } from "./motion";
 import {
-  countSides,
+  bridgeTiles,
   EAST,
   findPath,
   findRailPath,
+  findRoadPath,
   gridOf,
+  isAlongX,
+  isPlainTrack,
   isStraight,
+  liveTrack,
   neighbor,
   type Network,
   NORTH,
   opposite,
+  pieceBetween,
+  PIECES,
+  piecesAt,
   SIDES,
+  sidesOf,
   sideToward,
   SOUTH,
+  stubAt,
   WEST,
+  withoutSide,
 } from "./network";
 import { advance, type SimulationMemory } from "./simulation";
 import {
@@ -59,16 +73,25 @@ import {
 import { servedStations, townStations, townStats, townSteps } from "./towns";
 import type {
   ActionResult,
+  BridgeData,
   DepotData,
+  GroundTransport,
   LineKind,
   SignalKind,
   StationData,
   StatsSample,
+  TrackKind,
   Transport,
   Vehicle,
   VehicleData,
 } from "./types";
-import { buildingTiles, isBlocked, WATER, type World } from "./world";
+import {
+  buildingTiles,
+  isBlocked,
+  nearestTown,
+  WATER,
+  type World,
+} from "./world";
 
 // Every change to the game goes through one of these functions. They take the
 // root of Liveblocks Storage, so they can be called from `useMutation`.
@@ -104,10 +127,11 @@ const NO_WAY: Record<Transport, string> = {
   road: "No road connects these two stops",
   rail: "No railway connects these two stations",
   water: "These two docks aren't on the same stretch of water",
+  air: "There is no way to fly between these two airports",
 };
 
 // Where a depot has to stand
-const DEPOT_PLACE: Record<Transport, string> = {
+const DEPOT_PLACE: Record<GroundTransport, string> = {
   road: "A garage is built on open land, right next to a road",
   rail: "An engine shed is built on open land, right next to a piece of your railway",
   water: "A shipyard is built on the shore, right next to the water",
@@ -131,8 +155,10 @@ export type TileView = {
   stationOwner: (tile: number) => string | null;
   hasDepot: (tile: number) => boolean;
   hasSignal: (tile: number) => boolean;
-  // The sides of a railway tile that its track runs to, as direction bits
-  links: (tile: number) => number;
+  // The pieces of track on a railway tile: see `PIECES` in `network.ts`
+  track: (tile: number) => number;
+  // The bridge over a tile, or that has a ramp on it
+  bridge: (tile: number) => BridgeData | undefined;
 };
 
 function fail(message: string): ActionResult {
@@ -147,7 +173,10 @@ function liveView(root: Root, world: World): TileView {
   const stations = root.get("stations");
   const depots = root.get("depots");
   const signals = root.get("signals");
-  const railLinks = root.get("railLinks");
+  const railPieces = root.get("railPieces");
+  const bridges = root.get("bridges");
+  const stored = (tile: number) =>
+    rails.has(String(tile)) ? (railPieces.get(String(tile)) ?? 0) : 0;
   return {
     hasRoad: (tile) => world.townRoads[tile] === 1 || roads.has(String(tile)),
     hasRail: (tile) => rails.has(String(tile)),
@@ -157,23 +186,21 @@ function liveView(root: Root, world: World): TileView {
     stationOwner: (tile) => stations.get(String(tile))?.get("owner") ?? null,
     hasDepot: (tile) => depots.has(String(tile)),
     hasSignal: (tile) => signals.has(String(tile)),
-    links: (tile) => {
-      const own = rails.has(String(tile))
-        ? (railLinks.get(String(tile)) ?? 0)
-        : 0;
-      let mask = 0;
-      for (const side of SIDES) {
-        const other = String(neighbor(size, tile, side));
-        if (
-          own & side &&
-          rails.has(other) &&
-          (railLinks.get(other) ?? 0) & opposite(side)
-        ) {
-          mask |= side;
+    track: (tile) =>
+      liveTrack(stored(tile), (side) => {
+        const other = neighbor(size, tile, side);
+        if (other < 0) {
+          return false;
         }
-      }
-      return mask;
-    },
+        const depot = depots.get(String(other));
+        const ramp = bridges.get(String(tile));
+        return (
+          (sidesOf(stored(other)) & opposite(side)) !== 0 ||
+          (ramp?.kind === "rail" && ramp.low === opposite(side)) ||
+          (depot?.kind === "rail" && depot.side === opposite(side))
+        );
+      }),
+    bridge: (tile) => bridges.get(String(tile)),
   };
 }
 
@@ -190,7 +217,8 @@ export function snapshotView(
     stationOwner: (tile) => stations.get(String(tile))?.owner ?? null,
     hasDepot: (tile) => network.depots.has(tile),
     hasSignal: (tile) => network.signals.has(tile),
-    links: (tile) => network.links[tile],
+    track: (tile) => network.track[tile],
+    bridge: (tile) => network.bridges.get(tile),
   };
 }
 
@@ -236,6 +264,11 @@ export function trackProblem(
   kind: LineKind,
   tile: number
 ) {
+  // Anything can go under a bridge, but only its own track up its ramps
+  const bridge = view.bridge(tile);
+  if (bridge?.low !== undefined && bridge.kind !== kind) {
+    return "There's a bridge in the way";
+  }
   if (hasTrack(view, kind, tile)) {
     return null;
   }
@@ -249,20 +282,78 @@ export function trackProblem(
   if (station && station !== kind) {
     return "There's a station in the way";
   }
+  if (kind !== "canal" && world.terrain[tile] === WATER) {
+    return "Water is crossed with a bridge";
+  }
   return null;
 }
 
-// Railways only join up where they are built to. Laying track from one tile
-// to the next joins the two: these are the sides that each tile of a line
-// gets joined on.
-function linksAlong(size: number, tiles: readonly number[]) {
-  const added = new Map<number, number>();
-  for (let index = 1; index < tiles.length; index++) {
-    const side = sideToward(size, tiles[index - 1], tiles[index]);
-    added.set(tiles[index - 1], (added.get(tiles[index - 1]) ?? 0) | side);
-    added.set(tiles[index], (added.get(tiles[index]) ?? 0) | opposite(side));
+// Joins the end of a line of track onto what is already on its last tile.
+// The line comes onto the tile going `last` (a side), and went `before` on
+// the tile before that: the two differ where it comes in diagonally. It
+// joins the track that carries straight on from it. If there is none, it
+// joins what turns off by half a right angle, to both sides if it can. It
+// never joins anything at a right angle: trains couldn't take that. With
+// nothing to join, the line just ends there.
+function joinEnd(track: number, before: number, last: number) {
+  const from = opposite(last);
+  const sides = sidesOf(track) & ~from;
+  const diagonal = before !== last;
+  const ahead = [before];
+  const turns = diagonal
+    ? [last]
+    : SIDES.filter((side) => side !== last && side !== from);
+  for (const options of [ahead, turns]) {
+    let joined = track;
+    for (const side of options) {
+      if (sides & side) {
+        joined =
+          (joined | pieceBetween(from, side)) & ~stubAt(from) & ~stubAt(side);
+      }
+    }
+    if (joined !== track) {
+      return joined;
+    }
   }
-  return added;
+  return sidesOf(track) & from ? track : track | stubAt(from);
+}
+
+// Railways only join up where they are built to. Laying a line of track
+// puts a piece on every tile, from the tile before it to the one after it,
+// and joins its two ends onto what is there. This is the track that each
+// tile of the line ends up with.
+function trackAlong(size: number, view: TileView, tiles: readonly number[]) {
+  const laid = new Map<number, number>();
+  const at = (tile: number) => laid.get(tile) ?? view.track(tile);
+  const steps: number[] = [];
+  for (let index = 1; index < tiles.length; index++) {
+    steps.push(sideToward(size, tiles[index - 1], tiles[index]));
+  }
+  for (let index = 1; index < steps.length; index++) {
+    const from = opposite(steps[index - 1]);
+    const to = steps[index];
+    laid.set(
+      tiles[index],
+      (at(tiles[index]) | pieceBetween(from, to)) & ~stubAt(from) & ~stubAt(to)
+    );
+  }
+  const count = steps.length;
+  if (count > 0) {
+    // The first tile, as the end of the line when followed backwards
+    laid.set(
+      tiles[0],
+      joinEnd(at(tiles[0]), opposite(steps[1] ?? steps[0]), opposite(steps[0]))
+    );
+    laid.set(
+      tiles[count],
+      joinEnd(
+        at(tiles[count]),
+        steps[count - 2] ?? steps[count - 1],
+        steps[count - 1]
+      )
+    );
+  }
+  return laid;
 }
 
 // Whether a tile touches land on one of its four sides
@@ -276,7 +367,7 @@ function isByTheShore(size: number, view: TileView, tile: number) {
 export function stationProblem(
   world: World,
   view: TileView,
-  kind: Transport,
+  kind: GroundTransport,
   tile: number
 ) {
   if (isBlocked(world, tile)) {
@@ -287,6 +378,9 @@ export function stationProblem(
   }
   if (view.hasDepot(tile)) {
     return "There's a depot in the way";
+  }
+  if (view.bridge(tile)) {
+    return "There's a bridge in the way";
   }
   if (kind === "water") {
     // Docks are the one thing that is built on the water
@@ -330,23 +424,31 @@ export function trackPlan(
       cost += trackCost(world, kind, tile, view.isWater(tile));
     }
   }
-  const links =
-    kind === "rail" ? linksAlong(world.size, tiles) : new Map<number, number>();
-  for (const [tile, mask] of links) {
-    if (
-      view.stationKind(tile) === "rail" &&
-      !isStraight(view.links(tile) | mask)
-    ) {
+  const track =
+    kind === "rail"
+      ? trackAlong(world.size, view, tiles)
+      : new Map<number, number>();
+  for (const [tile, mask] of track) {
+    if (view.stationKind(tile) === "rail" && !isStraight(sidesOf(mask))) {
       problem = problem ?? "Track only runs straight through a station";
     }
+    const bridge = view.bridge(tile);
+    const along =
+      sidesOf(mask) & (bridge?.alongX ? EAST | WEST : NORTH | SOUTH);
+    if (bridge?.kind === "rail" && bridge.low === undefined && along) {
+      problem = problem ?? "A railway can't run along under its own bridge";
+    }
+    if (bridge?.low !== undefined && along !== sidesOf(mask)) {
+      problem = problem ?? "Track only runs straight onto a bridge";
+    }
   }
-  return { cost, problem, missing, links };
+  return { cost, problem, missing, track };
 }
 
 export function stationCost(
   world: World,
   view: TileView,
-  kind: Transport,
+  kind: GroundTransport,
   tile: number
 ) {
   const { stationCost } = TRANSPORT[kind];
@@ -365,7 +467,7 @@ const NORTH_SOUTH = [NORTH, SOUTH];
 export function stationPlan(
   world: World,
   view: TileView,
-  kind: Transport,
+  kind: GroundTransport,
   tiles: readonly number[],
   companyId: string | null
 ) {
@@ -386,37 +488,42 @@ export function stationPlan(
     cost += stationCost(world, view, kind, tile);
   }
 
-  const links =
-    kind === "rail" ? linksAlong(size, tiles) : new Map<number, number>();
+  const track =
+    kind === "rail" ? trackAlong(size, view, tiles) : new Map<number, number>();
   if (kind === "rail" && tiles.length === 1 && !view.hasRail(tiles[0])) {
     // A single new tile joins onto a platform of the company that ends
     // right next to it, which makes that platform longer
     for (const axis of [EAST_WEST, NORTH_SOUTH]) {
-      for (const side of axis) {
+      const platforms = axis.filter((side) => {
         const other = neighbor(size, tiles[0], side);
-        if (
+        return (
           other >= 0 &&
           view.stationKind(other) === "rail" &&
           view.stationOwner(other) === companyId &&
-          isStraight(view.links(other) | opposite(side))
-        ) {
-          links.set(tiles[0], (links.get(tiles[0]) ?? 0) | side);
-          links.set(other, opposite(side));
+          isStraight(sidesOf(view.track(other)) | opposite(side))
+        );
+      });
+      if (platforms.length > 0) {
+        const [first, second] = platforms;
+        const line = [neighbor(size, tiles[0], first), tiles[0]];
+        if (second !== undefined) {
+          line.push(neighbor(size, tiles[0], second));
         }
-      }
-      if (links.size > 0) {
+        for (const [tile, mask] of trackAlong(size, view, line)) {
+          track.set(tile, mask);
+        }
         break;
       }
     }
   }
   if (kind === "rail") {
     for (const tile of tiles) {
-      if (!isStraight(view.links(tile) | (links.get(tile) ?? 0))) {
+      if (!isStraight(sidesOf(track.get(tile) ?? view.track(tile)))) {
         problem = problem ?? "A platform needs a straight piece of track";
       }
     }
   }
-  return { cost, problem, build, links };
+  return { cost, problem, build, track };
 }
 
 // The sides of a tile that a depot on it could let its vehicles out by:
@@ -424,7 +531,7 @@ export function stationPlan(
 export function depotSides(
   world: World,
   view: TileView,
-  kind: Transport,
+  kind: GroundTransport,
   tile: number
 ) {
   return SIDES.filter((side) => {
@@ -433,10 +540,14 @@ export function depotSides(
       return false;
     }
     if (kind === "road") {
-      return view.hasRoad(other);
+      return view.hasRoad(other) && view.bridge(other)?.low === undefined;
     }
     if (kind === "rail") {
-      return view.hasRail(other) && view.stationKind(other) === null;
+      return (
+        view.hasRail(other) &&
+        view.stationKind(other) === null &&
+        !view.bridge(other)
+      );
     }
     return view.isWater(other) && !view.hasRoad(other) && !view.hasRail(other);
   });
@@ -445,7 +556,7 @@ export function depotSides(
 export function depotProblem(
   world: World,
   view: TileView,
-  kind: Transport,
+  kind: GroundTransport,
   tile: number
 ) {
   if (isBlocked(world, tile)) {
@@ -457,6 +568,9 @@ export function depotProblem(
   if (view.stationKind(tile)) {
     return "There's a station in the way";
   }
+  if (view.bridge(tile)) {
+    return "There's a bridge in the way";
+  }
   if (view.isWater(tile) || view.hasRoad(tile) || view.hasRail(tile)) {
     return DEPOT_PLACE[kind];
   }
@@ -465,7 +579,7 @@ export function depotProblem(
     : DEPOT_PLACE[kind];
 }
 
-export function depotCost(world: World, kind: Transport, tile: number) {
+export function depotCost(world: World, kind: GroundTransport, tile: number) {
   return TRANSPORT[kind].depotCost + world.trees[tile] * TREE_CLEAR_COST;
 }
 
@@ -477,7 +591,10 @@ export function signalProblem(view: TileView, tile: number) {
   if (view.stationKind(tile)) {
     return "Signals can't stand in a station";
   }
-  return countSides(view.links(tile)) === 2
+  if (view.bridge(tile)) {
+    return "Signals can't stand at a bridge";
+  }
+  return isPlainTrack(view.track(tile))
     ? null
     : "Signals stand beside plain track: not at a junction, and not at the end of a line";
 }
@@ -579,12 +696,11 @@ export function syncTownGrowth(root: Root, world: World, now: number) {
   return changed;
 }
 
-function joinRails(root: Root, links: ReadonlyMap<number, number>) {
-  const railLinks = root.get("railLinks");
-  for (const [tile, mask] of links) {
-    const before = railLinks.get(String(tile)) ?? 0;
-    if ((before | mask) !== before) {
-      railLinks.set(String(tile), before | mask);
+function layTrack(root: Root, track: ReadonlyMap<number, number>) {
+  const railPieces = root.get("railPieces");
+  for (const [tile, mask] of track) {
+    if (railPieces.get(String(tile)) !== mask) {
+      railPieces.set(String(tile), mask);
     }
   }
 }
@@ -603,7 +719,7 @@ export function buildTrack(
     return fail("That's too long to build in one go");
   }
 
-  const { cost, problem, missing, links } = trackPlan(
+  const { cost, problem, missing, track } = trackPlan(
     world,
     liveView(root, world),
     kind,
@@ -616,7 +732,7 @@ export function buildTrack(
   // Joining tracks up changes where trains can go: only on your own
   if (
     kind === "rail" &&
-    [...links.keys()].some(
+    [...track.keys()].some(
       (tile) => (tracks.get(String(tile)) ?? companyId) !== companyId
     )
   ) {
@@ -629,7 +745,160 @@ export function buildTrack(
   for (const tile of missing) {
     tracks.set(String(tile), companyId);
   }
-  joinRails(root, links);
+  layTrack(root, track);
+  spend(root, companyId, cost);
+  return { ok: true, cost };
+}
+
+// Why a tile can't be part of a bridge, or null if it can. `tiles` is the
+// whole bridge, in a straight line: its first and last tile are the ramps,
+// which stand on open land or on a straight piece of the company's own
+// track. The tiles between can have anything under them but buildings,
+// stations and depots.
+export function bridgeProblem(
+  world: World,
+  view: TileView,
+  kind: TrackKind,
+  tiles: readonly number[],
+  index: number
+) {
+  const tile = tiles[index];
+  const last = tiles.length - 1;
+  const step = tiles[1] - tiles[0];
+  const axis = Math.abs(step) === 1 ? EAST | WEST : NORTH | SOUTH;
+  if (isBlocked(world, tile)) {
+    return "There's a building in the way";
+  }
+  if (view.hasDepot(tile)) {
+    return "There's a depot in the way";
+  }
+  if (view.stationKind(tile)) {
+    return "There's a station in the way";
+  }
+  if (view.bridge(tile)) {
+    return "There's already a bridge here";
+  }
+  if (view.hasSignal(tile)) {
+    return "There's a signal in the way";
+  }
+  const track = sidesOf(view.track(tile));
+  if (index > 0 && index < last) {
+    return kind === "rail" && track & axis
+      ? "A railway can't run along under its own bridge"
+      : null;
+  }
+  if (view.isWater(tile)) {
+    return "A bridge starts and ends on land";
+  }
+  if (kind === "road" ? view.hasRail(tile) : view.hasRoad(tile)) {
+    return kind === "road"
+      ? "There's a railway in the way"
+      : "There's a road in the way";
+  }
+  if (kind === "road" && world.townRoads[tile]) {
+    return "A bridge can't start in a town's street";
+  }
+  return track & ~axis
+    ? "A bridge starts from a straight piece of track"
+    : null;
+}
+
+// What a bridge over these tiles would cost, and why it can't be built, if
+// it can't
+export function bridgePlan(
+  world: World,
+  view: TileView,
+  kind: TrackKind,
+  tiles: readonly number[]
+) {
+  let problem: string | null =
+    tiles.length < 3
+      ? "Drag from where the bridge starts to where it ends: it needs a ramp at both ends"
+      : tiles.length > MAX_BRIDGE_TILES
+        ? "That's too long for a bridge"
+        : null;
+  let cost = 0;
+  tiles.forEach((tile, index) => {
+    if (tiles.length >= 3) {
+      problem = problem ?? bridgeProblem(world, view, kind, tiles, index);
+    }
+    cost +=
+      TRACK[kind].cost * BRIDGE_MULTIPLIER +
+      (view.isWater(tile) ? 0 : world.trees[tile] * TREE_CLEAR_COST);
+  });
+  return { cost, problem };
+}
+
+// Builds a bridge for a road or a railway over a straight line of tiles.
+// Its ramps are a piece of that road or railway, and join what they touch.
+export function buildBridge(
+  root: Root,
+  world: World,
+  companyId: string,
+  kind: TrackKind,
+  tiles: number[]
+): ActionResult {
+  if (!root.get("companies").has(companyId)) {
+    return fail("Your company isn't ready yet");
+  }
+  const { size } = world;
+  const { cost, problem } = bridgePlan(
+    world,
+    liveView(root, world),
+    kind,
+    tiles
+  );
+  if (problem) {
+    return fail(problem);
+  }
+  const tracks = root.get(LAYER[kind]);
+  const ramps = [tiles[0], tiles[tiles.length - 1]];
+  if (
+    ramps.some((tile) => (tracks.get(String(tile)) ?? companyId) !== companyId)
+  ) {
+    return fail(
+      kind === "rail"
+        ? "That railway belongs to another company"
+        : "That road belongs to another company"
+    );
+  }
+  if (cost > liveBalance(root, companyId)) {
+    return fail("Not enough money");
+  }
+
+  const alongX = Math.abs(tiles[1] - tiles[0]) === 1;
+  const lows = [
+    sideToward(size, tiles[1], tiles[0]),
+    sideToward(size, tiles[tiles.length - 2], tiles[tiles.length - 1]),
+  ];
+  const bridges = root.get("bridges");
+  tiles.forEach((tile, index) => {
+    const low =
+      index === 0 ? lows[0] : index === tiles.length - 1 ? lows[1] : undefined;
+    bridges.set(
+      String(tile),
+      low === undefined
+        ? { owner: companyId, kind, alongX }
+        : { owner: companyId, kind, alongX, low }
+    );
+  });
+  ramps.forEach((tile, index) => {
+    tracks.set(String(tile), companyId);
+    if (kind !== "rail") {
+      return;
+    }
+    const low = lows[index];
+    layTrack(root, new Map([[tile, pieceBetween(low, opposite(low))]]));
+    // The company's track that leads up to the foot of the ramp joins it
+    const foot = neighbor(size, tile, low);
+    if (foot >= 0 && root.get("rails").get(String(foot)) === companyId) {
+      const before = liveView(root, world).track(foot) & ~stubAt(opposite(low));
+      const joined = joinEnd(before, low, low);
+      if (piecesAt(joined, opposite(low))) {
+        layTrack(root, new Map([[foot, joined]]));
+      }
+    }
+  });
   spend(root, companyId, cost);
   return { ok: true, cost };
 }
@@ -638,7 +907,7 @@ export function buildStation(
   root: Root,
   world: World,
   companyId: string,
-  kind: Transport,
+  kind: GroundTransport,
   tiles: number[],
   now: number
 ): ActionResult {
@@ -651,7 +920,7 @@ export function buildStation(
 
   const { size } = world;
   const view = liveView(root, world);
-  const { cost, problem, build, links } = stationPlan(
+  const { cost, problem, build, track } = stationPlan(
     world,
     view,
     kind,
@@ -666,7 +935,7 @@ export function buildStation(
   }
   if (
     kind === "rail" &&
-    [...links.keys(), ...build].some(
+    [...track.keys(), ...build].some(
       (tile) => (root.get("rails").get(String(tile)) ?? companyId) !== companyId
     )
   ) {
@@ -712,9 +981,150 @@ export function buildStation(
       })
     );
   }
-  joinRails(root, links);
+  layTrack(root, track);
   spend(root, companyId, cost);
   return { ok: true, cost, message: isNew ? name : undefined };
+}
+
+// Why a tile can't be part of an airport, or null if it can: an airport
+// stands on open land
+export function airportProblem(world: World, view: TileView, tile: number) {
+  if (isBlocked(world, tile)) {
+    return "There's a building in the way";
+  }
+  if (view.stationKind(tile)) {
+    return "There's a station in the way";
+  }
+  if (view.hasDepot(tile)) {
+    return "There's a depot in the way";
+  }
+  if (view.bridge(tile)) {
+    return "There's a bridge in the way";
+  }
+  if (view.isWater(tile)) {
+    return "An airport can't be built on water";
+  }
+  if (view.hasRoad(tile)) {
+    return "There's a road in the way";
+  }
+  if (view.hasRail(tile)) {
+    return "There's a railway in the way";
+  }
+  // Two airports side by side would be one station
+  return SIDES.some(
+    (side) => view.stationKind(neighbor(world.size, tile, side)) === "air"
+  )
+    ? "That's too close to another airport"
+    : null;
+}
+
+// The airport that would be built with the pointer on `anchor`: its tiles,
+// what it would cost, and why it can't be built, if it can't
+export function airportPlan(world: World, view: TileView, anchor: number) {
+  const tiles = airportTiles(world.size, anchor);
+  let problem: string | null =
+    tiles.length === 0 ? "That's too close to the edge of the map" : null;
+  let cost = TRANSPORT.air.stationCost;
+  for (const tile of tiles) {
+    problem = problem ?? airportProblem(world, view, tile);
+    cost += world.trees[tile] * TREE_CLEAR_COST;
+  }
+  return { tiles, cost, problem };
+}
+
+// Builds an airport: a station of seven tiles, and its hangar on the
+// eighth, which is the depot that planes are bought at. The hangar opens
+// onto the end of the runway.
+export function buildAirport(
+  root: Root,
+  world: World,
+  companyId: string,
+  anchor: number,
+  now: number
+): ActionResult {
+  if (!root.get("companies").has(companyId)) {
+    return fail("Your company isn't ready yet");
+  }
+  const { tiles, cost, problem } = airportPlan(
+    world,
+    liveView(root, world),
+    anchor
+  );
+  if (problem) {
+    return fail(problem);
+  }
+  if (cost > liveBalance(root, companyId)) {
+    return fail("Not enough money");
+  }
+
+  const stations = root.get("stations");
+  const taken = new Set<string>();
+  for (const station of stations.values()) {
+    taken.add(station.get("name"));
+  }
+  const { size } = world;
+  const town = nearestTown(world, tiles[0] % size, Math.floor(tiles[0] / size));
+  const airport = `${town?.name ?? "Island"} Airport`;
+  const name = taken.has(airport)
+    ? suggestStationName(world, tiles[0], taken, false)
+    : airport;
+
+  const hangar = hangarOf(tiles);
+  for (const tile of tiles) {
+    if (tile === hangar) {
+      root.get("depots").set(String(tile), {
+        owner: companyId,
+        kind: "air",
+        side: SOUTH,
+        builtAt: now,
+      });
+      continue;
+    }
+    stations.set(
+      String(tile),
+      new LiveObject<StationData>({
+        owner: companyId,
+        kind: "air",
+        name,
+        builtAt: now,
+        stock: {},
+      })
+    );
+  }
+  spend(root, companyId, cost);
+  return { ok: true, cost, message: name };
+}
+
+// Lays the track from the doors of an engine shed onto the railway it
+// faces: straight on if that is where the railway goes, and with a branch
+// to both sides of a line that runs past
+function joinShed(
+  root: Root,
+  world: World,
+  tile: number,
+  kind: GroundTransport,
+  side: number
+) {
+  const exit = neighbor(world.size, tile, side);
+  if (kind === "rail" && exit >= 0 && root.get("rails").has(String(exit))) {
+    const track = liveView(root, world).track(exit) & ~stubAt(opposite(side));
+    layTrack(root, new Map([[exit, joinEnd(track, side, side)]]));
+  }
+}
+
+// Takes that track away again
+function leaveShed(
+  root: Root,
+  size: number,
+  tile: number,
+  depot: Pick<DepotData, "kind" | "side">
+) {
+  const exit = String(neighbor(size, tile, depot.side));
+  const railPieces = root.get("railPieces");
+  const track = railPieces.get(exit);
+  if (depot.kind === "rail" && track !== undefined) {
+    railPieces.set(exit, withoutSide(track, opposite(depot.side)));
+  }
 }
 
 // Builds a depot, facing the first road, railway or water around it. Using
@@ -723,7 +1133,7 @@ export function buildDepot(
   root: Root,
   world: World,
   companyId: string,
-  kind: Transport,
+  kind: GroundTransport,
   tile: number,
   now: number
 ): ActionResult {
@@ -749,7 +1159,9 @@ export function buildDepot(
     if (next === undefined || next === existing.side) {
       return fail("There's nowhere else for it to face");
     }
+    leaveShed(root, world.size, tile, existing);
     depots.set(key, { ...existing, side: next });
+    joinShed(root, world, tile, kind, next);
     return { ok: true, cost: 0 };
   }
 
@@ -762,6 +1174,7 @@ export function buildDepot(
     return fail("Not enough money");
   }
   depots.set(key, { owner: companyId, kind, side: sides[0], builtAt: now });
+  joinShed(root, world, tile, kind, sides[0]);
   spend(root, companyId, cost);
   return { ok: true, cost };
 }
@@ -790,7 +1203,9 @@ export function buildSignal(
   }
 
   const signals = root.get("signals");
-  const [first, second] = SIDES.filter((side) => view.links(tile) & side);
+  const [first, second] = SIDES.filter(
+    (side) => sidesOf(view.track(tile)) & side
+  );
   const existing = signals.get(key);
   if (existing?.kind === kind) {
     // Clicking a signal again changes which way it faces: the one way, the
@@ -852,15 +1267,15 @@ function sellOff(root: Root, vehicleId: string) {
 // joined the tiles around it onto it
 function removeRail(root: Root, size: number, tile: number) {
   const key = String(tile);
-  const railLinks = root.get("railLinks");
+  const railPieces = root.get("railPieces");
   root.get("rails").delete(key);
   root.get("signals").delete(key);
-  railLinks.delete(key);
+  railPieces.delete(key);
   for (const side of SIDES) {
     const other = String(neighbor(size, tile, side));
-    const mask = railLinks.get(other) ?? 0;
-    if (mask & opposite(side)) {
-      railLinks.set(other, mask & ~opposite(side));
+    const track = railPieces.get(other) ?? 0;
+    if (sidesOf(track) & opposite(side)) {
+      railPieces.set(other, withoutSide(track, opposite(side)));
     }
   }
 }
@@ -888,6 +1303,7 @@ export function bulldoze(
   const signals = root.get("signals");
   const vehicles = root.get("vehicles");
   const demolished = root.get("demolished");
+  const bridges = root.get("bridges");
   const company = root.get("companies").get(companyId);
   if (!company) {
     return fail("Your company isn't ready yet");
@@ -900,7 +1316,7 @@ export function bulldoze(
   let problem = own
     ? "Nothing of yours to remove here"
     : "Nothing to remove here";
-  const layers = { rail: rails, road: roads, water: canals };
+  const layers = { rail: rails, road: roads, water: canals, air: null };
 
   // Takes one thing off a tile, and says whether it did. What a town built
   // only goes when `townToo`.
@@ -908,9 +1324,29 @@ export function bulldoze(
     const key = String(tile);
     const station = stations.get(key);
     const depot = depots.get(key);
+    const bridge = bridges.get(key);
 
     if (!townToo && (world.houseAt[tile] >= 0 || world.industryAt[tile] >= 0)) {
       return false;
+    }
+    if (bridge) {
+      if (bridge.owner !== companyId) {
+        problem = "That belongs to another company";
+        return false;
+      }
+      // All of the bridge goes, with the track on its ramps
+      const all = bridgeTiles(size, (at) => bridges.get(String(at)), tile);
+      for (const each of all) {
+        const ramp = bridges.get(String(each))?.low !== undefined;
+        bridges.delete(String(each));
+        if (ramp && bridge.kind === "rail") {
+          removeRail(root, size, each);
+        } else if (ramp) {
+          roads.delete(String(each));
+        }
+      }
+      removed++;
+      return true;
     }
     if (world.houseAt[tile] >= 0) {
       // All of the building goes, also when it covers more tiles than this
@@ -938,6 +1374,32 @@ export function bulldoze(
       problem = "Industries can't be demolished";
     } else if (signals.has(key) && rails.get(key) === companyId) {
       signals.delete(key);
+      removed++;
+      return true;
+    } else if (station?.get("kind") === "air" || depot?.kind === "air") {
+      if ((station?.get("owner") ?? depot?.owner) !== companyId) {
+        problem = "That belongs to another company";
+        return false;
+      }
+      // All of an airport goes, with its hangar, and the planes that were
+      // flying to it or waiting inside are sold
+      const airport = liveStations(root, size).at(depot ? tile - 1 : tile);
+      const hangar = airport ? hangarOf(airport.tiles) : tile;
+      const keys = new Set(airport?.tiles.map(String));
+      for (const [id, vehicle] of [...vehicles.entries()]) {
+        if (
+          vehicle.get("stops").some((stop) => keys.has(stop)) ||
+          (vehicle.get("leg") < 0 &&
+            vehicle.get("limit") === 0 &&
+            vehicle.get("path")[0] === hangar)
+        ) {
+          sellOff(root, id);
+        }
+      }
+      for (const key of keys) {
+        stations.delete(key);
+      }
+      depots.delete(String(hangar));
       removed++;
       return true;
     } else if (station) {
@@ -986,6 +1448,7 @@ export function bulldoze(
           sellOff(root, id);
         }
       }
+      leaveShed(root, size, tile, depot);
       depots.delete(key);
       removed++;
       return true;
@@ -1006,10 +1469,13 @@ export function bulldoze(
       removed++;
       return true;
     } else {
-      const first = prefer ? [layers[prefer]] : [];
-      const mine = [...first, rails, roads, canals].find(
-        (layer) => layer.get(key) === companyId
-      );
+      const preferred = prefer ? layers[prefer] : null;
+      const mine = [
+        ...(preferred ? [preferred] : []),
+        rails,
+        roads,
+        canals,
+      ].find((layer) => layer.get(key) === companyId);
       if (mine === rails) {
         removeRail(root, size, tile);
         removed++;
@@ -1053,10 +1519,20 @@ export function routeProblem(
 ) {
   const { size } = network;
   const { kind } = depot;
+  // Planes fly over everything
+  if (kind === "air") {
+    return null;
+  }
   const { depotLabel } = TRANSPORT[kind];
   const exit = neighbor(size, depotTile, depot.side);
   const noWayOut = `There is no way from this ${depotLabel.toLowerCase()} to ${from.name}`;
 
+  if (kind === "road") {
+    if (exit < 0 || !findRoadPath(network, exit, from.tiles)) {
+      return noWayOut;
+    }
+    return findRoadPath(network, from.tiles[0], to.tiles) ? null : NO_WAY.road;
+  }
   if (kind !== "rail") {
     const grid = gridOf(network, kind);
     if (exit < 0 || !findPath(grid, size, exit, from.tiles)) {
@@ -1417,8 +1893,8 @@ export function upgradeStorage(root: Root, size: number) {
     return false;
   }
 
-  if (!root.get("railLinks")) {
-    root.set("railLinks", new LiveMap());
+  if (!root.get("railPieces")) {
+    root.set("railPieces", new LiveMap());
   }
   if (!root.get("signals")) {
     root.set("signals", new LiveMap());
@@ -1426,19 +1902,50 @@ export function upgradeStorage(root: Root, size: number) {
   if (!root.get("depots")) {
     root.set("depots", new LiveMap());
   }
+  if (!root.get("bridges")) {
+    root.set("bridges", new LiveMap());
+  }
+  // Railways used to be joined side by side: a train could go from any
+  // side of a tile that was joined to any other, and from an engine shed
+  // onto the tile it faced. Each such way through a tile becomes a piece of
+  // track.
   const rails = root.get("rails");
+  const railPieces = root.get("railPieces");
   const railLinks = root.get("railLinks");
-  for (const key of rails.keys()) {
-    if (railLinks.has(key)) {
-      continue;
-    }
-    let mask = 0;
+  const joinedAt = (key: string) => {
+    const stored = railLinks?.get(key);
+    let sides = 0;
     for (const side of SIDES) {
-      if (rails.has(String(neighbor(size, Number(key), side)))) {
-        mask |= side;
+      const other = String(neighbor(size, Number(key), side));
+      if (
+        rails.has(other) &&
+        (stored === undefined ||
+          (stored & side && (railLinks?.get(other) ?? 0) & opposite(side)))
+      ) {
+        sides |= side;
       }
     }
-    railLinks.set(key, mask);
+    return sides;
+  };
+  const sheds = new Map<string, number>();
+  for (const [key, depot] of root.get("depots").entries()) {
+    if (depot.kind === "rail") {
+      const exit = String(neighbor(size, Number(key), depot.side));
+      sheds.set(exit, (sheds.get(exit) ?? 0) | opposite(depot.side));
+    }
+  }
+  for (const key of rails.keys()) {
+    if (railPieces.has(key)) {
+      continue;
+    }
+    const sides = joinedAt(key) | (sheds.get(key) ?? 0);
+    let track = 0;
+    for (let index = 0; index < PIECES.length; index++) {
+      if ((sides & PIECES[index]) === PIECES[index]) {
+        track |= 1 << index;
+      }
+    }
+    railPieces.set(key, track === 0 ? stubAt(sides) : track);
   }
 
   for (const vehicle of root.get("vehicles").values()) {
@@ -1487,9 +1994,10 @@ export function resetGame(
     roads: new LiveMap(),
     rails: new LiveMap(),
     canals: new LiveMap(),
-    railLinks: new LiveMap(),
+    railPieces: new LiveMap(),
     signals: new LiveMap(),
     depots: new LiveMap(),
+    bridges: new LiveMap(),
     stations: new LiveMap(),
     vehicles: new LiveMap(),
     companies: new LiveMap(),

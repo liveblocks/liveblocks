@@ -33,6 +33,9 @@ export function vehicleKind(
   if (kind === "rail") {
     return "Train";
   }
+  if (kind === "air") {
+    return "Plane";
+  }
   const passengers =
     cargoBetween(world, from, to).includes("passengers") ||
     cargoBetween(world, to, from).includes("passengers");
@@ -168,6 +171,8 @@ export function VehicleWindow({
   onClone,
   onSell,
   onClose,
+  pinned,
+  onPin,
 }: {
   world: World;
   vehicleId: string;
@@ -182,6 +187,8 @@ export function VehicleWindow({
   onClone: () => void;
   onSell: () => void;
   onClose: () => void;
+  pinned?: boolean;
+  onPin?: (pinned: boolean) => void;
 }) {
   const now = useNow(500);
   const count = vehicle.stops.length;
@@ -214,6 +221,8 @@ export function VehicleWindow({
       title={`${model.name} · ${vehicleName(world, vehicle, stations)}`}
       className="w-64"
       onClose={onClose}
+      pinned={pinned}
+      onPin={onPin}
     >
       <div className="flex flex-col gap-1.5 px-1 pt-1.5 pb-1">
         <VehicleCamera view={view} vehicleId={vehicleId} size={world.size} />

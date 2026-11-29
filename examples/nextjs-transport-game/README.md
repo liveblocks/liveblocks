@@ -25,11 +25,12 @@ This example shows how to build a multiplayer transport game with
 [Presence](https://liveblocks.io/docs/api-reference/liveblocks-react#Presence),
 and [Next.js](https://nextjs.org/). It's a small tycoon game inspired by
 classics like OpenTTD: every player picks a transport company to run on a shared
-isometric map, building roads, railways, canals, stations, docks and depots,
-then buying buses, trucks, trains and ships to carry passengers and cargo
-between growing towns and industries. Vehicles keep out of each other's way:
-road vehicles queue, and trains need signals and a second track, or they crash.
-Everything players build, every vehicle and every cursor syncs in realtime.
+isometric map, building roads, railways, canals, bridges, stations, docks,
+airports and depots, then buying buses, trucks, trains, ships and planes to
+carry passengers and cargo between growing towns and industries. Vehicles keep
+out of each other's way: road vehicles queue, and trains need signals and a
+second track, or they crash. Everything players build, every vehicle and every
+cursor syncs in realtime.
 
 ## Getting started
 

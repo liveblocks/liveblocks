@@ -1,3 +1,4 @@
+import { flightPath } from "./air";
 import {
   CAR_GAP,
   CARGO,
@@ -30,18 +31,23 @@ import {
 } from "./motion";
 import {
   blockFrom,
-  connectionsAt,
   countSides,
+  EAST,
   findPath,
   findRailPath,
+  findRoadPath,
   gridOf,
+  isOnBridge,
   neighbor,
   type Network,
   NORTH,
   opposite,
+  railCell,
+  roadSides,
   sideIndex,
   SIDES,
   sideToward,
+  SOUTH,
 } from "./network";
 import {
   carriagesAt,
@@ -99,6 +105,9 @@ export type SimulationResult = {
 const BUSY_TRACK = 6;
 // The same for a train that is held at a signal and looks for another way
 const BLOCKED_TRACK = 40;
+// What a train holds while it is up on a bridge over a tile, next to the
+// eight that `slotOf` gives out for what is on the ground
+const RAIL_BRIDGE_SLOT = 7;
 // Stands for "more than one vehicle" where a single one is expected
 const SEVERAL = "*";
 const EPSILON = 1e-6;
@@ -188,7 +197,7 @@ export function advance(
   const isJunction = (tile: number) => {
     let junction = junctions.get(tile);
     if (junction === undefined) {
-      junction = countSides(connectionsAt(network.road, size, tile)) >= 3;
+      junction = countSides(roadSides(network, tile)) >= 3;
       junctions.set(tile, junction);
     }
     return junction;
@@ -197,13 +206,26 @@ export function advance(
 
   // What a vehicle holds while it is on the tile at `index` of its path. A
   // piece of railway, a road junction, a canal and a dock have room for
-  // one vehicle. A road and open water have a lane for each way.
+  // one vehicle. A road and open water have a lane for each way. The sky
+  // has room for everyone.
   const slotOf = (vehicle: Vehicle, index: number) => {
-    if (vehicle.leg < 0 && index === 0) {
-      // Still inside its depot
+    if ((vehicle.leg < 0 && index === 0) || vehicle.kind === "air") {
+      // Still inside its depot, or a plane
       return -1;
     }
     const tile = vehicle.path[index];
+    const heading = headingAt(size, vehicle.path, index);
+    if (isOnBridge(network, vehicle.kind, tile, heading)) {
+      // Up on a bridge: a railway has one track, a road a lane each way
+      return (
+        tile * 8 +
+        (vehicle.kind === "rail"
+          ? RAIL_BRIDGE_SLOT
+          : heading === EAST || heading === SOUTH
+            ? 5
+            : 6)
+      );
+    }
     if (
       vehicle.kind === "rail" ||
       (vehicle.kind === "road" && isJunction(tile)) ||
@@ -211,16 +233,29 @@ export function advance(
     ) {
       return tile * 8 + 4;
     }
-    return tile * 8 + sideIndex(headingAt(size, vehicle.path, index));
+    return tile * 8 + sideIndex(heading);
   };
+
+  // The same for a train on the tile at `index` of a path
+  const railSlot = (path: readonly number[], index: number) =>
+    path[index] * 8 +
+    (isOnBridge(network, "rail", path[index], headingAt(size, path, index))
+      ? RAIL_BRIDGE_SLOT
+      : 4);
 
   // Tiles a vehicle can't stand still on: it has to be given the way
   // across them in one go
   const isThrough = (vehicle: Vehicle, index: number) => {
     const tile = vehicle.path[index];
-    return vehicle.kind === "road"
-      ? isJunction(tile)
-      : vehicle.kind === "water" && network.canal[tile] === 1 && !isDock(tile);
+    if (vehicle.kind === "road") {
+      return (
+        isJunction(tile) &&
+        !isOnBridge(network, "road", tile, headingAt(size, vehicle.path, index))
+      );
+    }
+    return (
+      vehicle.kind === "water" && network.canal[tile] === 1 && !isDock(tile)
+    );
   };
 
   const claimsOf = (kind: Transport, time: number) => {
@@ -354,12 +389,12 @@ export function advance(
     time: number
   ) => {
     const map = claimsOf("rail", time);
-    const free = (tile: number) => {
-      const holder = map.get(tile * 8 + 4);
+    const free = (slot: number) => {
+      const holder = map.get(slot);
       return holder === undefined || holder === id;
     };
     for (let at = index + 1; at <= upTo; at++) {
-      if (!free(path[at])) {
+      if (!free(railSlot(path, at))) {
         return false;
       }
     }
@@ -369,7 +404,9 @@ export function advance(
         network,
         path[index + 1],
         sideToward(size, path[index + 1], path[index])
-      ).every(free)
+      ).every((cell) =>
+        free((cell >> 1) * 8 + (cell & 1 ? RAIL_BRIDGE_SLOT : 4))
+      )
     );
   };
 
@@ -426,6 +463,10 @@ export function advance(
       : { limit };
 
   const moveOn = (id: string, vehicle: Vehicle, time: number) => {
+    if (vehicle.kind === "air") {
+      update(id, setOff(vehicle, time, vehicle.path.length - 1));
+      return;
+    }
     if (vehicle.kind !== "rail") {
       const limit = claimOrSqueeze(id, vehicle, time);
       if (limit > vehicle.limit) {
@@ -532,6 +573,22 @@ export function advance(
       isPlatformEnd(network, destination, tile, heading);
     const busy = busyTrack(id, time, BUSY_TRACK);
 
+    if (vehicle.kind === "air") {
+      // A plane flies from the runway that it stands on, or that its
+      // hangar opens onto
+      const depot =
+        vehicle.leg < 0 && head === 0 ? network.depots.get(path[0]) : null;
+      const from = depot ? neighbor(size, path[0], depot.side) : path[head];
+      const airport = depot === undefined ? undefined : stations.at(from);
+      const way =
+        airport?.kind === "air"
+          ? flightPath(size, from, airport.tiles, destination.tiles)
+          : null;
+      return way && (depot || way.length > 1)
+        ? { path: depot ? [path[0], ...way] : way, from: 0 }
+        : null;
+    }
+
     if (vehicle.leg < 0 && head === 0) {
       // Out of its depot, by the side that the depot faces
       const depot = network.depots.get(path[0]);
@@ -542,12 +599,14 @@ export function advance(
       const way =
         vehicle.kind === "rail"
           ? findRailPath(network, exit, depot.side, isGoal, busy)
-          : findPath(
-              gridOf(network, vehicle.kind),
-              size,
-              exit,
-              destination.tiles
-            );
+          : vehicle.kind === "road"
+            ? findRoadPath(network, exit, destination.tiles)
+            : findPath(
+                gridOf(network, vehicle.kind),
+                size,
+                exit,
+                destination.tiles
+              );
       return way ? { path: [path[0], ...way], from: 0 } : null;
     }
 
@@ -584,8 +643,10 @@ export function advance(
         }
       }
       const way =
-        (around ? findPath(around, size, path[head], goals) : null) ??
-        findPath(grid, size, path[head], goals);
+        vehicle.kind === "road"
+          ? findRoadPath(network, path[head], goals)
+          : ((around ? findPath(around, size, path[head], goals) : null) ??
+            findPath(grid, size, path[head], goals));
       return way && way.length > 1 ? { path: way, from: 0 } : null;
     }
 
@@ -704,7 +765,9 @@ export function advance(
       limit: Math.floor(plan.from),
     };
     const leavingDepot = vehicle.leg < 0 && plan.from === 0;
-    if (vehicle.kind === "rail") {
+    if (vehicle.kind === "air") {
+      next.limit = plan.path.length - 1;
+    } else if (vehicle.kind === "rail") {
       // The door of an engine shed lets a new train out like a signal
       // would. Any other train just goes.
       next.limit = leavingDepot
@@ -762,9 +825,10 @@ export function advance(
           continue;
         }
         const tile = vehicle.path[index];
-        const other = under.get(tile);
+        const slot = railSlot(vehicle.path, index);
+        const other = under.get(slot);
         if (other === undefined || other === id) {
-          under.set(tile, id);
+          under.set(slot, id);
           continue;
         }
         const wrecked = [id, other].filter(
@@ -914,7 +978,17 @@ export function greenSignals(
     );
     for (let index = under.first; index <= last; index++) {
       if (vehicle.leg >= 0 || index > 0) {
-        taken.add(path[index]);
+        taken.add(
+          railCell(
+            path[index],
+            isOnBridge(
+              network,
+              "rail",
+              path[index],
+              headingAt(size, path, index)
+            )
+          )
+        );
       }
       // A signal that the front of the train has yet to pass
       const out =
