@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/tooltip";
 import { formatMoney } from "@/game/economy";
 import type { CompanyData } from "@/game/types";
+import { MusicControl } from "./music-control";
 
 export type OpenWindows = {
   companies: boolean;
@@ -115,6 +116,7 @@ export function Taskbar({
       ) : null}
 
       <div className="win-divider" />
+      <MusicControl />
       {/* Everyone who is in the room right now */}
       <AvatarStack size={22} max={6} />
       <HelpButton />

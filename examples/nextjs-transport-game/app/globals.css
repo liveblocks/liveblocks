@@ -680,6 +680,52 @@
     padding: 2px;
   }
 
+  /* A slider: a groove sunk into the window, and a knob like a button */
+  .win-slider {
+    appearance: none;
+    height: 17px;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .win-slider::-webkit-slider-runnable-track {
+    height: 5px;
+    border-radius: var(--ui-inset-radius);
+    background: var(--ui-field);
+    box-shadow: var(--ui-inset-shadow);
+  }
+
+  .win-slider::-moz-range-track {
+    height: 5px;
+    border-radius: var(--ui-inset-radius);
+    background: var(--ui-field);
+    box-shadow: var(--ui-inset-shadow);
+  }
+
+  .win-slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 9px;
+    height: 17px;
+    margin-top: -6px;
+    border-radius: var(--ui-button-radius);
+    background: var(--ui-button-bg);
+    box-shadow: var(--ui-button-shadow);
+  }
+
+  .win-slider::-moz-range-thumb {
+    width: 9px;
+    height: 17px;
+    border: 0;
+    border-radius: var(--ui-button-radius);
+    background: var(--ui-button-bg);
+    box-shadow: var(--ui-button-shadow);
+  }
+
+  .win-slider:focus-visible {
+    outline: var(--ui-focus);
+    outline-offset: 1px;
+  }
+
   .win-status {
     padding: 3px 6px;
     border-radius: var(--ui-inset-radius);
