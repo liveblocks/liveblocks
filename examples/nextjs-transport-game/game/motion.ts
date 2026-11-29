@@ -1,6 +1,7 @@
 import {
   AIR_CLEAR,
   AIR_CLOSE,
+  AIR_HEAD,
   AIR_LANE,
   AIR_STACK,
   AIR_TURN,
@@ -410,14 +411,106 @@ export function altitudeAt(vehicle: Flying, distance: number) {
   return CRUISE_ALTITUDE * climbAt(vehicle, distance);
 }
 
-const behind: PathPoint = { x: 0, y: 0, dx: 1, dy: 0 };
-const ahead: PathPoint = { x: 0, y: 0, dx: 1, dy: 0 };
+// For the path of a plane that turns somewhere, the line that the path
+// draws: straight from the middle of one edge between two of its tiles to
+// the next. Per corner of that line, which are where the entries of the
+// path's ground table (`table`) are, its x and y, and the sums of x and y
+// over all of the line up to there.
+const flightLines = new WeakMap<readonly number[], Float64Array>();
+
+function flightLine(
+  path: readonly number[],
+  size: number,
+  table: Float64Array
+) {
+  let line = flightLines.get(path);
+  if (line !== undefined) {
+    return line;
+  }
+  const last = path.length - 1;
+  line = new Float64Array((last + 2) * 4);
+  const x = (index: number) => (path[index] % size) + 0.5;
+  const y = (index: number) => Math.floor(path[index] / size) + 0.5;
+  for (let corner = 0; corner <= last + 1; corner++) {
+    const a = Math.max(0, corner - 1);
+    const b = Math.min(last, corner);
+    const at = corner * 4;
+    line[at] = (x(a) + x(b)) / 2;
+    line[at + 1] = (y(a) + y(b)) / 2;
+    if (corner > 0) {
+      const length = table[corner] - table[corner - 1];
+      line[at + 2] = line[at - 2] + (length * (line[at - 4] + line[at])) / 2;
+      line[at + 3] =
+        line[at - 1] + (length * (line[at - 3] + line[at + 1])) / 2;
+    }
+  }
+  flightLines.set(path, line);
+  return line;
+}
+
+// The sums of x and y over that line, from its start to `ground` tiles
+// along it
+function sumAlong(
+  table: Float64Array,
+  line: Float64Array,
+  ground: number,
+  out: { x: number; y: number }
+) {
+  let low = 0;
+  let high = table.length - 2;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (table[middle] <= ground) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  const at = low * 4;
+  const length = table[low + 1] - table[low];
+  const part = ground - table[low];
+  const half = length > 0 ? (part * part) / (2 * length) : 0;
+  out.x = line[at + 2] + part * line[at] + half * (line[at + 4] - line[at]);
+  out.y =
+    line[at + 3] + part * line[at + 1] + half * (line[at + 5] - line[at + 1]);
+  return out;
+}
+
+const sumBehind = { x: 0, y: 0 };
+const sumAhead = { x: 0, y: 0 };
+
+// The middle of the stretch of that line from `AIR_TURN` tiles before
+// `ground` to as many after it. Along the line that is a curve, where the
+// line has corners. Close to an end of the line the stretch is shorter,
+// down to nothing, and the middle of it is on the line.
+function roundedPoint(
+  table: Float64Array,
+  line: Float64Array,
+  ground: number,
+  out: { x: number; y: number }
+) {
+  const end = table[table.length - 1];
+  const at = Math.max(0, Math.min(end, ground));
+  const reach = Math.max(0.01, Math.min(AIR_TURN, at, end - at));
+  sumAlong(table, line, Math.max(0, at - reach), sumBehind);
+  sumAlong(table, line, Math.min(end, at + reach), sumAhead);
+  const length = Math.min(end, at + reach) - Math.max(0, at - reach);
+  out.x = (sumAhead.x - sumBehind.x) / length;
+  out.y = (sumAhead.y - sumBehind.y) / length;
+  return out;
+}
+
+const behind = { x: 0, y: 0 };
+const ahead = { x: 0, y: 0 };
 
 // The ground that a plane is over when it is `distance` along its path, and
-// the way it is heading. Planes keep to the right of the line that their
-// path draws, by `AIR_LANE` tiles once they are up, so that two of them
-// flying the same line in opposite ways pass side by side. They turn
-// little by little, where their path turns all at once.
+// the way it is heading. Its path is straight lines with corners between
+// them, and a plane flies no corners: it flies the curve that rounds them
+// off, and heads from where that curve was `AIR_HEAD` tiles ago to where
+// it is as many further on, so that it also starts and ends a turn little
+// by little. Planes keep to the right of the curve as well, by `AIR_LANE`
+// tiles once they are up, so that two of them flying the same line in
+// opposite ways pass side by side.
 export function planePoint(
   vehicle: Flying,
   size: number,
@@ -426,18 +519,26 @@ export function planePoint(
 ): PathPoint {
   const { path } = vehicle;
   pointOnPath(path, size, distance, out, true);
-  const lane = AIR_LANE * climbAt(vehicle, distance);
-  if (lane > 0) {
-    pointOnPath(path, size, distance - AIR_TURN, behind, true);
-    pointOnPath(path, size, distance + AIR_TURN, ahead, true);
+  const climb = climbAt(vehicle, distance);
+  if (climb <= 0) {
+    return out;
+  }
+  const table = groundTable(path);
+  if (table) {
+    const line = flightLine(path, size, table);
+    const ground = toGround(table, distance);
+    roundedPoint(table, line, ground, out);
+    roundedPoint(table, line, ground - AIR_HEAD, behind);
+    roundedPoint(table, line, ground + AIR_HEAD, ahead);
     const length = Math.hypot(ahead.x - behind.x, ahead.y - behind.y);
-    if (length > 0) {
+    if (length > 0.01) {
       out.dx = (ahead.x - behind.x) / length;
       out.dy = (ahead.y - behind.y) / length;
     }
-    out.x -= out.dy * lane;
-    out.y += out.dx * lane;
   }
+  const lane = AIR_LANE * climb;
+  out.x -= out.dy * lane;
+  out.y += out.dx * lane;
   return out;
 }
 
@@ -493,11 +594,15 @@ export function planeLifts(
       if (distance >= AIR_CLEAR) {
         continue;
       }
-      // Planes that meet head on are in their own lanes
+      // Planes that meet head on are in their own lanes, which are apart
+      // on a straight line but can cross where the two planes turn
       const sameWay = plane.dx * other.dx + plane.dy * other.dy;
       const close =
         smooth((AIR_CLEAR - distance) / (AIR_CLEAR - AIR_CLOSE)) *
-        smooth((sameWay + 0.95) / 0.2) *
+        Math.max(
+          smooth((sameWay + 0.95) / 0.2),
+          smooth((2 * AIR_LANE - 0.2 - distance) / 0.5)
+        ) *
         Math.min(plane.climb, other.climb);
       plane.lift = Math.max(plane.lift, close * (other.lift + AIR_STACK));
     }

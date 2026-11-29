@@ -237,10 +237,13 @@ export const LANDING_TILES = 8;
 export const TAXI_SPEED = 0.8;
 // How far to the right of the line of its path a plane flies, in tiles
 export const AIR_LANE = 0.7;
-// A plane heads for where it will be this many tiles further along its
-// path, from where it was as many back, which makes it turn little by
-// little where its path turns all at once
-export const AIR_TURN = 2.5;
+// A plane rounds off the corners of its path over this many tiles before
+// and after where it is, which makes it turn little by little where its
+// path turns all at once
+export const AIR_TURN = 1.8;
+// It heads from where it was this many tiles ago to where it will be as
+// many further on
+export const AIR_HEAD = 1.2;
 // Two planes closer than `AIR_CLEAR` tiles start to make room for each
 // other: by the time they are `AIR_CLOSE` tiles apart, one of them flies
 // `AIR_STACK` pixels above the other
