@@ -113,8 +113,9 @@ type Props = {
   onDragPlan: (plan: DragPlan) => void;
   onLine: (tool: LineTool, tiles: number[]) => void;
   onTileClick: (tile: number) => void;
-  // A right-click on a tile, with a tool that builds
-  onTileRemove: (tile: number) => void;
+  // A right-click with a tool that builds, on a tile or past the edge of
+  // the map
+  onRightClick: (tile: number | null) => void;
   onTownClick: (town: number) => void;
   onVehicleClick: (vehicleId: string) => void;
   // The player moved the map themselves
@@ -816,7 +817,7 @@ export function MapCanvas(props: Props) {
       onLine,
       onDragPlan,
       onTileClick,
-      onTileRemove,
+      onRightClick,
       onTownClick,
       onVehicleClick,
     } = latest.current;
@@ -860,11 +861,8 @@ export function MapCanvas(props: Props) {
       tool !== "select"
     ) {
       // Dragging with the right button moves the map. A right-click that
-      // doesn't, with a tool that builds, takes away what was built.
-      const tile = tileOf(pointAt(event));
-      if (tile !== null) {
-        onTileRemove(tile);
-      }
+      // doesn't is for the tool in hand.
+      onRightClick(tileOf(pointAt(event)));
     }
   };
 

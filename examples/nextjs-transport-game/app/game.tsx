@@ -197,24 +197,13 @@ function serving(world: World, tiles: number | readonly number[]) {
         .join(" · ");
 }
 
-// What a tool builds for. A right-click with it removes that first, on a
-// tile where a road and a railway cross.
-const TOOL_TRANSPORT: { [tool in Tool]?: Transport } = {
+// The tools that lay track, and what they lay it for. A right-click with
+// one of them takes a piece away again: that first, on a tile where a road
+// and a railway cross.
+const TRACK_TOOLS: { [tool in Tool]?: Transport } = {
   road: "road",
-  "road-bridge": "road",
-  "road-station": "road",
-  "road-depot": "road",
   rail: "rail",
-  "rail-bridge": "rail",
-  "rail-station": "rail",
-  "rail-depot": "rail",
-  "signal-block": "rail",
-  "signal-path": "rail",
-  "signal-oneway": "rail",
   canal: "water",
-  "water-station": "water",
-  "water-depot": "water",
-  "air-station": "air",
 };
 const SIGNAL_TOOLS: { [tool in Tool]?: SignalKind } = {
   "signal-block": "block",
@@ -891,8 +880,15 @@ function Board() {
     }
   };
 
-  const onTileRemove = (tile: number) => {
-    settle(removeOwn(tile, TOOL_TRANSPORT[tool]));
+  // While laying track a right-click takes a piece of it away. With
+  // anything else in hand, it puts that away.
+  const onRightClick = (tile: number | null) => {
+    const laying = TRACK_TOOLS[tool];
+    if (!laying) {
+      selectTool("select");
+    } else if (tile !== null) {
+      settle(removeOwn(tile, laying));
+    }
   };
 
   const onLine = (lineTool: LineTool, tiles: number[]) => {
@@ -1004,7 +1000,7 @@ function Board() {
           onDragPlan={setDragPlan}
           onLine={onLine}
           onTileClick={onTileClick}
-          onTileRemove={onTileRemove}
+          onRightClick={onRightClick}
           onTownClick={setSelectedTown}
           onVehicleClick={showVehicle}
           onStopFollow={() => setFollowing(false)}
