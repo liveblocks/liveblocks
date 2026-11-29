@@ -1131,6 +1131,26 @@ function drawOffice(
   }
 }
 
+// Rows of windows all the way up both visible sides of a block that isn't
+// square
+function slabFloors(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  z0: number,
+  z1: number,
+  color: string
+) {
+  for (let z = z0 + 3; z + 3 <= z1; z += 5.5) {
+    windowBand(ctx, ox, oy, "left", x0 + 0.04, x1 - 0.04, y1, z, z + 3, color);
+    windowBand(ctx, ox, oy, "right", y0 + 0.04, y1 - 0.04, x1, z, z + 3, color);
+  }
+}
+
 // Rows of windows all the way up both visible sides of a block
 function floors(
   ctx: Ctx,
@@ -1192,7 +1212,14 @@ function roundFloors(
   }
 }
 
-const TOWERS = ["#d3d9df", "#e2d6c2", "#bccbd9", "#d9d2c6"];
+const TOWERS = [
+  "#d3d9df",
+  "#e2d6c2",
+  "#bccbd9",
+  "#d9d2c6",
+  "#e8dcc8",
+  "#c4b8a8",
+];
 
 function drawTower(
   ctx: Ctx,
@@ -1258,6 +1285,171 @@ function drawTower(
     );
     floors(ctx, ox, oy, 0.48, 0.86, 6, height - 12, GLASS);
     box(ctx, ox, oy, 0.6, 0.6, 0.74, 0.74, height - 12, height - 9, "#a9b1ba");
+  } else if (shape === 3) {
+    // A wide slab with a low wing in front
+    const h = 50 + (color % 3) * 5;
+    box(ctx, ox, oy, 0.1, 0.1, 0.9, 0.9, 0, 6, shade(wall, 0.8));
+    box(ctx, ox, oy, 0.14, 0.3, 0.86, 0.7, 6, h, wall, shade(wall, 1.12));
+    for (let z = 10; z + 4 <= h; z += 6) {
+      windowBand(ctx, ox, oy, "left", 0.2, 0.8, 0.7, z, z + 3, GLASS);
+      windowBand(ctx, ox, oy, "right", 0.35, 0.65, 0.86, z, z + 3, GLASS);
+    }
+    box(ctx, ox, oy, 0.22, 0.58, 0.78, 0.88, 0, 22, shade(wall, 0.92), GLASS);
+    windowBand(ctx, ox, oy, "left", 0.3, 0.7, 0.88, 4, 18, shade(GLASS, 0.85));
+    windowBand(
+      ctx,
+      ox,
+      oy,
+      "right",
+      0.62,
+      0.84,
+      0.78,
+      4,
+      18,
+      shade(GLASS, 0.85)
+    );
+    box(ctx, ox, oy, 0.3, 0.62, 0.7, 0.84, 22, 24, "#8f98a3");
+  } else if (shape === 4) {
+    // A tower with three setbacks and a water tank
+    const h3 = 38 + (color % 3) * 3;
+    const h2 = h3 + 14;
+    const h1 = h2 + 12;
+    box(ctx, ox, oy, 0.1, 0.1, 0.9, 0.9, 0, 6, shade(wall, 0.8));
+    box(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 6, h3, wall, shade(wall, 1.1));
+    floors(ctx, ox, oy, 0.14, 0.86, 6, h3, GLASS);
+    box(ctx, ox, oy, 0.22, 0.22, 0.78, 0.78, h3, h2, wall, shade(wall, 1.12));
+    floors(ctx, ox, oy, 0.22, 0.78, h3, h2, GLASS);
+    box(ctx, ox, oy, 0.3, 0.3, 0.7, 0.7, h2, h1, wall, shade(wall, 1.15));
+    floors(ctx, ox, oy, 0.3, 0.7, h2, h1, GLASS);
+    box(ctx, ox, oy, 0.28, 0.28, 0.72, 0.72, h1, h1 + 2, "#8f98a3");
+    box(ctx, ox, oy, 0.58, 0.58, 0.68, 0.68, h1 + 2, h1 + 8, "#6b7a88");
+    cylinder(ctx, ox, oy, 0.63, 0.63, 0.07, h1 + 8, h1 + 10, "#6b7a88");
+  } else if (shape === 5) {
+    // A tall block with a lower one in front of it, and plants on both roofs
+    const tall = 58 + (color % 3) * 6;
+    const low = 34 + (color % 3) * 4;
+    box(ctx, ox, oy, 0.1, 0.1, 0.9, 0.9, 0, 6, shade(wall, 0.8));
+    box(ctx, ox, oy, 0.14, 0.14, 0.52, 0.52, 6, tall, wall, shade(wall, 1.15));
+    floors(ctx, ox, oy, 0.14, 0.52, 6, tall, GLASS);
+    box(ctx, ox, oy, 0.14, 0.14, 0.48, 0.48, tall, tall + 3, "#8f98a3");
+    cylinder(ctx, ox, oy, 0.31, 0.31, 0.05, tall + 3, tall + 5, "#4f9a3f");
+    box(ctx, ox, oy, 0.46, 0.46, 0.86, 0.86, 6, low, wall, shade(wall, 1.08));
+    windowBand(ctx, ox, oy, "left", 0.52, 0.8, 0.86, 15, low - 2, GLASS);
+    windowBand(ctx, ox, oy, "right", 0.52, 0.8, 0.86, 10, low - 2, GLASS);
+    windowBand(ctx, ox, oy, "left", 0.58, 0.68, 0.86, 6, 12, DOOR);
+    box(ctx, ox, oy, 0.5, 0.5, 0.82, 0.82, low, low + 2.5, "#8f98a3");
+    cylinder(ctx, ox, oy, 0.66, 0.66, 0.04, low + 2.5, low + 4.5, "#5a9a48");
+  } else if (shape === 6) {
+    // A brick apartment tower with balconies
+    const h = 52 + (color % 3) * 7;
+    box(ctx, ox, oy, 0.12, 0.12, 0.88, 0.88, 0, 7, shade(wall, 0.8));
+    box(ctx, ox, oy, 0.16, 0.16, 0.84, 0.84, 7, h, BRICK, shade(BRICK, 1.08));
+    for (let z = 10; z + 3 <= h; z += 7) {
+      windowBand(ctx, ox, oy, "left", 0.22, 0.78, 0.84, z, z + 2.5, GLASS);
+      windowBand(ctx, ox, oy, "right", 0.22, 0.78, 0.84, z, z + 2.5, GLASS);
+      windowBand(
+        ctx,
+        ox,
+        oy,
+        "left",
+        0.24,
+        0.76,
+        0.84,
+        z + 2.5,
+        z + 3.5,
+        shade(wall, 1.25)
+      );
+      windowBand(
+        ctx,
+        ox,
+        oy,
+        "right",
+        0.24,
+        0.76,
+        0.84,
+        z + 2.5,
+        z + 3.5,
+        shade(wall, 1.25)
+      );
+      if (z > 10) {
+        box(ctx, ox, oy, 0.2, 0.84, 0.8, 0.9, z - 1.5, z, "#ece7dc");
+      }
+    }
+    if (color % 2 === 0) {
+      gableRoof(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, h, 8, "#6f6b66", BRICK);
+      chimney(ctx, ox, oy, 0.28, 0.58, h + 5, h + 11);
+    } else {
+      box(ctx, ox, oy, 0.3, 0.3, 0.7, 0.7, h, h + 10, wall, shade(wall, 1.1));
+      floors(ctx, ox, oy, 0.3, 0.7, h, h + 10, GLASS);
+      box(ctx, ox, oy, 0.36, 0.36, 0.64, 0.64, h + 10, h + 12, "#8f98a3");
+    }
+  } else if (shape === 7) {
+    // A round shaft with a wide viewing deck on top
+    const h = 48 + (color % 3) * 6;
+    box(ctx, ox, oy, 0.12, 0.12, 0.88, 0.88, 0, 7, shade(wall, 0.8));
+    roundFloors(ctx, ox, oy, 0.28, 7, h, wall, GLASS, 5);
+    cylinder(
+      ctx,
+      ox,
+      oy,
+      0.5,
+      0.5,
+      0.38,
+      h - 4,
+      h + 2,
+      shade(wall, 0.92),
+      wall
+    );
+    cylinder(
+      ctx,
+      ox,
+      oy,
+      0.5,
+      0.5,
+      0.38,
+      h + 2,
+      h + 6,
+      GLASS,
+      shade(wall, 0.9)
+    );
+    cylinder(ctx, ox, oy, 0.5, 0.5, 0.2, h + 6, h + 8, wall);
+    box(ctx, ox, oy, 0.42, 0.42, 0.58, 0.58, h + 8, h + 12, "#9aa3ad");
+  } else if (shape === 8) {
+    // A block with a stepped roof and a billboard
+    const h = 54 + (color % 3) * 5;
+    box(ctx, ox, oy, 0.12, 0.12, 0.88, 0.88, 0, 7, shade(wall, 0.8));
+    box(ctx, ox, oy, 0.18, 0.18, 0.82, 0.82, 7, h, wall, shade(wall, 1.15));
+    floors(ctx, ox, oy, 0.18, 0.82, 7, h, GLASS);
+    box(ctx, ox, oy, 0.2, 0.2, 0.8, 0.8, h, h + 3, "#8f98a3");
+    box(ctx, ox, oy, 0.26, 0.26, 0.74, 0.74, h + 3, h + 5, shade(wall, 0.95));
+    box(ctx, ox, oy, 0.32, 0.38, 0.68, 0.72, h + 5, h + 7, shade(wall, 0.88));
+    // The sign stands on the roof and faces the street
+    const sign = color % 2 === 0 ? "#c8553d" : "#3f8fbf";
+    box(
+      ctx,
+      ox,
+      oy,
+      0.3,
+      0.5,
+      0.7,
+      0.54,
+      h + 7,
+      h + 15,
+      sign,
+      shade(sign, 1.1)
+    );
+    windowBand(
+      ctx,
+      ox,
+      oy,
+      "left",
+      0.35,
+      0.65,
+      0.54,
+      h + 10,
+      h + 12,
+      "#f4f1ea"
+    );
   } else {
     box(ctx, ox, oy, 0.12, 0.12, 0.88, 0.88, 0, 7, shade(wall, 0.8));
     windowBand(ctx, ox, oy, "left", 0.2, 0.8, 0.88, 1.5, 5.5, GLASS);
@@ -1287,6 +1479,8 @@ const SKYSCRAPERS = [
   ["#5fa6a2", "#e4e2d8"],
   ["#55647a", "#c6ccd4"],
   ["#8fb4d6", "#f0ead9"],
+  ["#4a6b58", "#d4ddd6"],
+  ["#8a7355", "#e0d5c8"],
 ];
 
 // A mast with a red light on top, for the tallest buildings
@@ -1342,6 +1536,185 @@ function drawSkyscraper(
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.36, crown - 8, crown - 6, frame);
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.2, crown - 6, crown, glass, frame);
     mast(ctx, ox, oy, crown, crown + 14);
+  } else if (shape === 3) {
+    // Twin towers side by side, with a bridge between them high up
+    const tall = 108 + (color % 3) * 5;
+    const short = tall - 12;
+    const bridge = Math.round(short * 0.7);
+    const lit = shade(glass, 1.35);
+    box(ctx, ox, oy, 0.14, 0.3, 0.44, 0.7, 10, tall, shade(glass, 0.88), frame);
+    slabFloors(ctx, ox, oy, 0.14, 0.3, 0.44, 0.7, 10, tall, lit);
+    box(ctx, ox, oy, 0.22, 0.42, 0.36, 0.58, tall, tall + 3, "#8f98a3");
+    box(ctx, ox, oy, 0.44, 0.42, 0.56, 0.58, bridge, bridge + 5, frame);
+    windowBand(
+      ctx,
+      ox,
+      oy,
+      "left",
+      0.45,
+      0.55,
+      0.58,
+      bridge + 1,
+      bridge + 4,
+      lit
+    );
+    box(ctx, ox, oy, 0.56, 0.3, 0.86, 0.7, 10, short, glass, frame);
+    slabFloors(ctx, ox, oy, 0.56, 0.3, 0.86, 0.7, 10, short, lit);
+    box(ctx, ox, oy, 0.64, 0.42, 0.78, 0.58, short, short + 3, "#8f98a3");
+  } else if (shape === 4) {
+    // A tapering glass tower ending in a spire
+    const top = 120 + (color % 3) * 4;
+    const layers: [number, number, number][] = [
+      [0.14, 10, 28],
+      [0.2, 28, 46],
+      [0.26, 46, 62],
+      [0.32, 62, 76],
+      [0.36, 76, 88],
+      [0.4, 88, 98],
+      [0.44, 98, 106],
+      [0.46, 106, top],
+    ];
+    for (const [inset, from, to] of layers) {
+      box(
+        ctx,
+        ox,
+        oy,
+        inset,
+        inset,
+        1 - inset,
+        1 - inset,
+        from,
+        to,
+        glass,
+        frame
+      );
+      floors(ctx, ox, oy, inset, 1 - inset, from, to, shade(glass, 1.4));
+    }
+    mast(ctx, ox, oy, top, Math.min(148, top + 14));
+  } else if (shape === 5) {
+    // A tall shaft with a slanted wedge top
+    const shaft = 96 + (color % 3) * 6;
+    box(ctx, ox, oy, 0.2, 0.2, 0.8, 0.8, 10, shaft, glass, frame);
+    floors(ctx, ox, oy, 0.2, 0.8, 10, shaft, shade(glass, 1.45));
+    let z = shaft;
+    for (let step = 0; step < 6; step++) {
+      const inset = 0.22 + step * 0.03;
+      const front = 0.8 - step * 0.08;
+      const next = z + 4;
+      box(
+        ctx,
+        ox,
+        oy,
+        inset,
+        inset,
+        0.8 - step * 0.02,
+        front,
+        z,
+        next,
+        shade(glass, 0.95 - step * 0.02),
+        frame
+      );
+      z = next;
+    }
+    mast(ctx, ox, oy, z, Math.min(148, z + 10));
+  } else if (shape === 6) {
+    // A round tower with a narrow waist and a wide crown
+    const mid = 104 + (color % 3) * 5;
+    cylinder(ctx, ox, oy, 0.5, 0.5, 0.38, 10, 32, frame, frame);
+    roundFloors(ctx, ox, oy, 0.38, 32, mid - 18, glass, shade(glass, 1.4), 10);
+    cylinder(ctx, ox, oy, 0.5, 0.5, 0.24, mid - 18, mid - 8, glass, frame);
+    roundFloors(
+      ctx,
+      ox,
+      oy,
+      0.38,
+      mid - 8,
+      mid + 8,
+      glass,
+      shade(glass, 1.4),
+      9
+    );
+    cylinder(ctx, ox, oy, 0.5, 0.5, 0.42, mid + 8, mid + 12, frame);
+    cylinder(ctx, ox, oy, 0.5, 0.5, 0.44, mid + 12, mid + 14, glass, frame);
+    cylinder(ctx, ox, oy, 0.5, 0.5, 0.36, mid + 14, mid + 18, glass, frame);
+    cylinder(ctx, ox, oy, 0.5, 0.5, 0.1, mid + 18, mid + 22, frame);
+    mast(ctx, ox, oy, mid + 22, Math.min(148, mid + 32));
+  } else if (shape === 7) {
+    // An art-deco tower with a buttress at every corner
+    const top = 100 + (color % 3) * 7;
+    const buttress = (x0: number, y0: number) =>
+      box(
+        ctx,
+        ox,
+        oy,
+        x0,
+        y0,
+        x0 + 0.08,
+        y0 + 0.08,
+        10,
+        top - 18,
+        shade(frame, 0.9),
+        shade(frame, 1.05)
+      );
+    // The one at the back is behind the shaft
+    buttress(0.18, 0.18);
+    box(ctx, ox, oy, 0.26, 0.26, 0.74, 0.74, 10, top, glass, frame);
+    floors(ctx, ox, oy, 0.26, 0.74, 10, top, shade(glass, 1.45));
+    buttress(0.74, 0.18);
+    buttress(0.18, 0.74);
+    buttress(0.74, 0.74);
+    const crown = top + 14;
+    box(ctx, ox, oy, 0.3, 0.3, 0.7, 0.7, top, top + 5, frame);
+    box(
+      ctx,
+      ox,
+      oy,
+      0.34,
+      0.34,
+      0.66,
+      0.66,
+      top + 5,
+      top + 9,
+      shade(frame, 0.92)
+    );
+    box(
+      ctx,
+      ox,
+      oy,
+      0.38,
+      0.38,
+      0.62,
+      0.62,
+      top + 9,
+      crown,
+      shade(frame, 0.85)
+    );
+    mast(ctx, ox, oy, crown, Math.min(148, crown + 16));
+  } else if (shape === 8) {
+    // A dark monolith with a light frame grid
+    const top = 112 + (color % 3) * 6;
+    const dark = shade(glass, 0.55);
+    box(ctx, ox, oy, 0.16, 0.16, 0.84, 0.84, 10, top, dark, frame);
+    floors(ctx, ox, oy, 0.16, 0.84, 10, top, shade(glass, 1.5));
+    for (const edge of [0.18, 0.32, 0.46, 0.6, 0.74]) {
+      windowBand(ctx, ox, oy, "left", edge, edge + 0.03, 0.84, 10, top, frame);
+      windowBand(ctx, ox, oy, "right", edge, edge + 0.03, 0.84, 10, top, frame);
+    }
+    box(
+      ctx,
+      ox,
+      oy,
+      0.28,
+      0.28,
+      0.72,
+      0.72,
+      top,
+      top + 6,
+      dark,
+      shade(frame, 0.95)
+    );
+    floors(ctx, ox, oy, 0.28, 0.72, top, top + 6, shade(glass, 1.55));
+    mast(ctx, ox, oy, top + 6, Math.min(148, top + 22));
   } else {
     // A glass shaft, and a narrower crown with a mast on top
     box(ctx, ox, oy, 0.18, 0.18, 0.82, 0.82, 10, shaft, glass, frame);
@@ -2498,13 +2871,14 @@ export function createSprites(
   }
 
   // In the same order as `BUILDINGS`, with how tall each one can get and how
-  // many shapes it comes in. Each shape comes in four colors.
+  // many shapes it comes in. Each shape comes in four colors. The tall ones
+  // have the most shapes: they are what a town looks like from far away.
   const houseArtists = [
     { draw: drawCottage, height: 30, shapes: 6 },
     { draw: drawTownhouse, height: 34, shapes: 5 },
     { draw: drawOffice, height: 52, shapes: 3 },
-    { draw: drawTower, height: 88, shapes: 3 },
-    { draw: drawSkyscraper, height: 150, shapes: 3 },
+    { draw: drawTower, height: 88, shapes: 9 },
+    { draw: drawSkyscraper, height: 150, shapes: 9 },
   ];
   const houses = houseArtists.map(({ draw, height, shapes }) =>
     Array.from({ length: shapes * 4 }, (_, index) =>
