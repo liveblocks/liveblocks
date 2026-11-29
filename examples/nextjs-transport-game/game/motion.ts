@@ -11,8 +11,11 @@ import {
   CLIMB_TILES,
   CRUISE_ALTITUDE,
   DEFAULT_MODEL,
+  LANDING_TILES,
   type Model,
   MODELS,
+  TAKE_OFF_MS,
+  TAXI_SPEED,
   TILE_H,
   VEHICLE_LENGTH,
 } from "./constants";
@@ -167,6 +170,96 @@ export function groundBetween(vehicle: OnPath, from: number, to: number) {
   return table ? toGround(table, to) - toGround(table, from) : to - from;
 }
 
+// A plane doesn't fly at one speed all the way. From standing at the start
+// of its path it gathers speed at a steady rate; over the last tiles of its
+// path it slows down at a steady rate, to the speed that it rolls at; and
+// between the two it flies at the speed of its model, or as fast as it got
+// if its path is too short for that. All in tiles on the ground from where
+// it set off, and seconds since then.
+function flightOf(vehicle: Moving) {
+  const { speed } = modelOf(vehicle);
+  const total = Math.max(
+    0,
+    groundBetween(vehicle, vehicle.from, vehicle.path.length - 1)
+  );
+  const slow = Math.min(speed, TAXI_SPEED);
+  const brake = (speed * speed - slow * slow) / (2 * LANDING_TILES);
+  // A plane that had to wait in the air sets off again at full speed
+  const push = vehicle.from < 1 ? speed / (TAKE_OFF_MS / 1000) : 0;
+
+  let top = speed;
+  if (push > 0) {
+    if ((speed * speed) / (2 * push) + LANDING_TILES > total) {
+      top = Math.sqrt(
+        brake > 0
+          ? (2 * total + (slow * slow) / brake) / (1 / push + 1 / brake)
+          : 2 * push * total
+      );
+      if (top < slow) {
+        top = Math.sqrt(2 * push * total);
+      }
+    }
+  } else if (total < LANDING_TILES) {
+    top = Math.sqrt(slow * slow + 2 * brake * total);
+  }
+  const end = Math.min(slow, top);
+  const upTo = push > 0 ? (top * top) / (2 * push) : 0;
+  const upAt = push > 0 ? top / push : 0;
+  const downFrom =
+    brake > 0
+      ? Math.max(upTo, total - (top * top - end * end) / (2 * brake))
+      : total;
+  const downAt = upAt + (top > 0 ? (downFrom - upTo) / top : 0);
+  const endAt = downAt + (brake > 0 ? (top - end) / brake : 0);
+  return { push, top, brake, end, total, upTo, upAt, downFrom, downAt, endAt };
+}
+
+// How far a vehicle gets in `seconds` from where it set off, in tiles on
+// the ground, if nothing stops it
+function groundAfter(vehicle: Moving, seconds: number) {
+  if (vehicle.kind !== "air") {
+    return seconds * modelOf(vehicle).speed;
+  }
+  const flight = flightOf(vehicle);
+  if (seconds < flight.upAt) {
+    return (flight.push * seconds * seconds) / 2;
+  }
+  if (seconds < flight.downAt) {
+    return flight.upTo + flight.top * (seconds - flight.upAt);
+  }
+  if (seconds < flight.endAt) {
+    const since = seconds - flight.downAt;
+    return (
+      flight.downFrom + flight.top * since - (flight.brake * since * since) / 2
+    );
+  }
+  return flight.total + flight.end * (seconds - flight.endAt);
+}
+
+// And how many seconds it takes to get that far
+function secondsOver(vehicle: Moving, ground: number) {
+  if (vehicle.kind !== "air") {
+    return ground / modelOf(vehicle).speed;
+  }
+  const flight = flightOf(vehicle);
+  if (ground < flight.upTo) {
+    return Math.sqrt((2 * ground) / flight.push);
+  }
+  if (ground < flight.downFrom) {
+    return flight.upAt + (ground - flight.upTo) / flight.top;
+  }
+  if (ground < flight.total) {
+    const left =
+      flight.top * flight.top - 2 * flight.brake * (ground - flight.downFrom);
+    return (
+      flight.downAt + (flight.top - Math.sqrt(Math.max(0, left))) / flight.brake
+    );
+  }
+  return (
+    flight.endAt + (flight.end > 0 ? (ground - flight.total) / flight.end : 0)
+  );
+}
+
 // How far along its path the front of a vehicle is at a given time, in
 // tiles. It set off from `from` at `departAt`, and stops at `limit` until
 // it is given more. Its speed is in tiles on the ground.
@@ -177,7 +270,7 @@ export function headDistance(vehicle: Moving, time: number) {
   const elapsed = Math.max(0, time - vehicle.departAt) / 1000;
   return Math.min(
     vehicle.limit,
-    along(vehicle, vehicle.from, elapsed * modelOf(vehicle).speed)
+    along(vehicle, vehicle.from, groundAfter(vehicle, elapsed))
   );
 }
 
@@ -185,8 +278,10 @@ export function headDistance(vehicle: Moving, time: number) {
 export function timeAt(vehicle: Moving, distance: number) {
   return (
     vehicle.departAt +
-    (Math.max(0, groundBetween(vehicle, vehicle.from, distance)) /
-      modelOf(vehicle).speed) *
+    secondsOver(
+      vehicle,
+      Math.max(0, groundBetween(vehicle, vehicle.from, distance))
+    ) *
       1000
   );
 }

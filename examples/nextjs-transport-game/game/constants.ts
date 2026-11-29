@@ -225,6 +225,16 @@ export const AIRPORT_MARGIN = 3;
 // them to get up there, and down again
 export const CRUISE_ALTITUDE = 64;
 export const CLIMB_TILES = 5;
+// How long a plane takes to get up to its speed from standing on the
+// runway. The runway is far too short for that: it lifts off well before,
+// and gathers the rest of its speed on the way up.
+export const TAKE_OFF_MS = 8000;
+// A plane slows down over this many tiles before it stops at the end of its
+// runway, to the speed that it rolls at. Less than the way in to the runway
+// that follows the point where planes go around, so that a plane that goes
+// around has not slowed down yet.
+export const LANDING_TILES = 8;
+export const TAXI_SPEED = 0.8;
 // How far to the right of the line of its path a plane flies, in tiles
 export const AIR_LANE = 0.7;
 // A plane heads for where it will be this many tiles further along its
@@ -389,7 +399,7 @@ export const MODELS: readonly Model[] = [
     detail: "A small propeller plane",
     cost: 35_000,
     capacity: 40,
-    speed: 6,
+    speed: 4,
     runningCost: 10,
   },
   {
@@ -399,7 +409,7 @@ export const MODELS: readonly Model[] = [
     detail: "Four propellers and room for a crowd",
     cost: 55_000,
     capacity: 75,
-    speed: 6.5,
+    speed: 5,
     runningCost: 14,
   },
   {
@@ -409,7 +419,7 @@ export const MODELS: readonly Model[] = [
     detail: "A jet: nothing is faster",
     cost: 80_000,
     capacity: 90,
-    speed: 9,
+    speed: 7,
     runningCost: 22,
   },
   {
@@ -419,7 +429,7 @@ export const MODELS: readonly Model[] = [
     detail: "A wide-body jet: huge, and in no hurry",
     cost: 130_000,
     capacity: 190,
-    speed: 7.5,
+    speed: 6,
     runningCost: 34,
   },
 ];
