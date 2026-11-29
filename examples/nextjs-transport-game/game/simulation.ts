@@ -83,10 +83,12 @@ export type SimulationMemory = {
   // Vehicle → the vehicle that was in its way the last time it tried to
   // move on
   blockedBy: Map<string, string>;
+  // Plane → since when it has been going around, waiting for its runway
+  circlingSince: Map<string, number>;
 };
 
 export function newMemory(): SimulationMemory {
-  return { at: -Infinity, blockedBy: new Map() };
+  return { at: -Infinity, blockedBy: new Map(), circlingSince: new Map() };
 }
 
 export type Crash = {
@@ -486,20 +488,50 @@ export function advance(
       ? { from: vehicle.limit, departAt: time + START_MS, limit }
       : { limit };
 
+  // Whether another plane has been going around for the same runway for
+  // longer than this one, which only now asks for it if `since` is not
+  // given. Planes land in the order that they got there.
+  const isBehindInQueue = (id: string, vehicle: Vehicle, since?: number) => {
+    const runway = slotOf(vehicle, vehicle.path.length - 1);
+    for (const [other, otherSince] of memory.circlingSince) {
+      const waiting = other === id ? undefined : fleet.get(other);
+      if (
+        waiting !== undefined &&
+        isCircling(waiting) &&
+        slotOf(waiting, waiting.path.length - 1) === runway &&
+        (since === undefined ||
+          otherSince < since ||
+          (otherSince === since && other < id))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   // A plane that is about to line up with its runway. It is given the
-  // runway if nobody else has it, which keeps it until this plane has
-  // landed, loaded and taken off again. If not it flies a lap around and
-  // asks again.
+  // runway if nobody else has it and no other plane has waited longer for
+  // it, and keeps it until it has landed, loaded and taken off again. If
+  // not it flies a lap around and asks again.
   const landOrHold = (id: string, vehicle: Vehicle, time: number) => {
     const { path, limit: fix } = vehicle;
     const last = path.length - 1;
     const toward = path[fix + 1] - path[fix];
     const sides =
       fix === fixOf(path) ? holdingSides(size, path[fix], toward) : [];
-    if (sides.length === 0 || holderAt(id, vehicle, last, time) === null) {
+    const since = isCircling(vehicle)
+      ? memory.circlingSince.get(id)
+      : undefined;
+    if (
+      sides.length === 0 ||
+      (holderAt(id, vehicle, last, time) === null &&
+        !isBehindInQueue(id, vehicle, since))
+    ) {
+      memory.circlingSince.delete(id);
       update(id, setOff(vehicle, time, last));
       return;
     }
+    memory.circlingSince.set(id, since ?? time);
 
     // On the side where fewer planes are going around
     const circling = (side: number) => {
@@ -1008,6 +1040,12 @@ export function advance(
   for (const id of [...memory.blockedBy.keys()]) {
     if (!fleet.has(id)) {
       memory.blockedBy.delete(id);
+    }
+  }
+  for (const id of [...memory.circlingSince.keys()]) {
+    const vehicle = fleet.get(id);
+    if (!vehicle || !isCircling(vehicle)) {
+      memory.circlingSince.delete(id);
     }
   }
 
