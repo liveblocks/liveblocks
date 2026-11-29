@@ -2460,6 +2460,7 @@ const SHIP_SIZES: Record<string, number> = {
   barge: 1.1,
   freighter: 1,
   clipper: 0.86,
+  hydrofoil: 0.72,
 };
 // The outline of a hull seen from above, as [along, across] in tiles, with
 // the bow pointing along the first axis
@@ -2486,15 +2487,24 @@ function drawShip(
   model: string
 ) {
   const scale = SHIP_SIZES[model] ?? 1;
+  const lift = model === "hydrofoil" ? 2 : 0;
   // A barge is broad, a clipper slim
-  const beam = model === "barge" ? 1.15 : model === "clipper" ? 0.85 : 1;
+  const beam =
+    model === "barge"
+      ? 1.15
+      : model === "clipper"
+        ? 0.85
+        : model === "hydrofoil"
+          ? 0.75
+          : 1;
   const outline = (z: number, grow = 1): Point3[] =>
     HULL.map(([along, across]) => [
       x + (dx * along - dy * across * beam) * grow * scale,
       y + (dy * along + dx * across * beam) * grow * scale,
-      z,
+      z + lift,
     ]);
 
+  const whiteHull = model === "clipper" || model === "hydrofoil";
   // Foam around the hull, then the hull itself, built up in thin layers so
   // it looks right from every direction
   quad(ctx, 0, 0, outline(0, 1.18), "rgba(255, 255, 255, 0.4)");
@@ -2504,7 +2514,7 @@ function drawShip(
       0,
       0,
       outline(z),
-      z >= HULL_HEIGHT - 2 ? color : model === "clipper" ? "#eef1f4" : "#2b3440"
+      z >= HULL_HEIGHT - 2 ? color : whiteHull ? "#eef1f4" : "#2b3440"
     );
   }
   quad(ctx, 0, 0, outline(HULL_HEIGHT), passengers ? "#e8edf2" : "#c9b48a");
@@ -2532,34 +2542,77 @@ function drawShip(
       side,
       top
     );
-  const deck = HULL_HEIGHT;
+  const deck = HULL_HEIGHT + lift;
   const load = cargoColor(cargo);
 
-  const parts = passengers
-    ? [
-        // A ferry: a long cabin, with a funnel toward the stern
-        () =>
-          part(
-            -0.16,
-            0.07,
-            0.07,
-            deck + 5,
-            deck + 10,
-            color,
-            shade(color, 0.7)
-          ),
-        () => {
-          part(-0.02, 0.44, 0.15, deck, deck + 1.5, "#f4f4f5");
-          part(-0.02, 0.44, 0.15, deck + 1.5, deck + 3.5, "#6f8fae");
-          part(-0.02, 0.44, 0.15, deck + 3.5, deck + 5, "#f4f4f5", "#ffffff");
-        },
-      ]
-    : [
-        // A freighter: the bridge at the stern, and a hold in front of it
-        () => part(-0.25, 0.12, 0.15, deck, deck + 8, "#f4f4f5", color),
-        () =>
-          part(0.01, 0.36, 0.13, deck, deck + 2, "#6b7078", load ?? "#4b5057"),
-      ];
+  const parts =
+    model === "hydrofoil"
+      ? [
+          () => {
+            part(-0.08, 0.26, 0.09, deck, deck + 3, "#f4f4f5");
+            part(-0.08, 0.26, 0.09, deck + 3, deck + 4.5, "#3a4858");
+            part(
+              -0.08,
+              0.22,
+              0.08,
+              deck + 4.5,
+              deck + 7,
+              color,
+              shade(color, 0.88)
+            );
+          },
+          () =>
+            part(
+              0.08,
+              0.12,
+              0.06,
+              deck,
+              deck + 2.5,
+              "#6b7078",
+              passengers ? "#e8edf2" : (load ?? "#4b5057")
+            ),
+        ]
+      : passengers
+        ? [
+            // A ferry: a long cabin, with a funnel toward the stern
+            () =>
+              part(
+                -0.16,
+                0.07,
+                0.07,
+                deck + 5,
+                deck + 10,
+                color,
+                shade(color, 0.7)
+              ),
+            () => {
+              part(-0.02, 0.44, 0.15, deck, deck + 1.5, "#f4f4f5");
+              part(-0.02, 0.44, 0.15, deck + 1.5, deck + 3.5, "#6f8fae");
+              part(
+                -0.02,
+                0.44,
+                0.15,
+                deck + 3.5,
+                deck + 5,
+                "#f4f4f5",
+                "#ffffff"
+              );
+            },
+          ]
+        : [
+            // A freighter: the bridge at the stern, and a hold in front of it
+            () => part(-0.25, 0.12, 0.15, deck, deck + 8, "#f4f4f5", color),
+            () =>
+              part(
+                0.01,
+                0.36,
+                0.13,
+                deck,
+                deck + 2,
+                "#6b7078",
+                load ?? "#4b5057"
+              ),
+          ];
   // Whichever part is further from the camera goes first
   if (dx + dy < 0) {
     parts.reverse();
@@ -2590,6 +2643,7 @@ const ROAD_LENGTHS: Record<string, number> = {
   cub: 0.29,
   hauler: 0.36,
   titan: 0.44,
+  sprinter: 0.33,
 };
 
 function drawRoadVehicle(
@@ -2606,6 +2660,87 @@ function drawRoadVehicle(
   const length = ROAD_LENGTHS[model] ?? 0.36;
   const tall = model === "titan" ? 1.5 : 0;
   shadow(ctx, x, y, dx, dy, length + 0.04, 0.2);
+
+  if (model === "sprinter") {
+    const part = (
+      along: number,
+      len: number,
+      width: number,
+      z0: number,
+      z1: number,
+      side: string,
+      top = side
+    ) =>
+      orientedBox(
+        ctx,
+        x + dx * along,
+        y + dy * along,
+        dx,
+        dy,
+        len,
+        width,
+        z0,
+        z1,
+        side,
+        top
+      );
+
+    if (passengers) {
+      const bodyAt = -0.02;
+      const noseAt = length / 2 - 0.07;
+      const roof = shade(color, 0.92);
+      const drawBody = () => {
+        part(bodyAt, length - 0.1, 0.15, 1, 6, color);
+        part(bodyAt, length - 0.12, 0.14, 6, 7.5, "#dbe4ec", roof);
+        part(bodyAt, length - 0.14, 0.12, 7.2, 7.6, "#f4f4f5");
+      };
+      const drawNose = () => {
+        part(noseAt, 0.07, 0.13, 0.8, 4.5, color, "#e8edf2");
+        part(
+          noseAt + 0.03,
+          0.05,
+          0.11,
+          2.5,
+          5.5,
+          "#22303f",
+          shade(color, 0.85)
+        );
+      };
+      if (dx + dy > 0) {
+        drawNose();
+        drawBody();
+      } else {
+        drawBody();
+        drawNose();
+      }
+      return;
+    }
+
+    const load = cargoColor(cargo);
+    const cabLength = 0.1;
+    const bedLength = length - cabLength;
+    const cabAt = length / 2 - cabLength / 2;
+    const bedAt = -length / 2 + bedLength / 2;
+    const cab = () => {
+      part(cabAt, cabLength, 0.15, 1, 5.5, color, shade(color, 1.1));
+      part(cabAt + 0.03, 0.05, 0.12, 2.5, 5.8, "#22303f");
+      part(cabAt, cabLength - 0.02, 0.14, 5.5, 6.5, "#f4f4f5");
+    };
+    const bed = () => {
+      part(bedAt, bedLength, 0.15, 1, 4, "#6b7078");
+      if (load) {
+        part(bedAt, bedLength - 0.02, 0.14, 4, 7, load, shade(load, 1.2));
+      }
+    };
+    if (dx + dy > 0) {
+      bed();
+      cab();
+    } else {
+      cab();
+      bed();
+    }
+    return;
+  }
 
   if (passengers) {
     orientedBox(ctx, x, y, dx, dy, length, 0.16, 1.5, 7, color);
@@ -2780,6 +2915,38 @@ function drawElectricEngine(
   ]);
 }
 
+// A high-speed power car: a stepped nose, a light body, and a color band
+function drawBulletEngine(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  color: string
+) {
+  const glass = "#22303f";
+  const shell = "#f0f2f5";
+  const end = (at: number) => (part: EnginePart) => {
+    part(at, 0.05, 0.15, 2.5, 5.5, shell);
+    part(at, 0.05, 0.15, 5.5, 7.5, glass, shade(shell, 0.9));
+  };
+  drawEngineParts(ctx, x, y, dx, dy, [
+    end(-0.18),
+    (part) => {
+      part(0, 0.34, 0.17, 2.5, 5, shell);
+      part(0, 0.34, 0.17, 5, 9, shell, "#e4e8ed");
+      part(-0.01, 0.3, 0.04, 3, 7.5, color);
+    },
+    (part) => {
+      part(0.1, 0.1, 0.15, 2.5, 4.5, shell);
+      part(0.16, 0.07, 0.13, 2, 3.8, shell, "#e8eaee");
+      part(0.21, 0.055, 0.11, 1.5, 3.2, shell, "#eef0f4");
+      part(0.19, 0.06, 0.12, 4, 6.5, glass, "#2a3848");
+    },
+    end(0.18),
+  ]);
+}
+
 // A diesel engine: a long hood over the motor, the driver's cab, and a
 // short nose in front of it
 function drawLocomotive(
@@ -2865,6 +3032,10 @@ function drawTrainCar(
   }
   if (engine === "arrow") {
     drawElectricEngine(ctx, x, y, dx, dy, color);
+    return;
+  }
+  if (engine === "bullet") {
+    drawBulletEngine(ctx, x, y, dx, dy, color);
     return;
   }
   if (engine !== null) {

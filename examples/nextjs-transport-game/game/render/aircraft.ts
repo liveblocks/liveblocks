@@ -16,6 +16,8 @@ import { ink } from "./theme";
 export const PLANE_LENGTHS: Record<string, number> = {
   puffin: 0.5,
   comet: 0.8,
+  condor: 0.66,
+  albatross: 0.95,
 };
 
 const BODY = "#e8ecef";
@@ -316,6 +318,279 @@ function drawComet(
   }
 }
 
+function spinProp(
+  ctx: Ctx,
+  nx: number,
+  ny: number,
+  z: number,
+  seconds: number
+) {
+  const wx = worldX(nx, ny);
+  const wy = worldY(nx, ny) - z;
+  if (Math.floor(seconds * 10) % 2 === 0) {
+    ctx.beginPath();
+    ctx.arc(wx, wy, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = ink("rgba(180, 190, 200, 0.45)");
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = ink("#9aa5b0");
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(wx - 4, wy);
+    ctx.lineTo(wx + 4, wy);
+    ctx.stroke();
+  }
+}
+
+function drawCondor(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  z: number,
+  color: string,
+  seconds: number,
+  toward: boolean
+) {
+  const len = PLANE_LENGTHS.condor;
+  const span = 0.55 * 1.35;
+  const wingW = 0.07;
+  const roof = shade(color, 0.9);
+  const stripeAt = -0.02;
+
+  const wings = () => {
+    orientedBox(ctx, x, y, -dy, dx, span, wingW, z + 1.5, z + 2.5, "#d0d5db");
+    const nacelleOffsets = [0.14, 0.3] as const;
+    for (const side of [-1, 1] as const) {
+      for (const off of nacelleOffsets) {
+        const ex = x + -dy * side * off;
+        const ey = y + dx * side * off;
+        orientedBox(
+          ctx,
+          ex,
+          ey,
+          dx,
+          dy,
+          0.08,
+          0.05,
+          z + 1.2,
+          z + 2.8,
+          "#5a6068",
+          "#707880"
+        );
+        const px = ex + dx * 0.04;
+        const py = ey + dy * 0.04;
+        spinProp(ctx, px, py, z + 2.5, seconds);
+      }
+    }
+  };
+  const fuselage = () => {
+    planePart(ctx, x, y, dx, dy, 0, len, 0.11, z, z + 5, BODY, color);
+    planePart(
+      ctx,
+      x,
+      y,
+      dx,
+      dy,
+      stripeAt,
+      len - 0.06,
+      0.1,
+      z + 5,
+      z + 6.5,
+      BODY,
+      roof
+    );
+  };
+  const tail = () => {
+    planePart(
+      ctx,
+      x,
+      y,
+      dx,
+      dy,
+      -len / 2 + 0.06,
+      0.14,
+      0.05,
+      z + 4,
+      z + 5.5,
+      BODY
+    );
+    orientedBox(
+      ctx,
+      x - dx * (len / 2 - 0.05),
+      y - dy * (len / 2 - 0.05),
+      -dy,
+      dx,
+      0.2,
+      0.04,
+      z + 4,
+      z + 5.5,
+      BODY
+    );
+    planePart(
+      ctx,
+      x,
+      y,
+      dx,
+      dy,
+      -len / 2 + 0.04,
+      0.05,
+      0.09,
+      z + 5.5,
+      z + 9.5,
+      color
+    );
+  };
+  const nose = () => {
+    planePart(
+      ctx,
+      x,
+      y,
+      dx,
+      dy,
+      len / 2 - 0.06,
+      0.08,
+      0.08,
+      z + 5,
+      z + 6.2,
+      DARK,
+      GLASS
+    );
+  };
+
+  const parts = toward
+    ? [wings, tail, fuselage, nose]
+    : [wings, nose, fuselage, tail];
+  for (const draw of parts) {
+    draw();
+  }
+}
+
+function drawAlbatross(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  z: number,
+  color: string,
+  toward: boolean
+) {
+  const len = PLANE_LENGTHS.albatross;
+  const roof = shade(color, 0.88);
+  const wingColor = "#c8cdd4";
+  const bodyW = 0.12 * 1.3;
+  const root = len * 0.35 * 1.3;
+  const tip = 0.38 * 1.3;
+
+  const wings = () => {
+    sweptWing(ctx, x, y, dx, dy, 1, root, tip, z, wingColor);
+    sweptWing(ctx, x, y, dx, dy, -1, root, tip, z, wingColor);
+    const engAlong = [0.06, -0.1] as const;
+    for (const side of [-1, 1] as const) {
+      for (const along of engAlong) {
+        const ex = x + dx * along + -dy * side * 0.28;
+        const ey = y + dy * along + dx * side * 0.28;
+        orientedBox(
+          ctx,
+          ex,
+          ey,
+          dx,
+          dy,
+          0.11,
+          0.065,
+          z + 1,
+          z + 3.8,
+          "#5a6068",
+          "#707780"
+        );
+      }
+    }
+  };
+  const fuselage = () => {
+    planePart(ctx, x, y, dx, dy, 0, len, bodyW, z, z + 5, BODY, color);
+    planePart(
+      ctx,
+      x,
+      y,
+      dx,
+      dy,
+      0.02,
+      len - 0.08,
+      bodyW - 0.01,
+      z + 5,
+      z + 7.5,
+      BODY,
+      roof
+    );
+    planePart(
+      ctx,
+      x,
+      y,
+      dx,
+      dy,
+      0.1,
+      0.12,
+      bodyW + 0.02,
+      z + 5.5,
+      z + 8.5,
+      BODY,
+      "#e4e8ed"
+    );
+  };
+  const tail = () => {
+    orientedBox(
+      ctx,
+      x - dx * (len / 2 - 0.08),
+      y - dy * (len / 2 - 0.08),
+      -dy,
+      dx,
+      0.24,
+      0.055,
+      z + 5,
+      z + 6.5,
+      BODY
+    );
+    planePart(
+      ctx,
+      x,
+      y,
+      dx,
+      dy,
+      -len / 2 + 0.05,
+      0.06,
+      bodyW - 0.02,
+      z + 6.5,
+      z + 11.5,
+      color
+    );
+  };
+  const nose = () => {
+    planePart(
+      ctx,
+      x,
+      y,
+      dx,
+      dy,
+      len / 2 - 0.1,
+      0.12,
+      bodyW - 0.02,
+      z + 5,
+      z + 7,
+      DARK,
+      GLASS
+    );
+  };
+
+  const parts = toward
+    ? [wings, tail, fuselage, nose]
+    : [wings, nose, fuselage, tail];
+  for (const draw of parts) {
+    draw();
+  }
+}
+
 // A plane over a point of the map, `height` pixels up, with its shadow on
 // the ground under it. `seconds` turns the propeller.
 export function drawPlane(
@@ -353,6 +628,10 @@ export function drawPlane(
 
   if (model === "comet") {
     drawComet(ctx, x, y, dx, dy, z, color, toward);
+  } else if (model === "condor") {
+    drawCondor(ctx, x, y, dx, dy, z, color, seconds, toward);
+  } else if (model === "albatross") {
+    drawAlbatross(ctx, x, y, dx, dy, z, color, toward);
   } else {
     drawPuffin(ctx, x, y, dx, dy, z, color, seconds, toward);
   }
