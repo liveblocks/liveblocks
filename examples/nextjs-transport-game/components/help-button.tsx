@@ -43,7 +43,7 @@ const FEATURES: Feature[] = [
     icon: <GlobeIcon />,
     title: "Shared world",
     description:
-      "Roads are shared, so your buses and trucks can drive on another company's. Towns grow along a grid of streets, from cottages to skyscrapers, but only while vehicles call at their stations, and industries make more once enough of their output is carried away. The game can be paused or fast-forwarded, for everyone at once. The Stats window has graphs of how every company is doing, and the Theme window changes the look of the map and of the windows, for you alone. Your company window starts a new map: a mainland or an island, in the snow, the desert or the jungle. The music is yours alone too: turn it down or off at the bottom right, or press M.",
+      "Roads are shared, so your buses and trucks can drive on another company's. Towns grow along a grid of streets, from cottages to skyscrapers, but only while vehicles call at their stations, and industries make more once enough of their output is carried away. The game can be paused or fast-forwarded, for everyone at once: the space bar pauses it and sets it going again. The Stats window has graphs of how every company is doing, and the Theme window changes the look of the map and of the windows, for you alone. Your company window starts a new map: a mainland or an island, in the snow, the desert or the jungle. The music is yours alone too: turn it down or off at the bottom right, or press M.",
   },
 ];
 

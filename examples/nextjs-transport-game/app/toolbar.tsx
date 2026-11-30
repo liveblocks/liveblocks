@@ -284,6 +284,24 @@ export function firstTool(id: Transport): Tool {
   return menu ? menu.tools[0].id : "select";
 }
 
+// Whether a key that was pressed is the space bar, meant for the game: not
+// one typed into a field, and not one for a button that the Tab key put the
+// focus on, which the space bar presses. A button that was clicked keeps
+// the focus too, and that one is not in the way.
+export function isSpaceForGame(event: KeyboardEvent) {
+  if (event.key !== " ") {
+    return false;
+  }
+  const { target } = event;
+  return !(
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+      target.matches(
+        "input:not([type=range]), textarea, select, :focus-visible"
+      ))
+  );
+}
+
 const SELECT: ToolButton & { shortcut: string } = {
   id: "select",
   label: "Select",
@@ -324,7 +342,7 @@ const SPEED_BUTTONS: {
     label: "Pause",
     detail:
       "Stops vehicles, cargo and towns for everyone. You can still build.",
-    shortcut: "P",
+    shortcut: "Space",
     icon: Pause,
   },
   {

@@ -131,6 +131,7 @@ import { type OpenWindows, Taskbar } from "./taskbar";
 import {
   firstTool,
   type History,
+  isSpaceForGame,
   MENUS,
   NO_MENUS,
   toggleMenu,
@@ -672,7 +673,8 @@ function Board() {
             : "set the game back to normal speed";
     announce(`${company?.name ?? "Someone"} ${did}`);
   };
-  // The keys switch a speed on, and off again
+  // The keys switch a speed on, and off again: the space bar, and P, pause
+  // the game and set it going again
   const toggleSpeed = (toggled: Speed) =>
     changeSpeed(speed === toggled ? "play" : toggled);
 
@@ -716,6 +718,14 @@ function Board() {
         selectTool("select");
         setSelectedStation(null);
         setSelectedDepot(null);
+        return;
+      }
+      if (isSpaceForGame(event)) {
+        // Not for the button that was clicked last as well, nor to scroll
+        event.preventDefault();
+        if (myCompany !== null && !event.repeat) {
+          latestToggleSpeed.current("paused");
+        }
         return;
       }
       const letter = event.key.toLowerCase();
