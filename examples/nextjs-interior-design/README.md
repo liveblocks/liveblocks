@@ -22,7 +22,6 @@
 
 This example shows how to build a collaborative interior design app with
 [Liveblocks Storage](https://liveblocks.io/docs/products/sync/storage),
-[Presence](https://liveblocks.io/docs/products/sync/presence),
 [UI SDK](https://ui-sdk.dev), and [Next.js](https://nextjs.org/). Draw rooms,
 add doors and windows, and drag furniture onto a shared floor plan, with live
 cursors, selections, and multiplayer undo/redo.
