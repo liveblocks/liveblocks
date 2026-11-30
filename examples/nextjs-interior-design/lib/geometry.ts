@@ -79,6 +79,33 @@ export function polygonArea(points: readonly Point[]) {
   return Math.abs(signedArea(points));
 }
 
+// Which side of the line from `a` to `b` the point `c` is on, by its sign.
+function side(a: Point, b: Point, c: Point) {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+/**
+ * Whether two walls of an outline cross each other, which makes a room
+ * that can't be built. Walls that only touch don't count.
+ */
+export function isSelfIntersecting(points: readonly Point[]) {
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    for (let j = i + 1; j < points.length; j++) {
+      const c = points[j];
+      const d = points[(j + 1) % points.length];
+      if (
+        side(a, b, c) * side(a, b, d) < 0 &&
+        side(c, d, a) * side(c, d, b) < 0
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function perimeter(points: readonly Point[]) {
   let sum = 0;
   for (let i = 0; i < points.length; i++) {

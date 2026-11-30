@@ -233,18 +233,10 @@ export function usePlanShortcuts({
       // The furniture standing in the room comes along.
       actions.moveRoom(
         selectedRoom.id,
-        selectedRoom.points.map((corner) => ({
-          ...corner,
-          x: corner.x + arrow.x * step,
-          y: corner.y + arrow.y * step,
-        })),
+        { x: arrow.x * step, y: arrow.y * step },
         [...furniture.values()]
           .filter((item) => pointInPolygon(item, selectedRoom.points))
-          .map((item) => ({
-            id: item.id,
-            x: item.x + arrow.x * step,
-            y: item.y + arrow.y * step,
-          }))
+          .map((item) => item.id)
       );
     }
   }

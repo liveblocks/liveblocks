@@ -33,6 +33,7 @@ import {
   findWall,
   fitOpening,
   furnitureExtents,
+  isSelfIntersecting,
   nearestWall,
   normalizeAngle,
   planBounds,
@@ -108,8 +109,12 @@ type DragAction =
       kind: "room";
       id: string;
       start: Point;
+      // The outline when the drag started, which is what snaps.
       points: readonly Corner[];
-      furniture: { id: string; x: number; y: number }[];
+      // The furniture standing in the room, which comes along.
+      furniture: string[];
+      // How far the room has been moved so far.
+      moved: Point;
     }
   | { kind: "corner"; roomId: string; cornerId: string }
   | {
@@ -119,7 +124,9 @@ type DragAction =
       start: Point;
       points: readonly Corner[];
     }
-  | { kind: "opening"; id: string }
+  // `grab` is how far from the opening's middle it was picked up, along
+  // its wall.
+  | { kind: "opening"; id: string; grab: number }
   | { kind: "draw"; start: Point; end: Point };
 
 type Drag = DragAction & {
@@ -173,6 +180,16 @@ function placeOnWall(hit: WallHit, width: number, grid: number) {
     margin,
     Math.max(margin, hit.wall.length - margin)
   );
+}
+
+// Whether moving these corners would make two of the room's walls cross. A
+// drag stops short of that, at the last outline that works. (An outline
+// that's crossed already can be dragged freely, to untangle it.)
+function wouldCross(room: Room, moved: Corner[]) {
+  const outline = room.points.map(
+    (corner) => moved.find((other) => other.id === corner.id) ?? corner
+  );
+  return isSelfIntersecting(outline) && !isSelfIntersecting(room.points);
 }
 
 /**
@@ -652,10 +669,10 @@ export function Canvas({
       id: room.id,
       start: toPlan(event.clientX, event.clientY),
       points: room.points,
-      // The furniture standing in the room comes along.
       furniture: furnitureList
         .filter((item) => pointInPolygon(item, room.points))
-        .map(({ id, x, y }) => ({ id, x, y })),
+        .map((item) => item.id),
+      moved: { x: 0, y: 0 },
     });
   }
 
@@ -737,7 +754,18 @@ export function Canvas({
       return;
     }
     onSelect({ kind: "opening", id: opening.id });
-    beginDrag(event, { kind: "opening", id: opening.id });
+    // An opening is rarely picked up by its exact middle: remember where,
+    // so it doesn't jump under the pointer as the drag starts.
+    const wall = findWall(rooms, opening.roomId, opening.wallId);
+    const grab = wall
+      ? clamp(
+          dot(sub(toPlan(event.clientX, event.clientY), wall.a), wall.dir) -
+            fitOpening(opening, wall).offset,
+          -opening.width / 2,
+          opening.width / 2
+        )
+      : 0;
+    beginDrag(event, { kind: "opening", id: opening.id, grab });
   }
 
   /* ------------------------------------------------------------------ */
@@ -871,21 +899,12 @@ export function Canvas({
         if (drag.written === null && delta.x === 0 && delta.y === 0) {
           break;
         }
-        write(drag, `${delta.x},${delta.y}`, () =>
-          actions.moveRoom(
-            drag.id,
-            drag.points.map((corner) => ({
-              ...corner,
-              x: round(corner.x + delta.x),
-              y: round(corner.y + delta.y),
-            })),
-            drag.furniture.map((item) => ({
-              id: item.id,
-              x: round(item.x + delta.x),
-              y: round(item.y + delta.y),
-            }))
-          )
-        );
+        write(drag, `${delta.x},${delta.y}`, () => {
+          // Only the step since the last write is applied, to the room as
+          // it is now: a corner someone else just added comes along too.
+          actions.moveRoom(drag.id, sub(delta, drag.moved), drag.furniture);
+          drag.moved = delta;
+        });
         break;
       }
 
@@ -900,6 +919,11 @@ export function Canvas({
             roomId === drag.roomId && cornerId === drag.cornerId
         );
         const snapped = snapPoint(point, targets, reach, grid);
+        const target = { id: drag.cornerId, ...snapped.point };
+        if (wouldCross(room, [target])) {
+          setGuides(NO_GUIDES);
+          break;
+        }
         setGuides(snapped.guides);
         const current = room.points.find(
           (corner) => corner.id === drag.cornerId
@@ -912,14 +936,7 @@ export function Canvas({
           break;
         }
         write(drag, `${snapped.point.x},${snapped.point.y}`, () =>
-          actions.setRoomPoints(
-            room.id,
-            room.points.map((corner) =>
-              corner.id === drag.cornerId
-                ? { ...corner, ...snapped.point }
-                : corner
-            )
-          )
+          actions.moveCorners(room.id, [target])
         );
         break;
       }
@@ -974,23 +991,24 @@ export function Canvas({
           shift = scale(normal, snapTo(travel, grid));
         }
         shift = { x: round(shift.x), y: round(shift.y) };
+        // Only the wall's two corners are written, wherever they were when
+        // the drag started: the rest of the outline is left as it is now.
+        const ends = [a, b].map((corner) => ({
+          ...corner,
+          x: round(corner.x + shift.x),
+          y: round(corner.y + shift.y),
+        }));
+        const room = rooms.get(drag.roomId);
+        if (!room || wouldCross(room, ends)) {
+          setGuides(NO_GUIDES);
+          break;
+        }
         setGuides(nextGuides);
         if (drag.written === null && shift.x === 0 && shift.y === 0) {
           break;
         }
         write(drag, `${shift.x},${shift.y}`, () =>
-          actions.setRoomPoints(
-            drag.roomId,
-            drag.points.map((corner, cornerIndex) =>
-              cornerIndex === index || cornerIndex === nextIndex
-                ? {
-                    ...corner,
-                    x: round(corner.x + shift.x),
-                    y: round(corner.y + shift.y),
-                  }
-                : corner
-            )
-          )
+          actions.moveCorners(drag.roomId, ends)
         );
         break;
       }
@@ -1006,7 +1024,11 @@ export function Canvas({
         const next = {
           roomId: hit.wall.roomId,
           wallId: hit.wall.id,
-          offset: placeOnWall(hit, opening.width, grid),
+          offset: placeOnWall(
+            { ...hit, along: hit.along - drag.grab },
+            opening.width,
+            grid
+          ),
         };
         if (
           drag.written === null &&
@@ -1505,7 +1527,7 @@ export function Canvas({
       ) : null}
 
       {/* Scale bar, like the one in the corner of a drawing. */}
-      <div className="pointer-events-none absolute bottom-3 left-3 hidden flex-col gap-1 sm:flex">
+      <div className="pointer-events-none absolute bottom-3 left-3 hidden flex-col gap-1 md:flex">
         <span className="font-mono text-[10px] leading-none text-ink-muted">
           {scaleBar.label}
         </span>
@@ -1515,7 +1537,9 @@ export function Canvas({
         />
       </div>
 
-      <div className="card absolute right-3 bottom-3 flex items-center p-0.5">
+      {/* On a narrow canvas the zoom buttons sit above the tools, which
+        would otherwise cover them. */}
+      <div className="card absolute right-3 bottom-15 flex items-center p-0.5 md:bottom-3">
         <ZoomButton label="Zoom out" onClick={plan.api.zoomOut}>
           <MinusIcon />
         </ZoomButton>

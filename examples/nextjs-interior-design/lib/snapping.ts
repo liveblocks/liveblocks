@@ -192,7 +192,15 @@ export function snapFurnitureToWalls(
     first.normal
   );
   if (second) {
-    position = add(position, second.shift);
+    // Slide along the first wall instead of heading straight for the second
+    // one, so the piece stays flush against both when they meet at an angle.
+    // (For walls at a right angle the two are the same thing.)
+    const cos = dot(first.normal, second.normal);
+    const gap = dot(second.shift, second.normal);
+    position = add(
+      position,
+      scale(sub(second.normal, scale(first.normal, cos)), gap / (1 - cos * cos))
+    );
   }
   return position;
 }

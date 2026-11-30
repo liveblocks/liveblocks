@@ -25,15 +25,24 @@ export function FurnitureSymbol({
   // Storage can hold a type this version doesn't know (written by a newer
   // version of the app, say); those are drawn as a plain box.
   const draw: ((w: number, d: number) => ReactNode) | undefined = SYMBOLS[type];
+  // Sizes come from Storage too, which anyone on the plan can write to. Some
+  // symbols repeat a detail along their length, so a nonsensical size is
+  // brought back to one that can be drawn.
+  const w = drawableSize(width);
+  const d = drawableSize(depth);
   return (
     <g className="plan-symbol">
-      {draw ? (
-        draw(width, depth)
-      ) : (
-        <rect x={-width / 2} y={-depth / 2} width={width} height={depth} />
-      )}
+      {draw ? draw(w, d) : <rect x={-w / 2} y={-d / 2} width={w} height={d} />}
     </g>
   );
+}
+
+const MAX_DRAWN_SIZE = 2000;
+
+function drawableSize(size: number) {
+  return Number.isFinite(size)
+    ? Math.min(Math.max(size, 1), MAX_DRAWN_SIZE)
+    : 1;
 }
 
 function Box({

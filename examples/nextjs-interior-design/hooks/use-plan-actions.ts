@@ -4,7 +4,7 @@ import { LiveObject } from "@liveblocks/client";
 import { useMutation } from "@liveblocks/react/suspense";
 import { nanoid } from "nanoid";
 import { useMemo } from "react";
-import { distance } from "@/lib/geometry";
+import { distance, round } from "@/lib/geometry";
 import type {
   Corner,
   Furniture,
@@ -44,26 +44,46 @@ export function usePlanActions() {
     []
   );
 
-  const setRoomPoints = useMutation(
-    ({ storage }, id: string, points: Corner[]) => {
-      storage.get("rooms").get(id)?.set("points", points);
+  // Moves some of a room's corners. The outline is read from Storage as it
+  // is right now, so a corner that someone else added in the meantime stays
+  // where they put it.
+  const moveCorners = useMutation(
+    ({ storage }, id: string, moved: Corner[]) => {
+      const room = storage.get("rooms").get(id);
+      if (!room) {
+        return;
+      }
+      const targets = new Map(moved.map((corner) => [corner.id, corner]));
+      room.set(
+        "points",
+        room.get("points").map((corner) => targets.get(corner.id) ?? corner)
+      );
     },
     []
   );
 
-  // Moves a room together with the furniture standing in it. Doors and
-  // windows follow on their own: they're positioned relative to their wall.
+  // Moves a room by `delta`, together with the furniture standing in it.
+  // Everything moves from where it is right now, so what someone else changed
+  // in the meantime is kept. Doors and windows follow on their own: they're
+  // positioned relative to their wall.
   const moveRoom = useMutation(
-    (
-      { storage },
-      id: string,
-      points: Corner[],
-      furniture: { id: string; x: number; y: number }[]
-    ) => {
-      storage.get("rooms").get(id)?.set("points", points);
+    ({ storage }, id: string, delta: Point, furnitureIds: string[]) => {
+      const room = storage.get("rooms").get(id);
+      room?.set(
+        "points",
+        room.get("points").map((corner) => ({
+          ...corner,
+          x: round(corner.x + delta.x),
+          y: round(corner.y + delta.y),
+        }))
+      );
       const items = storage.get("furniture");
-      for (const { id: itemId, x, y } of furniture) {
-        items.get(itemId)?.update({ x, y });
+      for (const itemId of furnitureIds) {
+        const item = items.get(itemId);
+        item?.update({
+          x: round(item.get("x") + delta.x),
+          y: round(item.get("y") + delta.y),
+        });
       }
     },
     []
@@ -239,7 +259,7 @@ export function usePlanActions() {
     () => ({
       addRoom,
       updateRoom,
-      setRoomPoints,
+      moveCorners,
       moveRoom,
       insertCorner,
       removeCorner,
@@ -254,7 +274,7 @@ export function usePlanActions() {
     [
       addRoom,
       updateRoom,
-      setRoomPoints,
+      moveCorners,
       moveRoom,
       insertCorner,
       removeCorner,

@@ -109,7 +109,7 @@ export function Toolbar({
               }
             >
               {item.icon}
-              <span className="hidden md:inline">{item.label}</span>
+              <span className="hidden lg:inline">{item.label}</span>
             </TooltipTrigger>
             <TooltipContent side="top" sideOffset={8}>
               {item.hint}

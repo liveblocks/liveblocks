@@ -15,6 +15,7 @@ import type { PlanActions } from "@/hooks/use-plan-actions";
 import { getCatalogItem } from "@/lib/catalog";
 import {
   findWall,
+  fitOpening,
   normalizeAngle,
   perimeter,
   polygonArea,
@@ -244,6 +245,9 @@ function OpeningInspector({
   onRemove: () => void;
 }) {
   const wall = findWall(rooms, opening.roomId, opening.wallId);
+  // The measurements shown are the ones drawn on the plan: an opening is
+  // fitted to its wall, which can be shorter than what was asked for.
+  const { width, offset } = wall ? fitOpening(opening, wall) : opening;
   const isDoor = opening.kind === "door";
   const hasLeaf =
     isDoor && (opening.style === "single" || opening.style === "double");
@@ -282,23 +286,25 @@ function OpeningInspector({
           <Field label="Width">
             <SizeInput
               label="Width"
-              value={opening.width}
+              value={width}
               unit={unit}
               min={40}
               max={wall ? Math.max(40, wall.length - 8) : 400}
-              onCommit={(width) => actions.updateOpening(opening.id, { width })}
+              onCommit={(next) =>
+                actions.updateOpening(opening.id, { width: next })
+              }
             />
           </Field>
           <Field label="From corner">
             <SizeInput
               label="From corner"
-              value={opening.offset - opening.width / 2}
+              value={offset - width / 2}
               unit={unit}
               min={4}
-              max={wall ? Math.max(4, wall.length - opening.width - 4) : 2000}
+              max={wall ? Math.max(4, wall.length - width - 4) : 2000}
               onCommit={(start) =>
                 actions.updateOpening(opening.id, {
-                  offset: start + opening.width / 2,
+                  offset: start + width / 2,
                 })
               }
             />
