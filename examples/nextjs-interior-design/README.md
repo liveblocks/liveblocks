@@ -21,15 +21,13 @@
 </p>
 
 This example shows how to build a collaborative interior design app with
-[Liveblocks Storage](https://liveblocks.io/docs/ready-made-features/multiplayer/sync-engine/liveblocks-storage),
-[Presence](https://liveblocks.io/docs/ready-made-features/presence), and
-[Next.js](https://nextjs.org/). Draw rooms, reshape walls, add doors and
-windows, and drag furniture onto an architectural floor plan, with live cursors,
-selections, and multiplayer undo/redo.
+[Liveblocks Storage](https://liveblocks.io/docs/products/sync/storage),
+[Presence](https://liveblocks.io/docs/products/sync/presence),
+[UI SDK](https://ui-sdk.dev), and [Next.js](https://nextjs.org/). Draw rooms,
+add doors and windows, and drag furniture onto a shared floor plan, with live
+cursors, selections, and multiplayer undo/redo.
 
-The interface is built with [UI SDK](https://ui-sdk.dev): its components for the
-controls, and its canvas, drag, and keyboard shortcut behaviors for the floor
-plan.
+<img src="https://raw.githubusercontent.com/liveblocks/liveblocks/main/.github/assets/examples/interior-design.png" width="536" alt="Collaborative interior design" />
 
 ## Getting started
 
@@ -59,9 +57,7 @@ Alternatively, you can set up your project manually:
   `LIVEBLOCKS_SECRET_KEY` environment variable
 - Run `npm run dev` and go to [http://localhost:3000](http://localhost:3000)
 
-To see realtime sync, open the page in two browser tabs. Rooms, walls, doors,
-windows, and furniture stay in sync across both tabs, and you can see each
-other's cursors and selections.
+To see realtime sync, open the page in two browser tabs.
 
 </details>
 
