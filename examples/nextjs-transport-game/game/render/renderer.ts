@@ -851,7 +851,9 @@ export class Renderer {
   // all the shadows in each of the two views, and a canvas that nobody
   // looks at, for what is drawn while shadows are cast
   private effects: Effects | null = null;
-  private water: { water: Path2D; shore: Path2D } | null = null;
+  private water: Path2D | null = null;
+  private shores: { canal: Uint8Array; surf: Path2D; shallows: Path2D } | null =
+    null;
   private readonly shadows: (HTMLCanvasElement | null)[] = [null, null];
   private readonly softShadows: (HTMLCanvasElement | null)[] = [null, null];
   private unseen: Ctx | null = null;
@@ -907,6 +909,8 @@ export class Renderer {
     this.statics = [];
     this.labels = [];
     this.trackNetwork = null;
+    this.water = null;
+    this.shores = null;
     this.routes.clear();
 
     const { sprites } = this;
@@ -1095,20 +1099,29 @@ export class Renderer {
     const bounds = { left, right, top, bottom };
 
     if (effects) {
-      const { water, shore } = (this.water ??= this.findWater());
+      const { surf, shallows } = this.findShores(scene.network);
       this.onWater(
         ctx,
-        water,
+        (this.water ??= this.findWater()),
         () => effects.water(ctx, bounds, seconds),
-        () => effects.shore(ctx, shore, seconds)
+        () => {
+          effects.shallows(ctx, shallows);
+          effects.surf(ctx, surf, seconds);
+        }
       );
     }
     this.drawTerrain(ctx, zoom, dpr, left, right, top, bottom);
     effects?.ground(ctx, bounds);
+    // A canal is water like any other: it is shallow along its banks, with
+    // no line where it meets a river or the sea
     this.drawCanals(
       ctx,
       scene.network,
-      effects && (() => effects.water(ctx, bounds, seconds))
+      effects && {
+        water: () => effects.water(ctx, bounds, seconds),
+        shallows: () =>
+          effects.shallows(ctx, this.findShores(scene.network).shallows),
+      }
     );
 
     this.drawStationPads(ctx, scene);
@@ -1217,48 +1230,80 @@ export class Renderer {
   }
 
   // All the water of the map that isn't a canal, as squares on the grid of
-  // tiles, and the lines where it meets the land
+  // tiles
   private findWater() {
     const { size, terrain } = this.world;
     const wet = (x: number, y: number) =>
-      x < 0 ||
-      y < 0 ||
-      x >= size ||
-      y >= size ||
-      terrain[y * size + x] === WATER;
+      x >= 0 && x < size && terrain[y * size + x] === WATER;
     const water = new Path2D();
-    const shore = new Path2D();
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        if (!wet(x, y)) {
-          continue;
-        }
-        if (!wet(x, y - 1)) {
-          shore.moveTo(x, y);
-          shore.lineTo(x + 1, y);
-        }
-        if (!wet(x, y + 1)) {
-          shore.moveTo(x, y + 1);
-          shore.lineTo(x + 1, y + 1);
-        }
-        if (!wet(x - 1, y)) {
-          shore.moveTo(x, y);
-          shore.lineTo(x, y + 1);
-        }
-        if (!wet(x + 1, y)) {
-          shore.moveTo(x + 1, y);
-          shore.lineTo(x + 1, y + 1);
-        }
-        if (!wet(x - 1, y) || x === 0) {
+        if (wet(x, y) && !wet(x - 1, y)) {
           let to = x;
-          while (wet(to + 1, y) && to + 1 < size) {
+          while (wet(to + 1, y)) {
             to++;
           }
           water.rect(x, y, to + 1 - x, 1);
         }
       }
     }
-    return { water, shore };
+    return water;
+  }
+
+  // The lines on the grid of tiles where water meets the land. Along all of
+  // them the water is shallow, in a canal as well. The surf only comes in
+  // on the shore of the water that the map came with: a canal has walls,
+  // and where it runs into other water there is no shore at all.
+  private findShores(network: Network) {
+    if (this.shores?.canal === network.canal) {
+      return this.shores;
+    }
+    const { size, terrain } = this.world;
+    const { canal } = network;
+    const SEA = 1;
+    const CANAL = 2;
+    const waterAt = (x: number, y: number) =>
+      x < 0 || y < 0 || x >= size || y >= size
+        ? SEA
+        : terrain[y * size + x] === WATER
+          ? SEA
+          : canal[y * size + x] === 1
+            ? CANAL
+            : 0;
+    const surf = new Path2D();
+    const shallows = new Path2D();
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const here = waterAt(x, y);
+        if (here === 0) {
+          continue;
+        }
+        const edge = (
+          toX: number,
+          toY: number,
+          x0: number,
+          y0: number,
+          x1: number,
+          y1: number
+        ) => {
+          if (waterAt(toX, toY) !== 0) {
+            return;
+          }
+          shallows.moveTo(x0, y0);
+          shallows.lineTo(x1, y1);
+          if (here === SEA) {
+            surf.moveTo(x0, y0);
+            surf.lineTo(x1, y1);
+          }
+        };
+        edge(x, y - 1, x, y, x + 1, y);
+        edge(x, y + 1, x, y + 1, x + 1, y + 1);
+        edge(x - 1, y, x, y, x, y + 1);
+        edge(x + 1, y, x + 1, y, x + 1, y + 1);
+      }
+    }
+    this.shores = { canal, surf, shallows };
+    return this.shores;
   }
 
   // Paints only where there is water: `where` is on the grid of tiles, and
@@ -1568,9 +1613,10 @@ export class Renderer {
   private drawCanals(
     ctx: Ctx,
     network: Network,
-    // Paints what moves on the water of themes that have that, over all
-    // that is on screen
-    effects: (() => void) | null
+    // In themes that have that: paints what moves on the water, over all
+    // that is on screen, and the shallows along the banks, on the grid of
+    // tiles
+    effects: { water: () => void; shallows: () => void } | null
   ) {
     if (this.trackNetwork !== network) {
       this.rebuildTracks(network);
@@ -1581,7 +1627,7 @@ export class Renderer {
     ctx.fill(this.canalPath);
     ctx.restore();
     if (effects) {
-      this.onWater(ctx, this.canalPath, effects);
+      this.onWater(ctx, this.canalPath, effects.water, effects.shallows);
     }
     ctx.save();
     ctx.transform(HALF_W, HALF_H, -HALF_W, HALF_H, 0, 0);

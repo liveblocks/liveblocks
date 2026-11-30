@@ -313,21 +313,28 @@ export class Effects {
     }
   }
 
-  // Shallow water along a shore, and foam on the beach, that comes in and
-  // goes out. The lines of the shore are on the grid of tiles, and so is
-  // the canvas. Half of each line is on the land: the caller clips to where
-  // the water is.
-  shore(ctx: Ctx, shore: Path2D, seconds: number) {
+  // Shallow water along the shores. Their lines are on the grid of tiles,
+  // and so is the canvas. Half of each line is on the land: the caller clips
+  // to where the water is.
+  shallows(ctx: Ctx, shores: Path2D) {
     ctx.save();
     ctx.lineCap = "round";
     ctx.strokeStyle = SHALLOWS;
     for (const width of [1.7, 1.4, 1.1, 0.8, 0.5, 0.25]) {
       ctx.lineWidth = width;
-      ctx.stroke(shore);
+      ctx.stroke(shores);
     }
+    ctx.restore();
+  }
+
+  // Foam on the beach, that comes in and goes out. On the grid of tiles as
+  // well.
+  surf(ctx: Ctx, shores: Path2D, seconds: number) {
+    ctx.save();
+    ctx.lineCap = "round";
     ctx.strokeStyle = SURF;
     ctx.lineWidth = 0.13 + 0.07 * Math.sin(seconds * 1.3);
-    ctx.stroke(shore);
+    ctx.stroke(shores);
     ctx.restore();
   }
 
