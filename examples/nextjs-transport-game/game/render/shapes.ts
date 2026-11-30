@@ -68,8 +68,34 @@ let casting: Ctx | null = null;
 export const SHADOW_X = 1.1;
 export const SHADOW_Y = 0.34;
 const SHADOW = "#10183a";
+// How dark a shadow is
+export const SHADOW_ALPHA = 0.5;
 // What is this low doesn't cast a shadow: a platform, the bed of a railway
 const SHADOW_MIN = 1.5;
+
+// A sprite can have ground of its own, like the yard of an industry. It is
+// painted over the shadows on the map, so the shadows that fall on it have
+// to be painted on the sprite. To find that ground, the sprite is drawn on
+// a canvas where everything rubs out what is under it, except for the
+// shapes that lie on the ground: what is left is the ground that shows.
+let grounding = false;
+let grounded = false;
+
+// Leaves on `ctx` the ground among everything that `draw` draws on it, and
+// tells if there is any
+export function findGround(ctx: Ctx, draw: () => void) {
+  grounding = true;
+  grounded = false;
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  try {
+    draw();
+  } finally {
+    ctx.restore();
+    grounding = false;
+  }
+  return grounded;
+}
 
 // Draws the shadows of everything that `draw` draws, on `onto`
 export function castShadows(onto: Ctx, draw: () => void) {
@@ -137,10 +163,13 @@ export function cast(
   onto.fill();
 }
 
+// Nothing that stands upright is this many pixels wide or tall
+const UPRIGHT_REACH = 1000;
+
 // Draws something that stands upright at a point of the screen, like a
 // tree: a flat picture, of which every pixel is as high above the ground as
 // it is above that point. Its shadow is the same picture, laid down on the
-// ground.
+// ground. What is drawn below the point has no shadow: it is on the ground.
 export function upright(
   ctx: Ctx,
   x: number,
@@ -154,6 +183,14 @@ export function upright(
   }
   onto.save();
   onto.transform(1, 0, -SHADOW_X, -SHADOW_Y, SHADOW_X * y, (1 + SHADOW_Y) * y);
+  onto.beginPath();
+  onto.rect(
+    x - UPRIGHT_REACH,
+    y - UPRIGHT_REACH,
+    UPRIGHT_REACH * 2,
+    UPRIGHT_REACH
+  );
+  onto.clip();
   paintSilhouettes(SHADOW);
   try {
     draw(onto);
@@ -191,10 +228,18 @@ export function quad(
     cast(ox, oy, points);
     return;
   }
+  const lies = grounding && points.every((point) => point[2] < SHADOW_MIN);
+  if (lies) {
+    grounded = true;
+    ctx.globalCompositeOperation = "source-over";
+  }
   trace(ctx, ox, oy, points);
   ctx.fillStyle = ink(fill);
   ctx.fill();
   outline(ctx);
+  if (lies) {
+    ctx.globalCompositeOperation = "destination-out";
+  }
 }
 
 // An axis-aligned block, lit from the left

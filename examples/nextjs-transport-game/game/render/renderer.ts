@@ -74,6 +74,7 @@ import {
   type Point3,
   quad,
   shade,
+  SHADOW_ALPHA,
   tileAt,
   tileDiamond,
   windowBand,
@@ -184,9 +185,8 @@ type StaticItem = {
 };
 
 // How many pixels the picture of all shadows has for every pixel of the
-// page, and how dark a shadow is
+// page
 const SHADOW_DETAIL = 0.6;
-const SHADOW_ALPHA = 0.5;
 // How solid buildings and trees are in x-ray mode
 const XRAY_ALPHA = 0.22;
 // How dark it is past the edges of the map, next to the water on it

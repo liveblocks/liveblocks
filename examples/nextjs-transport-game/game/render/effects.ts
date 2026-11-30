@@ -74,7 +74,7 @@ function ripples(createCanvas: CanvasFactory, rng: Rng) {
 
 // Grain: specks that are a little lighter or darker than the ground, and a
 // few bigger patches
-function grain(createCanvas: CanvasFactory, rng: Rng) {
+function makeGrain(createCanvas: CanvasFactory, rng: Rng) {
   return makeTile(createCanvas, 192, 96, (ctx, wrapped) => {
     for (let index = 0; index < 60; index++) {
       const x = rng() * 192;
@@ -107,6 +107,18 @@ function grain(createCanvas: CanvasFactory, rng: Rng) {
       ctx.fillRect(x, y, 0.6 + rng() * 1.4, 0.5 + rng() * 0.5);
     }
   });
+}
+
+// There is one picture of the grain: it is on the ground of the map, and on
+// the ground that a sprite has of its own
+let grainTile: Tile | null = null;
+
+function grain(createCanvas: CanvasFactory) {
+  return (grainTile ??= makeGrain(createCanvas, createRng(20_261)));
+}
+
+export function grainPicture(createCanvas: CanvasFactory) {
+  return grain(createCanvas).canvas;
 }
 
 // Glitter: points on the water where the sun is reflected, each a small
@@ -195,7 +207,7 @@ export class Effects {
     const rng = createRng(20_260);
     this.tiles = {
       ripples: ripples(createCanvas, rng),
-      grain: grain(createCanvas, rng),
+      grain: grain(createCanvas),
     };
   }
 

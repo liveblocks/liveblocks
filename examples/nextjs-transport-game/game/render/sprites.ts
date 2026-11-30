@@ -2,11 +2,13 @@ import { TILE_H, TILE_W } from "../constants";
 import { createRng, type Rng } from "../rng";
 import type { Climate } from "../climate";
 import type { IndustryType } from "../world";
+import { grainPicture } from "./effects";
 import {
   box,
   castShadows,
   type Ctx,
   cylinder,
+  findGround,
   gableRoof,
   GLASS,
   HALF_H,
@@ -14,6 +16,7 @@ import {
   hipRoof,
   quad,
   shade,
+  SHADOW_ALPHA,
   SHADOW_X,
   SHADOW_Y,
   upright,
@@ -41,6 +44,8 @@ export type Sprite = {
   draw: (ctx: Ctx, ox: number, oy: number) => void;
   // The shadow that it casts on the ground, once that was asked for
   shadow: HTMLCanvasElement | null;
+  // Makes the canvases that it is drawn on
+  createCanvas: CanvasFactory;
 };
 
 export type CanvasFactory = (
@@ -83,6 +88,59 @@ function paint(sprite: Sprite, scale: number) {
   sprite.draw(ctx, sprite.ax, sprite.ay);
   sprite.scale = scale;
   sprite.theme = currentTheme();
+  if (sprite.theme.sunlight) {
+    shadeGround(sprite, ctx);
+  }
+}
+
+// Canvases to work on, that every sprite uses in turn
+let scratch: {
+  yard: HTMLCanvasElement;
+  shadow: HTMLCanvasElement;
+  unseen: HTMLCanvasElement;
+} | null = null;
+
+// Where the sun shines, a sprite with ground of its own has its shadow on
+// that ground as a part of its picture, and the grain of the map's ground:
+// what the map has of them is under the sprite
+function shadeGround(sprite: Sprite, ctx: Ctx) {
+  const { canvas, scale, ax, ay, createCanvas } = sprite;
+  scratch ??= {
+    yard: createCanvas(1, 1),
+    shadow: createCanvas(1, 1),
+    unseen: createCanvas(1, 1),
+  };
+  const yard = scratch.yard.getContext("2d");
+  const shadow = scratch.shadow.getContext("2d");
+  const unseen = scratch.unseen.getContext("2d");
+  if (!yard || !shadow || !unseen) {
+    return;
+  }
+  // Resizing a canvas also clears it
+  scratch.yard.width = canvas.width;
+  scratch.yard.height = canvas.height;
+  yard.setTransform(scale, 0, 0, scale, 0, 0);
+  if (!findGround(yard, () => sprite.draw(yard, ax, ay))) {
+    return;
+  }
+  scratch.shadow.width = canvas.width;
+  scratch.shadow.height = canvas.height;
+  shadow.setTransform(scale, 0, 0, scale, 0, 0);
+  castShadows(shadow, () => sprite.draw(unseen, ax, ay));
+  shadow.setTransform(1, 0, 0, 1, 0, 0);
+  shadow.globalCompositeOperation = "destination-in";
+  shadow.drawImage(scratch.yard, 0, 0);
+  // The ground itself isn't needed after this: grain takes its place
+  const grain = yard.createPattern(grainPicture(createCanvas), "repeat");
+  yard.globalCompositeOperation = "source-in";
+  yard.fillStyle = grain ?? "transparent";
+  yard.fillRect(0, 0, sprite.width, sprite.height);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(scratch.yard, 0, 0);
+  ctx.globalAlpha = SHADOW_ALPHA;
+  ctx.drawImage(scratch.shadow, 0, 0);
+  ctx.restore();
 }
 
 // The sprite's picture, with this many pixels per world pixel. Each sprite
@@ -157,6 +215,7 @@ function makeSprite(
     top: 0,
     draw,
     shadow: null,
+    createCanvas,
   };
   paint(sprite, MIN_SPRITE_SCALE);
   sprite.top = topOf(sprite);
@@ -2091,37 +2150,41 @@ function mound(
   const py = oy + (cx + cy) * HALF_H;
   const rx = radius * Math.SQRT2 * HALF_W;
   const ry = radius * Math.SQRT2 * HALF_H;
-  ctx.beginPath();
-  ctx.moveTo(px - rx, py);
-  ctx.quadraticCurveTo(
-    px - rx * 0.3,
-    py - height * 1.6,
-    px + rx * 0.1,
-    py - height
-  );
-  ctx.quadraticCurveTo(px + rx * 0.6, py - height * 0.7, px + rx, py);
-  ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI);
-  ctx.closePath();
-  ctx.fillStyle = ink(color);
-  ctx.fill();
+  upright(ctx, px, py, (ctx) => {
+    ctx.beginPath();
+    ctx.moveTo(px - rx, py);
+    ctx.quadraticCurveTo(
+      px - rx * 0.3,
+      py - height * 1.6,
+      px + rx * 0.1,
+      py - height
+    );
+    ctx.quadraticCurveTo(px + rx * 0.6, py - height * 0.7, px + rx, py);
+    ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI);
+    ctx.closePath();
+    ctx.fillStyle = ink(color);
+    ctx.fill();
+  });
 }
 
 function derrick(ctx: Ctx, x: number, y: number, height: number) {
   groundShadow(ctx, x, y, 9);
-  ctx.strokeStyle = ink("#3a3d42");
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(x - 7, y);
-  ctx.lineTo(x, y - height);
-  ctx.lineTo(x + 7, y);
-  for (const t of [0.3, 0.55, 0.78]) {
-    const half = 7 * (1 - t);
-    ctx.moveTo(x - half, y - height * t);
-    ctx.lineTo(x + half, y - height * t);
-  }
-  ctx.stroke();
-  ctx.fillStyle = ink("#3a3d42");
-  ctx.fillRect(x - 2, y - height - 2, 4, 3);
+  upright(ctx, x, y, (ctx) => {
+    ctx.strokeStyle = ink("#3a3d42");
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x - 7, y);
+    ctx.lineTo(x, y - height);
+    ctx.lineTo(x + 7, y);
+    for (const t of [0.3, 0.55, 0.78]) {
+      const half = 7 * (1 - t);
+      ctx.moveTo(x - half, y - height * t);
+      ctx.lineTo(x + half, y - height * t);
+    }
+    ctx.stroke();
+    ctx.fillStyle = ink("#3a3d42");
+    ctx.fillRect(x - 2, y - height - 2, 4, 3);
+  });
 }
 
 // Where a point on the ground of a sprite is in its picture
@@ -2157,43 +2220,45 @@ function dome(
   const { px, py } = spot(ox, oy, cx, cy);
   const rx = radius * Math.SQRT2 * HALF_W;
   const ry = radius * Math.SQRT2 * HALF_H;
-  ctx.beginPath();
-  ctx.ellipse(px, py, rx, height, 0, Math.PI, 0);
-  ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI);
-  ctx.closePath();
-  ctx.fillStyle = ink(color);
-  ctx.fill();
-  outline(ctx);
-  ctx.strokeStyle = ink(shade(color, 0.82));
-  ctx.lineWidth = 0.7;
-  for (const level of [0.3, 0.58, 0.8]) {
-    const narrow = Math.sqrt(1 - level * level);
+  upright(ctx, px, py, (ctx) => {
+    ctx.beginPath();
+    ctx.ellipse(px, py, rx, height, 0, Math.PI, 0);
+    ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI);
+    ctx.closePath();
+    ctx.fillStyle = ink(color);
+    ctx.fill();
+    outline(ctx);
+    ctx.strokeStyle = ink(shade(color, 0.82));
+    ctx.lineWidth = 0.7;
+    for (const level of [0.3, 0.58, 0.8]) {
+      const narrow = Math.sqrt(1 - level * level);
+      ctx.beginPath();
+      ctx.ellipse(
+        px,
+        py - height * level,
+        rx * narrow,
+        ry * narrow,
+        0,
+        0,
+        Math.PI
+      );
+      ctx.stroke();
+    }
+    // The way in, at the front
     ctx.beginPath();
     ctx.ellipse(
-      px,
-      py - height * level,
-      rx * narrow,
-      ry * narrow,
+      px + rx * 0.25,
+      py + ry * 0.8,
+      rx * 0.2,
+      height * 0.34,
       0,
-      0,
-      Math.PI
+      Math.PI,
+      0
     );
-    ctx.stroke();
-  }
-  // The way in, at the front
-  ctx.beginPath();
-  ctx.ellipse(
-    px + rx * 0.25,
-    py + ry * 0.8,
-    rx * 0.2,
-    height * 0.34,
-    0,
-    Math.PI,
-    0
-  );
-  ctx.closePath();
-  ctx.fillStyle = ink("#35576f");
-  ctx.fill();
+    ctx.closePath();
+    ctx.fillStyle = ink("#35576f");
+    ctx.fill();
+  });
 }
 
 // A chimney that is wide at the bottom and narrow at the top
@@ -2211,26 +2276,33 @@ function cone(
   const rx = radius * Math.SQRT2 * HALF_W;
   const ry = radius * Math.SQRT2 * HALF_H;
   const top = rx * 0.3;
-  ctx.beginPath();
-  ctx.moveTo(px - rx, py);
-  ctx.quadraticCurveTo(px - rx * 0.6, py - height * 0.6, px - top, py - height);
-  ctx.lineTo(px + top, py - height);
-  ctx.quadraticCurveTo(px + rx * 0.6, py - height * 0.6, px + rx, py);
-  ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI);
-  ctx.closePath();
-  ctx.fillStyle = ink(color);
-  ctx.fill();
-  outline(ctx);
-  // The side away from the light
-  ctx.beginPath();
-  ctx.moveTo(px + top, py - height);
-  ctx.quadraticCurveTo(px + rx * 0.6, py - height * 0.6, px + rx, py);
-  ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI / 2);
-  ctx.lineTo(px, py - height);
-  ctx.closePath();
-  ctx.fillStyle = ink(shade(color, 0.8));
-  ctx.fill();
-  oval(ctx, px, py - height, top, top / 2, shade(color, 0.45));
+  upright(ctx, px, py, (ctx) => {
+    ctx.beginPath();
+    ctx.moveTo(px - rx, py);
+    ctx.quadraticCurveTo(
+      px - rx * 0.6,
+      py - height * 0.6,
+      px - top,
+      py - height
+    );
+    ctx.lineTo(px + top, py - height);
+    ctx.quadraticCurveTo(px + rx * 0.6, py - height * 0.6, px + rx, py);
+    ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI);
+    ctx.closePath();
+    ctx.fillStyle = ink(color);
+    ctx.fill();
+    outline(ctx);
+    // The side away from the light
+    ctx.beginPath();
+    ctx.moveTo(px + top, py - height);
+    ctx.quadraticCurveTo(px + rx * 0.6, py - height * 0.6, px + rx, py);
+    ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI / 2);
+    ctx.lineTo(px, py - height);
+    ctx.closePath();
+    ctx.fillStyle = ink(shade(color, 0.8));
+    ctx.fill();
+    oval(ctx, px, py - height, top, top / 2, shade(color, 0.45));
+  });
 }
 
 // A cut stone, standing on its point
@@ -2556,16 +2628,18 @@ const INDUSTRY_ARTISTS: Record<
         const px = ox + (x - y) * HALF_W;
         const py = oy + (x + y) * HALF_H;
         groundShadow(ctx, px, py, 6);
-        ctx.fillStyle = ink("#6b4a2b");
-        ctx.fillRect(px - 1, py - 5, 2, 5);
-        circle(ctx, px, py - 9, 6, "#3f8f3a");
-        for (const [dx, dy] of [
-          [-2.5, -1],
-          [2, 1.5],
-          [0.5, -3.5],
-        ]) {
-          circle(ctx, px + dx, py - 9 + dy, 1.3, "#f08a2c");
-        }
+        upright(ctx, px, py, (ctx) => {
+          ctx.fillStyle = ink("#6b4a2b");
+          ctx.fillRect(px - 1, py - 5, 2, 5);
+          circle(ctx, px, py - 9, 6, "#3f8f3a");
+          for (const [dx, dy] of [
+            [-2.5, -1],
+            [2, 1.5],
+            [0.5, -3.5],
+          ]) {
+            circle(ctx, px + dx, py - 9 + dy, 1.3, "#f08a2c");
+          }
+        });
       }
     }
     box(ctx, ox, oy, 1.2, 1.25, 1.8, 1.75, 0, 9, "#e9d9b0");
@@ -2743,14 +2817,16 @@ const INDUSTRY_ARTISTS: Record<
           0.26 + row * 0.42
         );
         groundShadow(ctx, px, py, 5);
-        ctx.fillStyle = ink("#b9ad9a");
-        ctx.fillRect(px - 1, py - 14, 2, 14);
-        ctx.fillStyle = ink("#ffffff");
-        ctx.fillRect(px - 1.6, py - 7, 3.2, 1.2);
-        ctx.fillStyle = ink("#55595f");
-        ctx.fillRect(px - 1.6, py - 5, 3.2, 2);
-        circle(ctx, px, py - 17, 5.5, "#2f7d3a");
-        circle(ctx, px - 1.5, py - 18.5, 3.3, "#3f9447");
+        upright(ctx, px, py, (ctx) => {
+          ctx.fillStyle = ink("#b9ad9a");
+          ctx.fillRect(px - 1, py - 14, 2, 14);
+          ctx.fillStyle = ink("#ffffff");
+          ctx.fillRect(px - 1.6, py - 7, 3.2, 1.2);
+          ctx.fillStyle = ink("#55595f");
+          ctx.fillRect(px - 1.6, py - 5, 3.2, 2);
+          circle(ctx, px, py - 17, 5.5, "#2f7d3a");
+          circle(ctx, px - 1.5, py - 18.5, 3.3, "#3f9447");
+        });
       }
     }
     // Sheets of rubber, hung out to dry
@@ -2809,13 +2885,15 @@ const INDUSTRY_ARTISTS: Record<
         }
         const { px, py } = spot(ox, oy, 0.28 + column * 0.4, 0.28 + row * 0.5);
         groundShadow(ctx, px, py, 6.5);
-        ctx.fillStyle = ink("#6b4a2b");
-        ctx.fillRect(px - 1.3, py - 9, 2.6, 9);
-        circle(ctx, px, py - 13, 6.8, "#3c8a3c");
-        circle(ctx, px - 2, py - 14.5, 4.2, "#4c9c46");
-        oval(ctx, px - 2.4, py - 5.5, 1.3, 2.2, "#e2b93b");
-        oval(ctx, px + 2.4, py - 3.6, 1.3, 2.2, "#c8553d");
-        oval(ctx, px + 2, py - 8, 1.2, 2, "#e08a2c");
+        upright(ctx, px, py, (ctx) => {
+          ctx.fillStyle = ink("#6b4a2b");
+          ctx.fillRect(px - 1.3, py - 9, 2.6, 9);
+          circle(ctx, px, py - 13, 6.8, "#3c8a3c");
+          circle(ctx, px - 2, py - 14.5, 4.2, "#4c9c46");
+          oval(ctx, px - 2.4, py - 5.5, 1.3, 2.2, "#e2b93b");
+          oval(ctx, px + 2.4, py - 3.6, 1.3, 2.2, "#c8553d");
+          oval(ctx, px + 2, py - 8, 1.2, 2, "#e08a2c");
+        });
       }
     }
     // Beans drying in the sun
