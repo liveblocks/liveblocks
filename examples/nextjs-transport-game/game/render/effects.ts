@@ -72,39 +72,6 @@ function ripples(createCanvas: CanvasFactory, rng: Rng) {
   });
 }
 
-// Glitter: a few points where the sun is reflected, each a small star. The
-// picture is big, as it shows when the same stars come back too soon.
-function glitter(createCanvas: CanvasFactory, rng: Rng) {
-  return makeTile(createCanvas, 640, 384, (ctx, wrapped) => {
-    for (let index = 0; index < 150; index++) {
-      const x = rng() * 640;
-      const y = rng() * 384;
-      const size = 0.7 + rng() ** 2 * 3.2;
-      wrapped(() => {
-        ctx.fillStyle = "rgba(255, 244, 214, 0.34)";
-        ctx.beginPath();
-        ctx.ellipse(x, y, size * 1.5, size * 0.75, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "rgba(255, 252, 240, 0.95)";
-        ctx.beginPath();
-        ctx.moveTo(x - size * 1.6, y);
-        ctx.lineTo(x, y - size * 0.3);
-        ctx.lineTo(x + size * 1.6, y);
-        ctx.lineTo(x, y + size * 0.3);
-        ctx.closePath();
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(x - size * 0.3, y);
-        ctx.lineTo(x, y - size * 0.8);
-        ctx.lineTo(x + size * 0.3, y);
-        ctx.lineTo(x, y + size * 0.8);
-        ctx.closePath();
-        ctx.fill();
-      });
-    }
-  });
-}
-
 // Grain: specks that are a little lighter or darker than the ground, and a
 // few bigger patches
 function grain(createCanvas: CanvasFactory, rng: Rng) {
@@ -142,6 +109,35 @@ function grain(createCanvas: CanvasFactory, rng: Rng) {
   });
 }
 
+// Glitter: points on the water where the sun is reflected, each a small
+// star. The water is divided into cells, and each cell has one point, which
+// lights up for a moment on a beat of its own and somewhere else in its
+// cell every time. No two points come and go together, so there is about as
+// much glitter at any moment as at any other.
+const GLITTER_CELL = [32, 22];
+// How many seconds a point takes to light up and fade again, and how many
+// seconds there are between two times that it does, at least and at most
+const GLITTER_LIT = 1.7;
+const GLITTER_EVERY = [3.5, 7];
+// How far the points drift in a second, with the water
+const GLITTER_DRIFT = [3, 1.2];
+// From far away there are fewer points to a cell: below this many pixels of
+// the screen to one of the map, as many fewer as there is less screen
+const GLITTER_ALL = 0.9;
+// How many steps of brightness the points are drawn in: all points of one
+// step are painted at once
+const GLITTER_STEPS = 4;
+
+// A number from 0 to 1 that looks random, and is the same every time for
+// the same three whole numbers
+function scatter(a: number, b: number, c: number) {
+  let mixed =
+    Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 362437);
+  mixed = Math.imul(mixed ^ (mixed >>> 13), 1274126177);
+  mixed = Math.imul(mixed ^ (mixed >>> 15), 2246822519);
+  return ((mixed ^ (mixed >>> 16)) >>> 0) / 4294967296;
+}
+
 // What is painted over water along its shores: one for each of a few lines
 // that get narrower, and the foam
 const SHALLOWS = "rgba(110, 226, 214, 0.07)";
@@ -157,7 +153,6 @@ export class Effects {
   private readonly createCanvas: CanvasFactory;
   private readonly tiles: {
     ripples: Tile;
-    glitter: Tile[];
     grain: Tile;
   };
   // Patterns belong to the canvas that they were made for
@@ -170,7 +165,6 @@ export class Effects {
     const rng = createRng(20_260);
     this.tiles = {
       ripples: ripples(createCanvas, rng),
-      glitter: [0, 1, 2].map(() => glitter(createCanvas, rng)),
       grain: grain(createCanvas, rng),
     };
   }
@@ -215,33 +209,102 @@ export class Effects {
     ctx.restore();
   }
 
-  // Ripples that cross each other, and glitter that comes and goes. The
-  // caller clips to where the water is.
+  // Ripples that cross each other, and glitter. The caller clips to where
+  // the water is.
   water(ctx: Ctx, bounds: Bounds, seconds: number) {
-    const { ripples, glitter } = this.tiles;
+    const { ripples } = this.tiles;
     ctx.save();
     ctx.globalCompositeOperation = "soft-light";
     ctx.globalAlpha = 1;
     this.cover(ctx, bounds, ripples, 1, seconds * 6, seconds * 2.4);
     this.cover(ctx, bounds, ripples, 1.7, -seconds * 4.5, seconds * 3.1);
     ctx.globalCompositeOperation = "lighter";
-    glitter.forEach((tile, index) => {
-      // Each set of points lights up in turn, and is dark most of the time
-      const phase = Math.sin(seconds * 1.9 + (index * Math.PI * 2) / 3);
-      const alpha = Math.max(0, phase) ** 3;
-      if (alpha > 0.02) {
-        ctx.globalAlpha = alpha * 0.9;
-        this.cover(
-          ctx,
-          bounds,
-          tile,
-          1,
-          seconds * 3 + index * 71,
-          seconds * 1.2 + index * 37
+    this.glitter(ctx, bounds, seconds);
+    ctx.restore();
+  }
+
+  private glitter(ctx: Ctx, bounds: Bounds, seconds: number) {
+    const [cellWidth, cellHeight] = GLITTER_CELL;
+    const [soonest, latest] = GLITTER_EVERY;
+    const driftX = seconds * GLITTER_DRIFT[0];
+    const driftY = seconds * GLITTER_DRIFT[1];
+    // How many pixels of the screen one pixel of the map is
+    const pixels = Math.abs(ctx.getTransform().a) || 1;
+    const share = Math.min(1, (pixels / GLITTER_ALL) ** 2);
+    // A point is never smaller than about a pixel of the screen
+    const smallest = 0.5 / pixels;
+
+    // Where each lit point is and how big, by its step of brightness
+    const steps: number[][] = Array.from({ length: GLITTER_STEPS }, () => []);
+    const firstX = Math.floor((bounds.left - driftX) / cellWidth) - 1;
+    const lastX = Math.floor((bounds.right - driftX) / cellWidth) + 1;
+    const firstY = Math.floor((bounds.top - driftY) / cellHeight) - 1;
+    const lastY = Math.floor((bounds.bottom - driftY) / cellHeight) + 1;
+    for (let cellY = firstY; cellY <= lastY; cellY++) {
+      for (let cellX = firstX; cellX <= lastX; cellX++) {
+        if (share < 1 && scatter(cellX, cellY, 1) > share) {
+          continue;
+        }
+        const every = soonest + scatter(cellX, cellY, 2) * (latest - soonest);
+        const beat = seconds / every + scatter(cellX, cellY, 3);
+        const lit = ((beat % 1) * every) / GLITTER_LIT;
+        if (lit >= 1) {
+          continue;
+        }
+        const light = Math.sin(Math.PI * lit) ** 2;
+        const step = Math.min(
+          GLITTER_STEPS - 1,
+          Math.floor(light * GLITTER_STEPS)
+        );
+        if (light < 0.5 / GLITTER_STEPS) {
+          continue;
+        }
+        const turn = 4 * Math.floor(beat);
+        steps[step].push(
+          (cellX + scatter(cellX, cellY, turn + 4)) * cellWidth + driftX,
+          (cellY + scatter(cellX, cellY, turn + 5)) * cellHeight + driftY,
+          Math.max(smallest, 0.7 + scatter(cellX, cellY, turn + 6) ** 2 * 3.2)
         );
       }
+    }
+
+    steps.forEach((points, step) => {
+      if (points.length === 0) {
+        return;
+      }
+      const light = (step + 0.5) / GLITTER_STEPS;
+      // A soft spot of light, and on it a star with four rays
+      ctx.fillStyle = "rgb(255, 244, 214)";
+      ctx.globalAlpha = 0.34 * light;
+      ctx.beginPath();
+      for (let index = 0; index < points.length; index += 3) {
+        const x = points[index];
+        const y = points[index + 1];
+        const size = points[index + 2];
+        ctx.moveTo(x + size * 1.5, y);
+        ctx.ellipse(x, y, size * 1.5, size * 0.75, 0, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.fillStyle = "rgb(255, 252, 240)";
+      ctx.globalAlpha = 0.95 * light;
+      ctx.beginPath();
+      for (let index = 0; index < points.length; index += 3) {
+        const x = points[index];
+        const y = points[index + 1];
+        const size = points[index + 2];
+        ctx.moveTo(x - size * 1.6, y);
+        ctx.lineTo(x, y - size * 0.3);
+        ctx.lineTo(x + size * 1.6, y);
+        ctx.lineTo(x, y + size * 0.3);
+        ctx.closePath();
+        ctx.moveTo(x - size * 0.3, y);
+        ctx.lineTo(x, y - size * 0.8);
+        ctx.lineTo(x + size * 0.3, y);
+        ctx.lineTo(x, y + size * 0.8);
+        ctx.closePath();
+      }
+      ctx.fill();
     });
-    ctx.restore();
   }
 
   // Shallow water along a shore, and foam on the beach, that comes in and
