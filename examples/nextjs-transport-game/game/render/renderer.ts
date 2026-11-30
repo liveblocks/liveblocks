@@ -75,6 +75,8 @@ import {
   quad,
   shade,
   SHADOW_ALPHA,
+  SHADOW_SOFT,
+  soften,
   tileAt,
   tileDiamond,
   windowBand,
@@ -85,6 +87,7 @@ import {
   type CanvasFactory,
   createSprites,
   type Sprite,
+  SHADOW_SCALE,
   shadowDrop,
   shadowImage,
   shadowReach,
@@ -184,9 +187,13 @@ type StaticItem = {
   block: Block;
 };
 
-// How many pixels the picture of all shadows has for every pixel of the
-// page
-const SHADOW_DETAIL = 0.6;
+// The picture of all shadows has a pixel for every pixel of the page, or
+// fewer when the map is seen from so close that the edges of shadows would
+// be spread out by more than this many of its pixels
+const SHADOW_SPREAD = 2;
+// Edges that are spread out by less than this many pixels are left as they
+// are drawn
+const SHADOW_SHARP = 0.35;
 // How solid buildings and trees are in x-ray mode
 const XRAY_ALPHA = 0.22;
 // How dark it is past the edges of the map, next to the water on it
@@ -844,6 +851,7 @@ export class Renderer {
   private effects: Effects | null = null;
   private water: { water: Path2D; shore: Path2D } | null = null;
   private readonly shadows: (HTMLCanvasElement | null)[] = [null, null];
+  private readonly softShadows: (HTMLCanvasElement | null)[] = [null, null];
   private unseen: Ctx | null = null;
   private readonly sprites: ReturnType<typeof createSprites>;
   private statics: StaticItem[] = [];
@@ -1279,8 +1287,8 @@ export class Renderer {
   // The shadows of everything that stands on the map, in themes with
   // sunlight. They are all drawn into one picture, which is then laid over
   // the ground: where two shadows fall on the same spot, it isn't darker
-  // than in one. The picture has fewer pixels than the screen, which makes
-  // the edges of shadows soft.
+  // than in one. The edges of the shadows in it are then spread out a
+  // little, as far on the map from near as from far away.
   private drawShadows(
     ctx: Ctx,
     viewport: Viewport,
@@ -1293,33 +1301,36 @@ export class Renderer {
   ) {
     const { width, height, dpr } = viewport;
     const { zoom } = camera;
-    const picture = (this.shadows[secondary ? 1 : 0] ??= this.createCanvas(
-      1,
-      1
-    ));
-    const pictureWidth = Math.ceil(width * SHADOW_DETAIL);
-    const pictureHeight = Math.ceil(height * SHADOW_DETAIL);
+    const view = secondary ? 1 : 0;
+    const picture = (this.shadows[view] ??= this.createCanvas(1, 1));
+    const soft = (this.softShadows[view] ??= this.createCanvas(1, 1));
+    const detail = Math.min(1, SHADOW_SPREAD / (SHADOW_SOFT * zoom));
+    const pictureWidth = Math.ceil(width * detail);
+    const pictureHeight = Math.ceil(height * detail);
     if (pictureWidth < 1 || pictureHeight < 1) {
       return;
     }
-    if (picture.width !== pictureWidth || picture.height !== pictureHeight) {
-      picture.width = pictureWidth;
-      picture.height = pictureHeight;
+    for (const canvas of [picture, soft]) {
+      if (canvas.width !== pictureWidth || canvas.height !== pictureHeight) {
+        canvas.width = pictureWidth;
+        canvas.height = pictureHeight;
+      }
     }
     const onto = picture.getContext("2d");
+    const softened = soft.getContext("2d");
     const unseen = (this.unseen ??= this.createCanvas(1, 1).getContext("2d"));
-    if (!onto || !unseen) {
+    if (!onto || !softened || !unseen) {
       return;
     }
     onto.setTransform(1, 0, 0, 1, 0, 0);
     onto.clearRect(0, 0, pictureWidth, pictureHeight);
     onto.setTransform(
-      SHADOW_DETAIL * zoom,
+      detail * zoom,
       0,
       0,
-      SHADOW_DETAIL * zoom,
-      SHADOW_DETAIL * (width / 2 - camera.x * zoom),
-      SHADOW_DETAIL * (height / 2 - camera.y * zoom)
+      detail * zoom,
+      detail * (width / 2 - camera.x * zoom),
+      detail * (height / 2 - camera.y * zoom)
     );
 
     // Buildings and trees have a picture of their shadow
@@ -1334,10 +1345,13 @@ export class Renderer {
       ) {
         continue;
       }
+      const shadow = shadowImage(sprite, this.createCanvas, unseen);
       onto.drawImage(
-        shadowImage(sprite, this.createCanvas, unseen),
+        shadow,
         item.x,
-        item.y
+        item.y,
+        shadow.width / SHADOW_SCALE,
+        shadow.height / SHADOW_SCALE
       );
     }
     // Everything else is drawn once more, as its shadow
@@ -1349,15 +1363,19 @@ export class Renderer {
     });
     drawOn(ctx);
 
+    const radius = SHADOW_SOFT * zoom * detail;
+    if (radius >= SHADOW_SHARP) {
+      soften(softened, picture, radius);
+    }
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = SHADOW_ALPHA;
     ctx.drawImage(
-      picture,
+      radius >= SHADOW_SHARP ? soft : picture,
       0,
       0,
-      pictureWidth / SHADOW_DETAIL,
-      pictureHeight / SHADOW_DETAIL
+      pictureWidth / detail,
+      pictureHeight / detail
     );
     ctx.restore();
   }

@@ -17,8 +17,10 @@ import {
   quad,
   shade,
   SHADOW_ALPHA,
+  SHADOW_SOFT,
   SHADOW_X,
   SHADOW_Y,
+  soften,
   upright,
   windowBand,
 } from "./shapes";
@@ -97,6 +99,7 @@ function paint(sprite: Sprite, scale: number) {
 let scratch: {
   yard: HTMLCanvasElement;
   shadow: HTMLCanvasElement;
+  spread: HTMLCanvasElement;
   unseen: HTMLCanvasElement;
 } | null = null;
 
@@ -108,12 +111,14 @@ function shadeGround(sprite: Sprite, ctx: Ctx) {
   scratch ??= {
     yard: createCanvas(1, 1),
     shadow: createCanvas(1, 1),
+    spread: createCanvas(1, 1),
     unseen: createCanvas(1, 1),
   };
   const yard = scratch.yard.getContext("2d");
   const shadow = scratch.shadow.getContext("2d");
+  const spread = scratch.spread.getContext("2d");
   const unseen = scratch.unseen.getContext("2d");
-  if (!yard || !shadow || !unseen) {
+  if (!yard || !shadow || !spread || !unseen) {
     return;
   }
   // Resizing a canvas also clears it
@@ -127,6 +132,14 @@ function shadeGround(sprite: Sprite, ctx: Ctx) {
   scratch.shadow.height = canvas.height;
   shadow.setTransform(scale, 0, 0, scale, 0, 0);
   castShadows(shadow, () => sprite.draw(unseen, ax, ay));
+  // Its edges are as soft as those of the shadows on the map. A sprite has
+  // many pixels to a world pixel, so they are spread out in two goes, each
+  // by less: that comes to as much, and is smoother.
+  scratch.spread.width = canvas.width;
+  scratch.spread.height = canvas.height;
+  const radius = SHADOW_SOFT * scale * Math.SQRT1_2;
+  soften(spread, scratch.shadow, radius);
+  soften(shadow, scratch.spread, radius);
   shadow.setTransform(1, 0, 0, 1, 0, 0);
   shadow.globalCompositeOperation = "destination-in";
   shadow.drawImage(scratch.yard, 0, 0);
@@ -157,10 +170,14 @@ export function spriteImage(sprite: Sprite, scale: number) {
 export const shadowReach = (sprite: Sprite) => sprite.ay * SHADOW_X;
 export const shadowDrop = (sprite: Sprite) => sprite.ay * SHADOW_Y;
 
+// How many pixels the picture of a sprite's shadow has per world pixel. Its
+// edges are spread out when it is on the map, so it needs fewer than the
+// sprite does.
+export const SHADOW_SCALE = 2;
+
 // The shadow that a sprite casts, as a picture of its own: wider than the
-// sprite's by `shadowReach`, and taller by `shadowDrop`. One pixel per
-// world pixel is enough for it, as shadows are soft. `unseen` is a canvas
-// for all that the sprite draws that has no shadow.
+// sprite's by `shadowReach`, and taller by `shadowDrop`. `unseen` is a
+// canvas for all that the sprite draws that has no shadow.
 export function shadowImage(
   sprite: Sprite,
   createCanvas: CanvasFactory,
@@ -168,11 +185,12 @@ export function shadowImage(
 ) {
   if (!sprite.shadow) {
     sprite.shadow = createCanvas(
-      Math.ceil(sprite.width + shadowReach(sprite)),
-      Math.ceil(sprite.height + shadowDrop(sprite))
+      Math.ceil((sprite.width + shadowReach(sprite)) * SHADOW_SCALE),
+      Math.ceil((sprite.height + shadowDrop(sprite)) * SHADOW_SCALE)
     );
     const ctx = sprite.shadow.getContext("2d");
     if (ctx) {
+      ctx.setTransform(SHADOW_SCALE, 0, 0, SHADOW_SCALE, 0, 0);
       castShadows(ctx, () => sprite.draw(unseen, sprite.ax, sprite.ay));
     }
   }

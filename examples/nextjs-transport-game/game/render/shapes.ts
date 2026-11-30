@@ -70,6 +70,48 @@ export const SHADOW_Y = 0.34;
 const SHADOW = "#10183a";
 // How dark a shadow is
 export const SHADOW_ALPHA = 0.5;
+// How far the edge of a shadow is spread out, in world pixels: an edge is
+// neither a hard line nor a blur
+export const SHADOW_SOFT = 1;
+
+// Where the copies of a picture go that add up to that picture with soft
+// edges: this many times as far from the middle as the edges are spread out
+const SPREAD = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [0.4, 0.4],
+  [-0.4, 0.4],
+  [0.4, -0.4],
+  [-0.4, -0.4],
+];
+// When the edges are spread out by less than this many pixels, four copies
+// do as well as eight
+const SPREAD_FEW = 1.5;
+const SPREAD_FOUR = [
+  [0.57, 0.57],
+  [-0.57, 0.57],
+  [0.57, -0.57],
+  [-0.57, -0.57],
+];
+
+// Makes `onto` a copy of `picture`, which is as big, with what is in it
+// spread out by `radius` of its pixels. No browser is asked to blur
+// anything: not every one can, on a canvas.
+export function soften(onto: Ctx, picture: HTMLCanvasElement, radius: number) {
+  const spread = radius < SPREAD_FEW ? SPREAD_FOUR : SPREAD;
+  onto.save();
+  onto.setTransform(1, 0, 0, 1, 0, 0);
+  onto.clearRect(0, 0, picture.width, picture.height);
+  onto.globalCompositeOperation = "lighter";
+  onto.globalAlpha = 1 / spread.length;
+  for (const [x, y] of spread) {
+    onto.drawImage(picture, x * radius, y * radius);
+  }
+  onto.restore();
+}
+
 // What is this low doesn't cast a shadow: a platform, the bed of a railway
 const SHADOW_MIN = 1.5;
 
