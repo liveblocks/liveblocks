@@ -28,7 +28,7 @@ export function Cursors({
         cursor ? (
           <div
             key={connectionId}
-            className="absolute top-0 left-0 transition-transform duration-75 ease-linear"
+            className="absolute -top-0.75 -left-0.75 transition-transform duration-75 ease-linear"
             style={{
               transform: `translate(${cursor.x * view.zoom + view.x}px, ${cursor.y * view.zoom + view.y}px)`,
             }}
@@ -49,7 +49,7 @@ export function Cursors({
               />
             </svg>
             <span
-              className="absolute top-3.5 left-3.5 rounded-full px-1.5 py-0.5 text-[11px] leading-none font-medium whitespace-nowrap text-white shadow-sm"
+              className="absolute top-2.75 left-2.5 rounded-sm px-0.75 py-0.75 text-[11px] leading-none font-medium whitespace-nowrap text-white shadow-sm"
               style={{ backgroundColor: color }}
             >
               {name}
