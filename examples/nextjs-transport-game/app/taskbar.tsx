@@ -82,9 +82,7 @@ export function Taskbar({
         <span>Theme</span>
       </button>
       <div className="win-divider" />
-
       <div className="win-status min-w-0 flex-1 truncate">{hint}</div>
-
       {company ? (
         <>
           <Tooltip>
@@ -114,11 +112,11 @@ export function Taskbar({
           </div>
         </>
       ) : null}
-
       <div className="win-divider" />
       <MusicControl />
-      {/* Everyone who is in the room right now */}
-      <AvatarStack size={22} max={6} />
+      <div className="win-divider" />
+      {/* Everyone who is in the room right now
+      <AvatarStack size={22} max={6} /> */}
       <HelpButton />
     </div>
   );
