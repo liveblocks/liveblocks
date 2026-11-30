@@ -3126,7 +3126,7 @@ const SHIP_SIZES: Record<string, number> = {
   barge: 1.25,
   ferry: 1.1,
   hovercraft: 0.95,
-  hydrofoil: 0.8,
+  catamaran: 0.9,
 };
 
 // A shape seen from above, as [along, across] in tiles, with the bow
@@ -3163,11 +3163,29 @@ const SKIRT: Outline = [
   [0.25, -0.14],
   [0.3, -0.07],
 ];
+// One of the two hulls of a catamaran: slim, and off to one side
+const PONTOON: Outline = [
+  [0.37, 0.09],
+  [0.26, 0.125],
+  [-0.34, 0.125],
+  [-0.37, 0.105],
+  [-0.37, 0.075],
+  [-0.34, 0.055],
+  [0.26, 0.055],
+];
+// The deck that joins them, which the bows stick out from under
+const CATAMARAN_DECK: Outline = [
+  [0.2, 0.08],
+  [0.14, 0.13],
+  [-0.34, 0.13],
+  [-0.34, -0.13],
+  [0.14, -0.13],
+  [0.2, -0.08],
+];
 const HULL_HEIGHT = 5;
 const BARGE_HEIGHT = 3;
 const SKIRT_HEIGHT = 4;
-// How far above the water the hull of a hydrofoil rides
-const FOIL_LIFT = 4;
+const PONTOON_HEIGHT = 3;
 const FOAM = "rgba(255, 255, 255, 0.4)";
 const HULL_PAINT = "#2b3440";
 const WINDOWS = "#3a4858";
@@ -3176,7 +3194,8 @@ const WINDOWS = "#3a4858";
 // own. A barge is long and low: a wheelhouse at the stern, and an open hold
 // in front of it. A ferry is a broad ship with a long cabin and a funnel. A
 // hovercraft is a flat deck on a black skirt, with two fans at the back. A
-// hydrofoil is a slim white boat that stands above the water on its foils.
+// catamaran is a wide deck on two slim hulls, with a low cabin and its
+// bridge on top.
 function drawShip(
   ctx: Ctx,
   x: number,
@@ -3371,49 +3390,36 @@ function drawShip(
       },
       () => cabin(0.08, 0.26, 0.17, deck, [2, 2, 1.5], WINDOWS, color)
     );
-  } else if (model === "hydrofoil") {
-    const deck = HULL_HEIGHT + FOIL_LIFT;
-    const strut = (along: number, across: number) =>
-      part(along, across, 0.025, 0.025, 0, FOIL_LIFT, WINDOWS);
-    const foil = (along: number, width: number) =>
-      part(along, 0, 0.03, width, 0, 0.8, "#4b5563");
-    flat(HULL, 0, 0.75, FOAM, 1.2);
-    // A wide foil on two struts at the stern, and a small one at the bow
+  } else if (model === "catamaran") {
+    const deck = PONTOON_HEIGHT + 2;
+    // The hull on the far side first, and a wake behind each of the two
+    for (const side of [-nearSide, nearSide]) {
+      flat(PONTOON, 0, side, FOAM, 1.14);
+      hull(PONTOON, side, 0, PONTOON_HEIGHT, "#eef1f4");
+    }
+    flat(CATAMARAN_DECK, PONTOON_HEIGHT, 1, "#aeb6bf");
+    flat(CATAMARAN_DECK, PONTOON_HEIGHT + 1, 1, "#aeb6bf");
+    flat(CATAMARAN_DECK, deck, 1, "#e8edf2");
     inOrder(
       () => {
-        foil(-0.22, 0.2);
-        strut(-0.22, -0.06 * nearSide);
-        strut(-0.22, 0.06 * nearSide);
+        const roof = deck + 4.7;
+        cabin(-0.09, 0.34, 0.2, deck, [1.5, 2, 1.2], WINDOWS, "#f4f4f5", color);
+        // The bridge, with a mast behind it
+        part(-0.17, 0, 0.015, 0.015, roof, roof + 6, "#3f4650");
+        part(0.0, 0, 0.09, 0.11, roof, roof + 1.2, "#f4f4f5");
+        part(0.0, 0, 0.085, 0.105, roof + 1.2, roof + 2.6, WINDOWS);
+        part(0.0, 0, 0.09, 0.11, roof + 2.6, roof + 3.2, "#f4f4f5");
       },
-      () => {
-        foil(0.2, 0.12);
-        strut(0.2, 0);
-      }
-    );
-    hull(HULL, 0.75, FOIL_LIFT, HULL_HEIGHT, "#eef1f4");
-    flat(HULL, deck, 0.75, "#e8edf2");
-    inOrder(
-      () =>
-        cabin(
-          -0.08,
-          0.26,
-          0.07,
-          deck,
-          [3, 1.5, 2.5],
-          WINDOWS,
-          color,
-          shade(color, 0.88)
-        ),
       () =>
         part(
-          0.12,
+          0.135,
           0,
-          0.12,
-          0.045,
+          0.07,
+          0.13,
           deck,
-          deck + 2.5,
+          deck + 1.8,
           "#6b7078",
-          load ?? (passengers ? "#e8edf2" : "#4b5057")
+          load ?? (passengers ? "#cfd6dd" : "#4b5057")
         )
     );
   } else {

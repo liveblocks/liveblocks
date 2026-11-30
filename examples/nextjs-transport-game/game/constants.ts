@@ -389,10 +389,10 @@ export const MODELS: readonly Model[] = [
     runningCost: 8,
   },
   {
-    id: "hydrofoil",
+    id: "catamaran",
     kind: "water",
-    name: "Hydrofoil",
-    detail: "Rises out of the water on its foils, with a few on board",
+    name: "Catamaran",
+    detail: "Two slim hulls under one deck: the fastest, with a few on board",
     cost: 44_000,
     capacity: 44,
     speed: 1.5,
@@ -452,6 +452,7 @@ export const DEFAULT_MODEL: Record<Transport, string> = {
 export const RENAMED_MODELS: Record<string, string> = {
   freighter: "ferry",
   clipper: "hovercraft",
+  hydrofoil: "catamaran",
 };
 export const DEFAULT_CARS = 3;
 // What each carriage adds to the price of a train, and to what it costs to
