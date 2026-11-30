@@ -2868,8 +2868,7 @@ const SIGNAL_TURN = -Math.PI / 5;
 // that it is for, which are going the way of (trainX, trainY). From the
 // front it shows its lights, from behind only its black back. A block
 // signal has a single lamp, which is green or red. The others have a green
-// one under a red one, and a thin white rim around them. One-way ones also
-// have a no-entry sign on the pole, which faces the other way: it is for
+// one under a red one. One-way ones also have a no-entry sign on the pole, which faces the other way: it is for
 // the trains that come from behind. All of it is drawn in perspective, as
 // it stands across the track.
 function drawSignal(
@@ -2937,20 +2936,6 @@ function drawSignal(
     });
   }
 
-  if (front && kind !== "block") {
-    orientedBox(
-      ctx,
-      x + dx * 0.045,
-      y + dy * 0.045,
-      dx,
-      dy,
-      0.02,
-      HEAD_WIDTH + 0.04,
-      12.7,
-      SIGNAL_HEIGHT,
-      "#f4f4f5"
-    );
-  }
   const single = kind === "block";
   const head = () =>
     orientedBox(

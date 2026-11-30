@@ -93,8 +93,8 @@ function RoadIcon({ className }: { className?: string }) {
 }
 
 // A light on a pole, like the signals on the map. A block signal has one
-// lamp, which is green or red. Path signals have two, with a board behind
-// them, and one-way ones a no-entry sign under them.
+// lamp, which is green or red. Path signals have two, and one-way ones a
+// no-entry sign under them as well.
 function SignalIcon({
   className,
   kind,
@@ -105,16 +105,6 @@ function SignalIcon({
   return (
     <svg viewBox="0 0 24 24" aria-hidden className={className}>
       <rect x="11" y="11" width="2" height="12" fill="currentColor" />
-      {kind !== "block" ? (
-        <rect
-          x="5.5"
-          y="0.5"
-          width="13"
-          height="15"
-          fill="#f4f4f5"
-          stroke="currentColor"
-        />
-      ) : null}
       {kind === "block" ? (
         <>
           <rect x="7.5" y="3" width="9" height="9" rx="1" fill="#17181b" />
