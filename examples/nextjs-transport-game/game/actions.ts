@@ -762,6 +762,16 @@ export function buildTrack(
   layTrack(root, track);
   if (kind === "rail") {
     joinDoors(root, world, companyId, track.keys());
+    // A town lays no street across a railway, so that none shows up on one
+    // that is already there. A street that a railway is laid across stays
+    // as a crossing: the road under the railway is the company's from then
+    // on.
+    const roads = root.get("roads");
+    for (const tile of missing) {
+      if (world.townRoads[tile] === 1 && !roads.has(String(tile))) {
+        roads.set(String(tile), companyId);
+      }
+    }
   }
   spend(root, companyId, cost);
   return { ok: true, cost };

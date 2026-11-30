@@ -305,6 +305,7 @@ function Board() {
           .map(Number),
         ...toTiles(airportKeys),
       ]),
+      rails: new Set(Object.keys(rails).map(Number)),
       canals: new Set(Object.keys(canals).map(Number)),
       noStreets: new Set(toTiles(noStreetKeys)),
       demolished: new Set(Object.keys(demolished).map(Number)),

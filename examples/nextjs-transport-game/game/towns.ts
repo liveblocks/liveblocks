@@ -436,7 +436,8 @@ function planTown(world: World, town: Town) {
 // stations and docks), and tiles that players cleared of a house or a street
 export type Built = {
   tracks: ReadonlySet<number>;
-  // The ones of those that are canals
+  // The ones of those that are railways, and the ones that are canals
+  rails: ReadonlySet<number>;
   canals: ReadonlySet<number>;
   noStreets: ReadonlySet<number>;
   demolished: ReadonlySet<number>;
@@ -507,9 +508,12 @@ export function growWorld(
       const step = plan[index];
       const { kind, tile } = step;
       if (kind === "street") {
+        // A town lays no street across a railway. Where a railway was
+        // laid across a street, the road under it is the company's.
         if (
           !built.noStreets.has(tile) &&
           !built.demolished.has(tile) &&
+          !built.rails.has(tile) &&
           !alongCanal(tile)
         ) {
           townRoads[tile] = 1;
