@@ -362,7 +362,7 @@ export const MODELS: readonly Model[] = [
     detail: "A long open hold: slow, but nothing carries more",
     cost: 13_000,
     capacity: 190,
-    speed: 1.1,
+    speed: 0.55,
     runningCost: 4,
   },
   {
@@ -372,7 +372,7 @@ export const MODELS: readonly Model[] = [
     detail: "A dependable ship for any cargo",
     cost: 20_000,
     capacity: 130,
-    speed: 1.5,
+    speed: 0.75,
     runningCost: 5,
   },
   {
@@ -382,7 +382,7 @@ export const MODELS: readonly Model[] = [
     detail: "Rides on a cushion of air: fast, with less room on board",
     cost: 30_000,
     capacity: 80,
-    speed: 2.4,
+    speed: 1.1,
     runningCost: 8,
   },
   {
@@ -392,7 +392,7 @@ export const MODELS: readonly Model[] = [
     detail: "Rises out of the water on its foils, with a few on board",
     cost: 44_000,
     capacity: 44,
-    speed: 3.6,
+    speed: 1.5,
     runningCost: 13,
   },
   {
