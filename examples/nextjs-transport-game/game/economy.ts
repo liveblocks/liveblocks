@@ -29,19 +29,11 @@ import {
   type Industry,
   INDUSTRY,
   nearestTown,
+  peopleIn,
   type Town,
   WATER,
   type World,
 } from "./world";
-
-// How many people a building adds to the places around it: the ones who
-// live or work in it (no two buildings have quite as many), or who visit it
-export function peopleIn(house: Pick<House, "x" | "y" | "variant">) {
-  const { residents, visitors } = BUILDINGS[house.variant];
-  return residents > 0
-    ? residents + (hashInt(house.x * 131 + house.y) % (residents >> 1))
-    : (visitors ?? 0);
-}
 
 // What a station placed on a given tile would serve
 export type StationInfo = {

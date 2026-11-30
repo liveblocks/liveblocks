@@ -5,8 +5,18 @@ import {
   type Landscape,
   type MapOptions,
 } from "./climate";
-import { BUILDINGS, CHURCH, PARK, SHOPS, STADIUM } from "./constants";
-import { createRng, type Rng } from "./rng";
+import {
+  BUILDING_TIERS,
+  BUILDINGS,
+  CHURCH,
+  CHURCH_POPULATIONS,
+  CHURCHES,
+  PARK,
+  SHOPS,
+  SIGHTS,
+  STADIUM,
+} from "./constants";
+import { createRng, hashInt, type Rng } from "./rng";
 import type { Cargo } from "./types";
 
 export const WATER = 0;
@@ -129,6 +139,40 @@ export type House = {
   variant: number;
   town: number;
 };
+
+// How many people a building adds to the places around it: the ones who
+// live or work in it (no two buildings have quite as many), or who visit it
+export function peopleIn(house: Pick<House, "x" | "y" | "variant">) {
+  const { residents, visitors } = BUILDINGS[house.variant];
+  return residents > 0
+    ? residents + (hashInt(house.x * 131 + house.y) % (residents >> 1))
+    : (visitors ?? 0);
+}
+
+// How many people live and work in each town
+export function populations(houses: readonly House[], towns: number) {
+  const people = Array.from({ length: towns }, () => 0);
+  for (const house of houses) {
+    if (house.variant < BUILDING_TIERS) {
+      people[house.town] += peopleIn(house);
+    }
+  }
+  return people;
+}
+
+// A town's church is as big as the town: a chapel in a village, a cathedral
+// in a city. This makes the churches among these buildings the right ones.
+export function fitChurches(houses: House[], towns: number) {
+  const people = populations(houses, towns);
+  for (const house of houses) {
+    if (CHURCHES.includes(house.variant)) {
+      const bigger = CHURCH_POPULATIONS.filter(
+        (population) => people[house.town] >= population
+      );
+      house.variant = CHURCHES[bigger.length];
+    }
+  }
+}
 
 // The tiles a building of this kind covers, from its top corner
 export function buildingTiles(size: number, tile: number, variant: number) {
@@ -527,6 +571,9 @@ export function generateWorld(
 
   // Houses line the streets, and get taller toward the town center. They
   // keep off the tiles where the town's streets will run as it grows.
+  // (The sights have their own dice, so that the rest of the map is the
+  // same as it was before there were any.)
+  const sights = createRng(hashInt(seed * 53 + 977));
   towns.forEach((town, townIndex) => {
     const first = houses.length;
     const townSize = townSizes[townIndex];
@@ -598,7 +645,24 @@ export function generateWorld(
         choices[Math.floor(rng() * choices.length)].variant = variant;
       }
     }
+    // And a town here and there has something to see, in the place of one
+    // of its small houses. The other towns may get one as they grow.
+    if (sights() < 0.1 + 0.25 * townSize) {
+      const choices = houses
+        .slice(first)
+        .filter(
+          (house) =>
+            house.variant <= 1 &&
+            Math.max(Math.abs(house.x - town.x), Math.abs(house.y - town.y)) <=
+              4
+        );
+      const sight = SIGHTS[Math.floor(sights() * SIGHTS.length)];
+      if (choices.length > 0) {
+        choices[Math.floor(sights() * choices.length)].variant = sight;
+      }
+    }
   });
+  fitChurches(houses, towns.length);
 
   // Industries
   const canPlaceIndustry = (x: number, y: number) => {

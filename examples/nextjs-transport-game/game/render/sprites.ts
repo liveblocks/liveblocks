@@ -1935,9 +1935,17 @@ function drawShops(ctx: Ctx, ox: number, oy: number, color: number) {
   box(ctx, ox, oy, 0.5, 0.3, 0.74, 0.54, 15.5, 18.5, "#8f98a3");
 }
 
+// What churches are built of, and squares are paved with
+const STONE = "#ddd5c2";
+const SLATE = "#5f6b7a";
+const STAINED_GLASS = "#4f74b3";
+const BELFRY = "#4a4f57";
+const CHURCH_DOOR = "#6b4a2b";
+const PAVING = "#d8d2c4";
+
 function drawChurch(ctx: Ctx, ox: number, oy: number) {
-  const stone = "#ddd5c2";
-  const slate = "#5f6b7a";
+  const stone = STONE;
+  const slate = SLATE;
   groundShadow(ctx, ox, oy + HALF_H + 3, 22);
 
   // The tower stands at the far end, with the nave in front of it
@@ -2001,6 +2009,331 @@ function drawPark(ctx: Ctx, ox: number, oy: number, variant: number) {
     1,
     (x, y) => Math.abs(x - 0.5) > 0.2 && Math.abs(y - 0.5) > 0.2
   );
+}
+
+// A church for a village: a nave under a steep roof, and a bell in a little
+// tower over its door
+function drawChapel(ctx: Ctx, ox: number, oy: number) {
+  groundShadow(ctx, ox, oy + HALF_H + 2, 15);
+  box(ctx, ox, oy, 0.3, 0.34, 0.78, 0.66, 0, 9, STONE);
+  for (const from of [0.4, 0.56]) {
+    windowBand(
+      ctx,
+      ox,
+      oy,
+      "left",
+      from,
+      from + 0.07,
+      0.66,
+      2.5,
+      7.5,
+      STAINED_GLASS
+    );
+  }
+  windowBand(ctx, ox, oy, "right", 0.45, 0.55, 0.78, 0, 6.5, CHURCH_DOOR);
+  gableRoof(ctx, ox, oy, 0.28, 0.31, 0.8, 0.69, 9, 9, SLATE, STONE);
+  box(ctx, ox, oy, 0.66, 0.45, 0.76, 0.55, 15, 22, STONE);
+  windowBand(ctx, ox, oy, "left", 0.69, 0.73, 0.55, 17.5, 21, BELFRY);
+  windowBand(ctx, ox, oy, "right", 0.48, 0.52, 0.76, 17.5, 21, BELFRY);
+  hipRoof(ctx, ox, oy, 0.64, 0.43, 0.78, 0.57, 22, 8, SLATE);
+}
+
+// A church for a city: a long nave with a transept and a spire where they
+// cross, and two towers on either side of its door
+function drawCathedral(ctx: Ctx, ox: number, oy: number) {
+  groundShadow(ctx, ox, oy + HALF_H + 3, 30);
+
+  box(ctx, ox, oy, 0.06, 0.3, 0.76, 0.7, 0, 24, STONE);
+  for (const from of [0.11, 0.22, 0.54, 0.65]) {
+    windowBand(
+      ctx,
+      ox,
+      oy,
+      "left",
+      from,
+      from + 0.06,
+      0.7,
+      6,
+      19,
+      STAINED_GLASS
+    );
+  }
+  gableRoof(ctx, ox, oy, 0.04, 0.28, 0.76, 0.72, 24, 13, SLATE, STONE);
+
+  box(ctx, ox, oy, 0.34, 0.7, 0.5, 0.84, 0, 24, STONE);
+  windowBand(ctx, ox, oy, "left", 0.39, 0.45, 0.84, 6, 20, STAINED_GLASS);
+  gableRoof(ctx, ox, oy, 0.33, 0.5, 0.51, 0.86, 24, 9, SLATE, STONE, false);
+  box(ctx, ox, oy, 0.39, 0.47, 0.45, 0.53, 33, 40, SLATE);
+  hipRoof(ctx, ox, oy, 0.38, 0.46, 0.46, 0.54, 40, 15, SLATE);
+
+  // The front, from the far tower to the near one
+  const tower = (y0: number) => {
+    box(ctx, ox, oy, 0.74, y0, 0.94, y0 + 0.22, 0, 46, STONE);
+    windowBand(ctx, ox, oy, "left", 0.8, 0.88, y0 + 0.22, 35, 43, BELFRY);
+    windowBand(
+      ctx,
+      ox,
+      oy,
+      "right",
+      y0 + 0.07,
+      y0 + 0.15,
+      0.94,
+      35,
+      43,
+      BELFRY
+    );
+    windowBand(
+      ctx,
+      ox,
+      oy,
+      "right",
+      y0 + 0.08,
+      y0 + 0.14,
+      0.94,
+      14,
+      24,
+      STAINED_GLASS
+    );
+    windowBand(
+      ctx,
+      ox,
+      oy,
+      "right",
+      y0 + 0.08,
+      y0 + 0.14,
+      0.94,
+      0,
+      6,
+      CHURCH_DOOR
+    );
+    hipRoof(ctx, ox, oy, 0.72, y0 - 0.02, 0.96, y0 + 0.24, 46, 20, SLATE);
+  };
+  tower(0.2);
+  box(ctx, ox, oy, 0.76, 0.42, 0.9, 0.58, 0, 34, STONE);
+  windowBand(ctx, ox, oy, "right", 0.45, 0.55, 0.9, 0, 11, CHURCH_DOOR);
+  windowBand(ctx, ox, oy, "right", 0.46, 0.54, 0.9, 18, 27, STAINED_GLASS);
+  gableRoof(ctx, ox, oy, 0.76, 0.42, 0.9, 0.58, 34, 5, SLATE, STONE);
+  tower(0.58);
+}
+
+// A shape on the ground with a wavy edge, like the shore of a pond
+const SHORE = [
+  1, 0.92, 1.05, 1.12, 0.96, 0.85, 0.98, 1.1, 1.02, 0.9, 0.84, 0.97, 1.08, 1,
+  0.9, 1.04,
+];
+function pool(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  cx: number,
+  cy: number,
+  radius: number,
+  color: string,
+  edge: readonly number[] = SHORE
+) {
+  quad(
+    ctx,
+    ox,
+    oy,
+    edge.map((reach, index) => {
+      const angle = (index / edge.length) * Math.PI * 2;
+      return [
+        cx + Math.cos(angle) * radius * reach,
+        cy + Math.sin(angle) * radius * reach,
+        0,
+      ];
+    }),
+    color
+  );
+}
+const ROUND = Array.from({ length: 20 }, () => 1);
+
+// A pond with reeds at the back, water lilies, and a jetty
+function drawPond(ctx: Ctx, ox: number, oy: number, variant: number) {
+  const water = shade(look.water, 1.12);
+  flat(ctx, ox, oy, 0.05, 0.05, 0.95, 0.95, look.lawn);
+  pool(ctx, ox, oy, 0.5, 0.52, 0.39, shade(look.sand, 0.96));
+  pool(ctx, ox, oy, 0.5, 0.52, 0.355, water);
+  pool(ctx, ox, oy, 0.45, 0.48, 0.17, shade(water, 1.1));
+  for (const [x, y] of [
+    [0.6, 0.62],
+    [0.65, 0.57],
+    [0.38, 0.66],
+    [0.42, 0.7],
+  ]) {
+    flat(ctx, ox, oy, x, y, x + 0.045, y + 0.045, "#4f9a3f");
+  }
+  flat(ctx, ox, oy, 0.61, 0.63, 0.63, 0.65, "#f7d9e3");
+  for (const [x, y] of [
+    [0.22, 0.34],
+    [0.26, 0.29],
+    [0.3, 0.26],
+    [0.19, 0.4],
+  ]) {
+    box(ctx, ox, oy, x, y, x + 0.014, y + 0.014, 0, 5, "#7f9a4a");
+    box(ctx, ox, oy, x, y, x + 0.016, y + 0.016, 5, 7, "#6b4a2b");
+  }
+  box(ctx, ox, oy, 0.7, 0.48, 0.94, 0.55, 0, 1.2, "#8a6642", "#a67c52");
+  // A tree or two on its banks, not the same ones at every pond
+  const tree = (x: number, y: number, conifer: boolean, scale: number) => {
+    const { px, py } = spot(ox, oy, x, y);
+    const { kind, color } = conifer ? look.conifer : look.leafy;
+    drawTree(ctx, px, py, kind, color, scale);
+  };
+  if (variant !== 1) {
+    tree(0.15, 0.17, false, 0.95);
+  }
+  if (variant !== 0) {
+    tree(0.84, 0.16, true, 0.85);
+  }
+  if (variant !== 2) {
+    tree(0.16, 0.85, variant === 1, 0.8);
+  }
+}
+
+// A square with a figure in bronze on a plinth, and flowers in its corners
+function drawStatue(ctx: Ctx, ox: number, oy: number) {
+  const bronze = "#4f8a78";
+  flat(ctx, ox, oy, 0.05, 0.05, 0.95, 0.95, shade(PAVING, 0.9));
+  flat(ctx, ox, oy, 0.09, 0.09, 0.91, 0.91, PAVING);
+  const bed = (x: number, y: number, flowers: string) => {
+    box(ctx, ox, oy, x, y, x + 0.2, y + 0.2, 0, 1.5, "#8a8478", "#4f9a3f");
+    flat(ctx, ox, oy, x + 0.04, y + 0.04, x + 0.16, y + 0.16, flowers);
+  };
+  bed(0.14, 0.14, "#d9534f");
+  bed(0.66, 0.14, "#e0a030");
+  bed(0.14, 0.66, "#e0a030");
+  groundShadow(ctx, ox, oy + HALF_H + 1, 9);
+  box(ctx, ox, oy, 0.36, 0.36, 0.64, 0.64, 0, 2.5, shade(STONE, 0.92), STONE);
+  box(ctx, ox, oy, 0.42, 0.42, 0.58, 0.58, 2.5, 12, shade(STONE, 0.96), STONE);
+  windowBand(ctx, ox, oy, "right", 0.46, 0.54, 0.58, 5, 9.5, "#8a6f3a");
+  windowBand(ctx, ox, oy, "left", 0.46, 0.54, 0.58, 5, 9.5, "#8a6f3a");
+  // Standing, with one arm held up
+  box(ctx, ox, oy, 0.465, 0.465, 0.535, 0.535, 12, 20, bronze);
+  box(ctx, ox, oy, 0.455, 0.455, 0.545, 0.545, 20, 24, bronze);
+  cylinder(ctx, ox, oy, 0.5, 0.5, 0.028, 24, 28.5, bronze);
+  box(ctx, ox, oy, 0.545, 0.49, 0.565, 0.51, 22, 32, bronze);
+  box(ctx, ox, oy, 0.54, 0.485, 0.57, 0.515, 32, 34, "#d9b44a");
+  box(ctx, ox, oy, 0.42, 0.8, 0.58, 0.85, 0, 2.2, "#8a6642", "#a67c52");
+  bed(0.66, 0.66, "#d9534f");
+}
+
+// A hall of pale stone behind a row of columns, up a few steps
+function drawMuseum(ctx: Ctx, ox: number, oy: number) {
+  const stone = "#e6dcc6";
+  const copper = "#6f9a8d";
+  groundShadow(ctx, ox, oy + HALF_H + 3, 28);
+  box(ctx, ox, oy, 0.05, 0.12, 0.97, 0.88, 0, 1.5, shade(stone, 0.86), stone);
+  box(ctx, ox, oy, 0.07, 0.14, 0.94, 0.86, 1.5, 3, shade(stone, 0.9), stone);
+  box(ctx, ox, oy, 0.1, 0.18, 0.78, 0.82, 3, 19, stone);
+  for (const from of [0.15, 0.29, 0.43, 0.57]) {
+    windowBand(ctx, ox, oy, "left", from, from + 0.07, 0.82, 7, 16, "#4a5a6b");
+  }
+  windowBand(ctx, ox, oy, "right", 0.43, 0.57, 0.78, 3, 14, "#5a4630");
+  // Banners for what is on show, on either side of the door
+  windowBand(ctx, ox, oy, "right", 0.27, 0.32, 0.78, 8, 17, "#b23a2e");
+  windowBand(ctx, ox, oy, "right", 0.68, 0.73, 0.78, 8, 17, "#2f6fa8");
+  for (const y of [0.22, 0.36, 0.5, 0.64, 0.78]) {
+    cylinder(ctx, ox, oy, 0.87, y, 0.024, 3, 19, shade(stone, 1.05));
+  }
+  box(ctx, ox, oy, 0.1, 0.16, 0.92, 0.84, 19, 22, stone, shade(stone, 1.04));
+  gableRoof(ctx, ox, oy, 0.08, 0.14, 0.94, 0.86, 22, 10, copper, stone);
+}
+
+// An obelisk with a golden tip, in the middle of a round square
+function drawMonument(ctx: Ctx, ox: number, oy: number) {
+  const stone = "#e4dfd2";
+  flat(ctx, ox, oy, 0.05, 0.05, 0.95, 0.95, look.lawn);
+  flat(ctx, ox, oy, 0.45, 0.05, 0.55, 0.95, PAVING);
+  flat(ctx, ox, oy, 0.05, 0.45, 0.95, 0.55, PAVING);
+  pool(ctx, ox, oy, 0.5, 0.5, 0.38, shade(PAVING, 0.9), ROUND);
+  pool(ctx, ox, oy, 0.5, 0.5, 0.34, PAVING, ROUND);
+  const cypress = (x: number, y: number) => {
+    const { px, py } = spot(ox, oy, x, y);
+    drawTree(ctx, px, py, look.conifer.kind, look.conifer.color, 0.8);
+  };
+  cypress(0.17, 0.17);
+  cypress(0.83, 0.17);
+  cypress(0.17, 0.83);
+  groundShadow(ctx, ox, oy + HALF_H + 1, 10);
+  box(ctx, ox, oy, 0.34, 0.34, 0.66, 0.66, 0, 2.5, shade(stone, 0.9), stone);
+  box(ctx, ox, oy, 0.4, 0.4, 0.6, 0.6, 2.5, 5, shade(stone, 0.93), stone);
+  box(ctx, ox, oy, 0.44, 0.44, 0.56, 0.56, 5, 13, shade(stone, 0.96), stone);
+  windowBand(ctx, ox, oy, "right", 0.47, 0.53, 0.56, 7, 11, "#8a6f3a");
+  windowBand(ctx, ox, oy, "left", 0.47, 0.53, 0.56, 7, 11, "#8a6f3a");
+  // The shaft is narrower at the top than at the bottom
+  const wide = 0.042;
+  const narrow = 0.022;
+  quad(
+    ctx,
+    ox,
+    oy,
+    [
+      [0.5 - wide, 0.5 + wide, 13],
+      [0.5 + wide, 0.5 + wide, 13],
+      [0.5 + narrow, 0.5 + narrow, 46],
+      [0.5 - narrow, 0.5 + narrow, 46],
+    ],
+    stone
+  );
+  quad(
+    ctx,
+    ox,
+    oy,
+    [
+      [0.5 + wide, 0.5 - wide, 13],
+      [0.5 + wide, 0.5 + wide, 13],
+      [0.5 + narrow, 0.5 + narrow, 46],
+      [0.5 + narrow, 0.5 - narrow, 46],
+    ],
+    shade(stone, 0.8)
+  );
+  hipRoof(
+    ctx,
+    ox,
+    oy,
+    0.5 - narrow,
+    0.5 - narrow,
+    0.5 + narrow,
+    0.5 + narrow,
+    46,
+    6,
+    "#d9b44a"
+  );
+  cypress(0.83, 0.83);
+}
+
+// Three floors with red walls, each under a roof of its own that is wider
+// than it is, and a golden spire on top
+function drawTemple(ctx: Ctx, ox: number, oy: number) {
+  const walls = "#b8402f";
+  const tiles = "#3d4f52";
+  const gold = "#d9b44a";
+  const paper = "#f1e3b5";
+  groundShadow(ctx, ox, oy + HALF_H + 3, 27);
+  box(ctx, ox, oy, 0.12, 0.12, 0.88, 0.88, 0, 3, shade(STONE, 0.88), STONE);
+  box(ctx, ox, oy, 0.88, 0.42, 0.95, 0.58, 0, 1.5, shade(STONE, 0.88), STONE);
+
+  box(ctx, ox, oy, 0.24, 0.24, 0.76, 0.76, 3, 12, walls);
+  for (const from of [0.31, 0.6]) {
+    windowBand(ctx, ox, oy, "left", from, from + 0.09, 0.76, 6, 10, paper);
+  }
+  windowBand(ctx, ox, oy, "right", 0.43, 0.57, 0.76, 3, 10.5, "#4a2219");
+  box(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 12, 13, gold);
+  hipRoof(ctx, ox, oy, 0.13, 0.13, 0.87, 0.87, 13, 7, tiles);
+
+  box(ctx, ox, oy, 0.33, 0.33, 0.67, 0.67, 15, 23, walls);
+  windowBand(ctx, ox, oy, "left", 0.45, 0.55, 0.67, 17.5, 21, paper);
+  windowBand(ctx, ox, oy, "right", 0.45, 0.55, 0.67, 17.5, 21, paper);
+  box(ctx, ox, oy, 0.24, 0.24, 0.76, 0.76, 23, 24, gold);
+  hipRoof(ctx, ox, oy, 0.23, 0.23, 0.77, 0.77, 24, 6, tiles);
+
+  box(ctx, ox, oy, 0.4, 0.4, 0.6, 0.6, 26, 33, walls);
+  windowBand(ctx, ox, oy, "left", 0.46, 0.54, 0.6, 28, 31, paper);
+  windowBand(ctx, ox, oy, "right", 0.46, 0.54, 0.6, 28, 31, paper);
+  box(ctx, ox, oy, 0.31, 0.31, 0.69, 0.69, 33, 34, gold);
+  hipRoof(ctx, ox, oy, 0.3, 0.3, 0.7, 0.7, 34, 9, tiles);
+  box(ctx, ox, oy, 0.49, 0.49, 0.51, 0.51, 41, 49, gold);
 }
 
 function floodlight(ctx: Ctx, ox: number, oy: number, x: number, y: number) {
@@ -3033,7 +3366,7 @@ export function createSprites(
       )
     )
   );
-  // Then the places people go to: shops, a church, a park and a stadium
+  // Then the places people go to, in that same order
   houses.push(
     [0, 1, 2, 3].map((color) =>
       make(1, 22, (ctx, ox, oy) => drawShops(ctx, ox, oy, color))
@@ -3042,7 +3375,16 @@ export function createSprites(
     [0, 1, 2].map((variant) =>
       make(1, 30, (ctx, ox, oy) => drawPark(ctx, ox, oy, variant))
     ),
-    [make(2, 44, drawStadium)]
+    [make(2, 44, drawStadium)],
+    [make(1, 34, drawChapel)],
+    [make(1, 72, drawCathedral)],
+    [0, 1, 2].map((variant) =>
+      make(1, 44, (ctx, ox, oy) => drawPond(ctx, ox, oy, variant))
+    ),
+    [make(1, 38, drawStatue)],
+    [make(1, 38, drawMuseum)],
+    [make(1, 58, drawMonument)],
+    [make(1, 54, drawTemple)]
   );
 
   const industry = (type: IndustryType) =>

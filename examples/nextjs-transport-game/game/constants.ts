@@ -35,7 +35,8 @@ export const CHEAT_MONEY = 100_000;
 
 // The buildings towns are made of. The first few are where people live and
 // work, from smallest to tallest: as a town grows, they are replaced by the
-// next one up. The others are places people go to, which stay as they are.
+// next one up. The others are places people go to, which stay as they are,
+// but for the church: that one is as big as its town.
 export const BUILDINGS: readonly {
   label: string;
   // How many people live or work in it, give or take a few
@@ -61,6 +62,13 @@ export const BUILDINGS: readonly {
     demolishCost: 30_000,
     size: 2,
   },
+  { label: "Chapel", residents: 0, visitors: 25, demolishCost: 2500 },
+  { label: "Cathedral", residents: 0, visitors: 180, demolishCost: 15_000 },
+  { label: "Pond", residents: 0, visitors: 30, demolishCost: 1500 },
+  { label: "Statue", residents: 0, visitors: 30, demolishCost: 2000 },
+  { label: "Museum", residents: 0, visitors: 150, demolishCost: 8000 },
+  { label: "Monument", residents: 0, visitors: 60, demolishCost: 4000 },
+  { label: "Temple", residents: 0, visitors: 90, demolishCost: 6000 },
 ];
 // How many of them people live and work in
 export const BUILDING_TIERS = 5;
@@ -69,6 +77,25 @@ export const SHOPS = 5;
 export const CHURCH = 6;
 export const PARK = 7;
 export const STADIUM = 8;
+export const CHAPEL = 9;
+export const CATHEDRAL = 10;
+export const POND = 11;
+export const STATUE = 12;
+export const MUSEUM = 13;
+export const MONUMENT = 14;
+export const TEMPLE = 15;
+// A town's church, from the smallest to the biggest, and how many people
+// have to live in the town for the second and the third
+export const CHURCHES: readonly number[] = [CHAPEL, CHURCH, CATHEDRAL];
+export const CHURCH_POPULATIONS: readonly number[] = [500, 2500];
+// What only a town here and there has, and no town has two of
+export const SIGHTS: readonly number[] = [
+  POND,
+  STATUE,
+  MUSEUM,
+  MONUMENT,
+  TEMPLE,
+];
 
 // Towns grow one step at a time: a new house, another piece of street, or a
 // bigger building. They only grow when something is transported to or from

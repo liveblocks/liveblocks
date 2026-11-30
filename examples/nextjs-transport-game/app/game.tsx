@@ -57,11 +57,13 @@ import {
   BUILDINGS,
   CARGO,
   CHEAT_MONEY,
+  CHURCHES,
   COMPANIES,
   DEFAULT_MAP_SIZE,
   MAP_SIZES,
   MODELS,
   SIGNALS,
+  SIGHTS,
   STADIUM,
   STEP_MS,
   BRIDGE_MULTIPLIER,
@@ -1590,8 +1592,9 @@ function useTownSteps(
 }
 
 // Tells the player when a town they are watching grow gets its first tower
-// or skyscraper, or a stadium. Every client notices on its own, so nothing
-// is broadcast.
+// or skyscraper, a stadium, a bigger church, or something to see. Every
+// client notices on its own, so nothing is broadcast.
+const TOWN_NEWS_PLACES = [STADIUM, ...SIGHTS];
 function useTownNews(
   world: World,
   notify: (text: string, color: string | null) => void
@@ -1599,14 +1602,21 @@ function useTownNews(
   const seen = useRef<{
     seed: number;
     tallest: number[];
-    stadiums: number[];
+    places: number[][];
+    // Which of `CHURCHES` each town has, or -1
+    churches: number[];
   } | null>(null);
   useEffect(() => {
     const stats = townStats(world);
     const tallest = stats.map((town) => town.tallest);
-    const stadiums = stats.map((town) => town.counts[STADIUM]);
+    const places = stats.map((town) =>
+      TOWN_NEWS_PLACES.map((place) => town.counts[place])
+    );
+    const churches = stats.map((town) =>
+      CHURCHES.findLastIndex((church) => town.counts[church] > 0)
+    );
     const before = seen.current;
-    seen.current = { seed: world.seed, tallest, stadiums };
+    seen.current = { seed: world.seed, tallest, places, churches };
     if (before?.seed !== world.seed) {
       return;
     }
@@ -1615,8 +1625,22 @@ function useTownNews(
         const building = BUILDINGS[tallest[town.id]].label.toLowerCase();
         notify(`${town.name} has its first ${building}`, TOWN_NEWS_COLOR);
       }
-      if (stadiums[town.id] > before.stadiums[town.id]) {
-        notify(`${town.name} has a new stadium`, TOWN_NEWS_COLOR);
+      TOWN_NEWS_PLACES.forEach((place, index) => {
+        if (places[town.id][index] > before.places[town.id][index]) {
+          const building = BUILDINGS[place].label.toLowerCase();
+          notify(`${town.name} has a new ${building}`, TOWN_NEWS_COLOR);
+        }
+      });
+      const church = churches[town.id];
+      const was = before.churches[town.id];
+      if (was >= 0 && church > was) {
+        const [old, built] = [was, church].map((index) =>
+          BUILDINGS[CHURCHES[index]].label.toLowerCase()
+        );
+        notify(
+          `${town.name} has grown: its ${old} is a ${built} now`,
+          TOWN_NEWS_COLOR
+        );
       }
     }
   }, [world, notify]);

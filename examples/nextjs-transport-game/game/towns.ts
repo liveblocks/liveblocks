@@ -2,20 +2,24 @@ import {
   BUILDING_TIERS,
   BUILDINGS,
   PARK,
+  POND,
   SHOPS,
+  SIGHTS,
   STADIUM,
+  TEMPLE,
   TOWN_GROWTH_PER_STATION,
   TOWN_MAX_STATIONS,
   TOWN_RADIUS,
 } from "./constants";
-import { peopleIn } from "./economy";
 import { createRng, hashInt } from "./rng";
 import type { Stations } from "./stations";
 import type { TownGrowth, Vehicle } from "./types";
 import {
   buildingTiles,
+  fitChurches,
   type House,
   nearestTown,
+  populations,
   streetLines,
   type Town,
   WATER,
@@ -25,7 +29,8 @@ import {
 // Towns grow on their own: streets get longer along the town's grid, houses
 // appear along them, and buildings are replaced by bigger ones, up to
 // skyscrapers in the center. Now and then a town gets something else than a
-// house: shops, a park, a stadium.
+// house: shops, a park, a stadium, or one of the sights (a pond, a statue,
+// a museum, a monument, a temple). Its church grows with it.
 //
 // None of that is stored. Each town has a fixed list of growth steps that
 // every client works out from the map seed, and how far down that list a
@@ -37,8 +42,8 @@ import {
 
 export type GrowthStep =
   | { kind: "street" | "house" | "upgrade"; tile: number }
-  // Shops, a park or a stadium, as an index into `BUILDINGS`. It takes the
-  // place of the small houses that are in its way.
+  // Shops, a park, a stadium or a sight, as an index into `BUILDINGS`. It
+  // takes the place of the small houses that are in its way.
   | { kind: "place"; tile: number; variant: number };
 
 const MAX_TIER = BUILDING_TIERS - 1;
@@ -270,9 +275,9 @@ function planTown(world: World, town: Town) {
     isStreet(neighbor(tile, 0, 1)) ||
     isStreet(neighbor(tile, 0, -1));
 
-  // Where shops, a park or a stadium could go: on a street, on tiles that
-  // are empty or only have small houses. Shops go toward the center, parks
-  // and stadiums away from it.
+  // Where shops, a park, a stadium or a sight could go: on a street, on
+  // tiles that are empty or only have small houses. Shops, statues,
+  // monuments and museums go toward the center, the others away from it.
   const inArea = new Set(area);
   const sitesFor = (variant: number) => {
     const sites: { tile: number; weight: number }[] = [];
@@ -290,7 +295,7 @@ function planTown(world: World, town: Town) {
       let weight = (1 + empty) / (1 + far);
       if (variant === STADIUM) {
         weight = far >= 3 ? (1 + empty) ** 2 : 0;
-      } else if (variant === PARK) {
+      } else if (variant === PARK || variant === POND || variant === TEMPLE) {
         weight = far >= 2 ? 1 + empty : 0;
       }
       if (weight > 0) {
@@ -301,7 +306,8 @@ function planTown(world: World, town: Town) {
   };
 
   // What the town gets besides houses, and after how many steps: shops every
-  // now and then, and a park and a stadium if it didn't start with one
+  // now and then, a park and a stadium if it didn't start with one, and a
+  // sight or two that it doesn't have yet
   const startsWith = (variant: number) =>
     world.houses.some(
       (house) => house.town === town.id && house.variant === variant
@@ -321,6 +327,15 @@ function planTown(world: World, town: Town) {
   });
   if (!startsWith(STADIUM)) {
     places.push({ variant: STADIUM, after: 50 + rng() * 80, tries: 4 });
+  }
+  const sights = SIGHTS.filter((sight) => !startsWith(sight));
+  const sightAt = [60 + rng() * 80, 200 + rng() * 120];
+  const second = rng() < 0.5;
+  for (const after of second ? sightAt : sightAt.slice(0, 1)) {
+    const [variant] = sights.splice(Math.floor(rng() * sights.length), 1);
+    if (variant !== undefined) {
+      places.push({ variant, after, tries: 2 });
+    }
   }
   places.sort((a, b) => a.after - b.after);
 
@@ -563,6 +578,8 @@ export function growWorld(
     }
   }
 
+  fitChurches(houses, towns.length);
+
   return { ...world, townRoads, trees, houseAt, houses, towns };
 }
 
@@ -709,15 +726,18 @@ export function townStats(world: World) {
       tallest: 0,
       counts: BUILDINGS.map(() => 0),
     }));
+    const people = populations(world.houses, world.towns.length);
     for (const house of world.houses) {
       const town = stats[house.town];
       town.buildings++;
       town.counts[house.variant]++;
       if (house.variant < BUILDING_TIERS) {
-        town.population += peopleIn(house);
         town.tallest = Math.max(town.tallest, house.variant);
       }
     }
+    stats.forEach((town, index) => {
+      town.population = people[index];
+    });
     statsCache.set(world, stats);
   }
   return stats;
