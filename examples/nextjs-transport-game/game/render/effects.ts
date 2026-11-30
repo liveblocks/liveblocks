@@ -8,9 +8,9 @@ import type { Viewport } from "./renderer";
 // bright, and the color of the light.
 //
 // None of it reads the pixels of the map, which is slow. It is all done by
-// painting over it: small pictures that repeat, in the blend modes that a
-// canvas has, and copies of the map that are made smaller and bigger again
-// to blur them.
+// painting over it: small pictures, most of which repeat, in the blend
+// modes that a canvas has, and copies of the map that are made smaller and
+// bigger again to blur them.
 
 // The part of the map that is on screen, in world pixels
 export type Bounds = {
@@ -114,7 +114,7 @@ function grain(createCanvas: CanvasFactory, rng: Rng) {
 // lights up for a moment on a beat of its own and somewhere else in its
 // cell every time. No two points come and go together, so there is about as
 // much glitter at any moment as at any other.
-const GLITTER_CELL = [32, 22];
+const GLITTER_CELL = [27, 19];
 // How many seconds a point takes to light up and fade again, and how many
 // seconds there are between two times that it does, at least and at most
 const GLITTER_LIT = 1.7;
@@ -124,9 +124,37 @@ const GLITTER_DRIFT = [3, 1.2];
 // From far away there are fewer points to a cell: below this many pixels of
 // the screen to one of the map, as many fewer as there is less screen
 const GLITTER_ALL = 0.9;
-// How many steps of brightness the points are drawn in: all points of one
-// step are painted at once
-const GLITTER_STEPS = 4;
+// The picture of one point is this many pixels wide and tall
+const STAR = 64;
+
+// One point of glitter: a soft spot of light, and on it a star with four
+// rays
+function star(createCanvas: CanvasFactory) {
+  const canvas = createCanvas(STAR, STAR);
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const middle = STAR / 2;
+    const size = middle / 1.7;
+    ctx.fillStyle = "rgba(255, 244, 214, 0.34)";
+    ctx.beginPath();
+    ctx.ellipse(middle, middle, size * 1.5, size * 0.75, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255, 252, 240, 0.95)";
+    for (const [along, across] of [
+      [1.6, 0.3],
+      [0.3, 0.8],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(middle - size * along, middle);
+      ctx.lineTo(middle, middle - size * across);
+      ctx.lineTo(middle + size * along, middle);
+      ctx.lineTo(middle, middle + size * across);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  return canvas;
+}
 
 // A number from 0 to 1 that looks random, and is the same every time for
 // the same three whole numbers
@@ -151,6 +179,7 @@ const GLOW = 0.5;
 
 export class Effects {
   private readonly createCanvas: CanvasFactory;
+  private readonly star: HTMLCanvasElement;
   private readonly tiles: {
     ripples: Tile;
     grain: Tile;
@@ -162,6 +191,7 @@ export class Effects {
 
   constructor(createCanvas: CanvasFactory) {
     this.createCanvas = createCanvas;
+    this.star = star(createCanvas);
     const rng = createRng(20_260);
     this.tiles = {
       ripples: ripples(createCanvas, rng),
@@ -234,8 +264,6 @@ export class Effects {
     // A point is never smaller than about a pixel of the screen
     const smallest = 0.5 / pixels;
 
-    // Where each lit point is and how big, by its step of brightness
-    const steps: number[][] = Array.from({ length: GLITTER_STEPS }, () => []);
     const firstX = Math.floor((bounds.left - driftX) / cellWidth) - 1;
     const lastX = Math.floor((bounds.right - driftX) / cellWidth) + 1;
     const firstY = Math.floor((bounds.top - driftY) / cellHeight) - 1;
@@ -252,59 +280,25 @@ export class Effects {
           continue;
         }
         const light = Math.sin(Math.PI * lit) ** 2;
-        const step = Math.min(
-          GLITTER_STEPS - 1,
-          Math.floor(light * GLITTER_STEPS)
-        );
-        if (light < 0.5 / GLITTER_STEPS) {
+        if (light < 0.04) {
           continue;
         }
         const turn = 4 * Math.floor(beat);
-        steps[step].push(
-          (cellX + scatter(cellX, cellY, turn + 4)) * cellWidth + driftX,
-          (cellY + scatter(cellX, cellY, turn + 5)) * cellHeight + driftY,
-          Math.max(smallest, 0.7 + scatter(cellX, cellY, turn + 6) ** 2 * 3.2)
+        const x = (cellX + scatter(cellX, cellY, turn + 4)) * cellWidth;
+        const y = (cellY + scatter(cellX, cellY, turn + 5)) * cellHeight;
+        const size =
+          1.7 *
+          Math.max(smallest, 0.7 + scatter(cellX, cellY, turn + 6) ** 2 * 2.6);
+        ctx.globalAlpha = light;
+        ctx.drawImage(
+          this.star,
+          x + driftX - size,
+          y + driftY - size,
+          size * 2,
+          size * 2
         );
       }
     }
-
-    steps.forEach((points, step) => {
-      if (points.length === 0) {
-        return;
-      }
-      const light = (step + 0.5) / GLITTER_STEPS;
-      // A soft spot of light, and on it a star with four rays
-      ctx.fillStyle = "rgb(255, 244, 214)";
-      ctx.globalAlpha = 0.34 * light;
-      ctx.beginPath();
-      for (let index = 0; index < points.length; index += 3) {
-        const x = points[index];
-        const y = points[index + 1];
-        const size = points[index + 2];
-        ctx.moveTo(x + size * 1.5, y);
-        ctx.ellipse(x, y, size * 1.5, size * 0.75, 0, 0, Math.PI * 2);
-      }
-      ctx.fill();
-      ctx.fillStyle = "rgb(255, 252, 240)";
-      ctx.globalAlpha = 0.95 * light;
-      ctx.beginPath();
-      for (let index = 0; index < points.length; index += 3) {
-        const x = points[index];
-        const y = points[index + 1];
-        const size = points[index + 2];
-        ctx.moveTo(x - size * 1.6, y);
-        ctx.lineTo(x, y - size * 0.3);
-        ctx.lineTo(x + size * 1.6, y);
-        ctx.lineTo(x, y + size * 0.3);
-        ctx.closePath();
-        ctx.moveTo(x - size * 0.3, y);
-        ctx.lineTo(x, y - size * 0.8);
-        ctx.lineTo(x + size * 0.3, y);
-        ctx.lineTo(x, y + size * 0.8);
-        ctx.closePath();
-      }
-      ctx.fill();
-    });
   }
 
   // Shallow water along a shore, and foam on the beach, that comes in and
