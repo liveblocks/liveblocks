@@ -2,6 +2,7 @@ import type { Ctx, Point3 } from "./shapes";
 import {
   GLASS,
   box,
+  castUnder,
   gableRoof,
   orientedBox,
   quad,
@@ -591,6 +592,9 @@ function drawAlbatross(
   }
 }
 
+// How far above the ground a plane is when it stands on its wheels
+const WHEELS = 2;
+
 // A plane over a point of the map, `height` pixels up. `seconds` turns the
 // propeller.
 export function drawPlane(
@@ -605,8 +609,12 @@ export function drawPlane(
   seconds: number
 ): void {
   // On the ground it stands on its wheels
-  const z = height === 0 ? 2 : height;
+  const z = height === 0 ? WHEELS : height;
   const toward = dx + dy > 0;
+  if (height === 0) {
+    const length = PLANE_LENGTHS[model] ?? PLANE_LENGTHS.puffin;
+    castUnder(x, y, dx, dy, length * 0.8, 0.1, WHEELS);
+  }
 
   if (model === "comet") {
     drawComet(ctx, x, y, dx, dy, z, color, toward);

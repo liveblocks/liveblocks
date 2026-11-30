@@ -66,6 +66,7 @@ import {
   box,
   cast,
   castShadows,
+  castUnder,
   type Ctx,
   gableRoof,
   HALF_H,
@@ -1135,7 +1136,7 @@ export class Renderer {
         viewport,
         camera,
         bounds,
-        [...underBridges, ...dynamics],
+        [...underBridges, ...dynamics, ...flying],
         drawOn,
         cleared,
         secondary
@@ -1928,6 +1929,7 @@ export class Renderer {
 
     const point: PathPoint = { x: 0, y: 0, dx: 1, dy: 0 };
     const lifts = planeLifts(scene.vehicles, size, now);
+    const { sunlight } = currentTheme();
     for (const [id, vehicle] of scene.vehicles) {
       const wreck = vehicle.status === "wreck";
       const color = wreck ? "#3a3632" : colorOf(vehicle.owner);
@@ -1949,13 +1951,17 @@ export class Renderer {
         planePoint(vehicle, size, head, point);
         const { x, y, dx, dy } = point;
         const height = altitudeAt(vehicle, head) + (lifts.get(id) ?? 0);
-        flying.push({
-          depth: x + y,
-          x,
-          y,
-          height: 0,
-          draw: () => drawPlaneShadow(ctx, x, y, height, model),
-        });
+        // Where the sun shines, a plane casts the shadow of its shape, like
+        // everything else
+        if (!sunlight) {
+          flying.push({
+            depth: x + y,
+            x,
+            y,
+            height: 0,
+            draw: () => drawPlaneShadow(ctx, x, y, height, model),
+          });
+        }
         flying.push({
           depth: x + y + 0.6,
           x,
@@ -3413,6 +3419,9 @@ function cargoColor(cargo: Cargo | null) {
   return cargo ? CARGO[cargo].color : null;
 }
 
+// How far above the ground the body of a vehicle starts
+const VEHICLE_FLOOR = 1.5;
+
 function shadow(
   ctx: Ctx,
   x: number,
@@ -3422,10 +3431,10 @@ function shadow(
   length: number,
   width: number
 ) {
-  // Where the sun shines, a vehicle has the shadow of its shape
-  if (!currentTheme().sunlight) {
-    orientedBox(ctx, x, y, dx, dy, length, width, 0, 0, "rgba(0, 0, 0, 0.22)");
-  }
+  // The dark under a vehicle, where its wheels are. Where the sun shines,
+  // the wheels also join the shadow of the vehicle to the vehicle.
+  orientedBox(ctx, x, y, dx, dy, length, width, 0, 0, "rgba(0, 0, 0, 0.22)");
+  castUnder(x, y, dx, dy, length, width, VEHICLE_FLOOR);
 }
 
 // How long each kind of road vehicle is, in tiles

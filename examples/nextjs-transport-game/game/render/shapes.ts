@@ -675,6 +675,25 @@ export function orientedBox(
   );
 }
 
+// The shadow of what holds something up whose bottom is drawn `height`
+// above the ground, like the wheels of a vehicle, which aren't drawn.
+// Without it the shadow starts a little away from what casts it, which
+// then seems to float.
+export function castUnder(
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+  length: number,
+  width: number,
+  height: number
+) {
+  if (casting) {
+    const top = Math.max(height, SHADOW_MIN);
+    orientedBox(casting, cx, cy, dx, dy, length, width, 0, top, SHADOW);
+  }
+}
+
 export function tileDiamond(ctx: Ctx, x: number, y: number, inset = 0) {
   const px = worldX(x, y);
   const py = worldY(x, y);
