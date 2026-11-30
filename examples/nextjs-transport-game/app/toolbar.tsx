@@ -288,6 +288,12 @@ export function toggleMenu(menus: OpenMenus, id: Transport): OpenMenus {
   return { ...NO_MENUS, [id]: !menus[id] };
 }
 
+// The tool that a menu starts with: what the others in it are built on
+export function firstTool(id: Transport): Tool {
+  const menu = MENUS.find((each) => each.id === id);
+  return menu ? menu.tools[0].id : "select";
+}
+
 const SELECT: ToolButton & { shortcut: string } = {
   id: "select",
   label: "Select",
@@ -385,7 +391,7 @@ export function Toolbar({
   speed,
   xray,
   onSelect,
-  onMenus,
+  onMenu,
   onSpeed,
   onXray,
 }: {
@@ -395,7 +401,8 @@ export function Toolbar({
   speed: Speed;
   xray: boolean;
   onSelect: (tool: Tool) => void;
-  onMenus: (menus: OpenMenus) => void;
+  // Opens a menu, or closes it when it is open
+  onMenu: (menu: Transport) => void;
   onSpeed: (speed: Speed) => void;
   onXray: (xray: boolean) => void;
 }) {
@@ -431,7 +438,7 @@ export function Toolbar({
                   aria-label={title}
                   aria-expanded={menus[id]}
                   aria-pressed={menus[id]}
-                  onClick={() => onMenus(toggleMenu(menus, id))}
+                  onClick={() => onMenu(id)}
                 >
                   <Icon className="size-[18px]" />
                   <ChevronDown className="size-3" />
@@ -515,7 +522,7 @@ export function Toolbar({
           key="menu"
           title={label}
           canMinimize={false}
-          onClose={() => onMenus({ ...menus, [id]: false })}
+          onClose={() => onMenu(id)}
         >
           <div className="flex gap-px pt-[3px]">
             <ToolButtons tools={tools} tool={tool} onSelect={onSelect} />

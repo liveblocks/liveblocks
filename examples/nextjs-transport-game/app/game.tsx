@@ -128,6 +128,7 @@ import { StatsWindow } from "./stats-window";
 import { ThemeWindow } from "./theme-window";
 import { type OpenWindows, Taskbar } from "./taskbar";
 import {
+  firstTool,
   type History,
   MENUS,
   NO_MENUS,
@@ -428,6 +429,15 @@ function Board() {
     selectTool("select");
     setOrder(next);
   };
+  // Opening a build menu puts its first tool in hand, e.g. the road for the
+  // road menu. The menu that was open closes.
+  const toggleBuildMenu = (id: Transport) => {
+    const next = toggleMenu(menus, id);
+    setMenus(next);
+    if (next[id]) {
+      selectTool(firstTool(id));
+    }
+  };
 
   // Let everyone know which tool this player is holding
   const updateMyPresence = useUpdateMyPresence();
@@ -667,8 +677,10 @@ function Board() {
   }, []);
 
   const latestToggleSpeed = useRef(toggleSpeed);
+  const latestToggleBuildMenu = useRef(toggleBuildMenu);
   useEffect(() => {
     latestToggleSpeed.current = toggleSpeed;
+    latestToggleBuildMenu.current = toggleBuildMenu;
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -721,7 +733,7 @@ function Board() {
       if (match) {
         selectTool(match.id);
       } else if (menu) {
-        setMenus((current) => toggleMenu(current, menu.id));
+        latestToggleBuildMenu.current(menu.id);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1015,7 +1027,7 @@ function Board() {
               speed={speed}
               xray={xray}
               onSelect={selectTool}
-              onMenus={setMenus}
+              onMenu={toggleBuildMenu}
               onSpeed={changeSpeed}
               onXray={setXray}
             />
