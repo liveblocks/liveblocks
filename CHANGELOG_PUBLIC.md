@@ -2415,7 +2415,7 @@ ofoucherot, sugardarius, pierrelevaillant, marcbouchenoire, nimeshnayaju, nvie
 - Support Gemini 2.5 Pro and Gemini 2.5 Flash Thinking models in AI Copilots and
   remove support for the corresponding preview models.
 
-## Doocumentation
+## Documentation
 
 - Improved [Limits](https://liveblocks.io/docs/pricing/plans#Plan-limits) page.
 - Improved [Plans](https://liveblocks.io/docs/pricing/plans) page.
