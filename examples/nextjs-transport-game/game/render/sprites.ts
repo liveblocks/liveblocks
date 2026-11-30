@@ -4,6 +4,7 @@ import type { Climate } from "../climate";
 import type { IndustryType } from "../world";
 import {
   box,
+  castShadows,
   type Ctx,
   cylinder,
   gableRoof,
@@ -13,6 +14,9 @@ import {
   hipRoof,
   quad,
   shade,
+  SHADOW_X,
+  SHADOW_Y,
+  upright,
   windowBand,
 } from "./shapes";
 import { type Look, LOOKS, type TreeKind, type TreeSpec } from "./looks";
@@ -35,6 +39,8 @@ export type Sprite = {
   // reaches: how tall what stands there is, if it stands at the back
   top: number;
   draw: (ctx: Ctx, ox: number, oy: number) => void;
+  // The shadow that it casts on the ground, once that was asked for
+  shadow: HTMLCanvasElement | null;
 };
 
 export type CanvasFactory = (
@@ -88,6 +94,33 @@ export function spriteImage(sprite: Sprite, scale: number) {
   return sprite.canvas;
 }
 
+// How far the shadow of a sprite reaches past the right side of its
+// picture, and past the bottom of it
+export const shadowReach = (sprite: Sprite) => sprite.ay * SHADOW_X;
+export const shadowDrop = (sprite: Sprite) => sprite.ay * SHADOW_Y;
+
+// The shadow that a sprite casts, as a picture of its own: wider than the
+// sprite's by `shadowReach`, and taller by `shadowDrop`. One pixel per
+// world pixel is enough for it, as shadows are soft. `unseen` is a canvas
+// for all that the sprite draws that has no shadow.
+export function shadowImage(
+  sprite: Sprite,
+  createCanvas: CanvasFactory,
+  unseen: Ctx
+) {
+  if (!sprite.shadow) {
+    sprite.shadow = createCanvas(
+      Math.ceil(sprite.width + shadowReach(sprite)),
+      Math.ceil(sprite.height + shadowDrop(sprite))
+    );
+    const ctx = sprite.shadow.getContext("2d");
+    if (ctx) {
+      castShadows(ctx, () => sprite.draw(unseen, sprite.ax, sprite.ay));
+    }
+  }
+  return sprite.shadow;
+}
+
 // Shadows and other see-through parts don't count
 function topOf(sprite: Sprite) {
   const { canvas } = sprite;
@@ -123,6 +156,7 @@ function makeSprite(
     ay: maxHeight + PADDING,
     top: 0,
     draw,
+    shadow: null,
   };
   paint(sprite, MIN_SPRITE_SCALE);
   sprite.top = topOf(sprite);
@@ -138,6 +172,10 @@ function circle(ctx: Ctx, x: number, y: number, radius: number, fill: string) {
 }
 
 function groundShadow(ctx: Ctx, x: number, y: number, rx: number) {
+  // Where the sun shines, everything has the shadow of its shape
+  if (currentTheme().sunlight) {
+    return;
+  }
   ctx.beginPath();
   ctx.ellipse(x, y, rx, rx / 2, 0, 0, Math.PI * 2);
   ctx.fillStyle = ink("rgba(0, 0, 0, 0.16)");
@@ -256,7 +294,19 @@ function treeShadow(kind: TreeKind, scale: number) {
   return 6 * scale;
 }
 
+// A tree is a flat picture that stands on the ground at (x, y)
 function drawTree(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  kind: TreeKind,
+  color: string,
+  scale: number
+) {
+  upright(ctx, x, y, (onto) => paintTree(onto, x, y, kind, color, scale));
+}
+
+function paintTree(
   ctx: Ctx,
   x: number,
   y: number,

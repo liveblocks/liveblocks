@@ -1,5 +1,5 @@
 import { TILE_H, TILE_W } from "../constants";
-import { currentTheme, ink, outline } from "./theme";
+import { currentTheme, ink, outline, paintSilhouettes } from "./theme";
 
 // The map is drawn in a classic 2:1 isometric projection. Tile coordinates
 // (x, y) grow toward the bottom right and bottom left of the screen, and z is
@@ -52,6 +52,117 @@ export function shade(color: string, factor: number) {
   return result;
 }
 
+// In themes with sunlight, what stands on the map is drawn a second time, as
+// the shadow that it casts on the ground. The same code draws both. While
+// shadows are cast, the shapes in this file don't draw themselves on the
+// canvas that they are given: they draw where their shadow falls, on the
+// canvas that the shadows are for. Whatever else is drawn then goes to a
+// canvas that nobody looks at, so only these shapes have a shadow.
+let casting: Ctx | null = null;
+
+// Where the shadow of a point falls: this far to the right and down the
+// screen for every pixel that it is above the ground. The sun is low and on
+// the left, the side of the walls that are painted light. It is also a
+// little behind what it shines on, so that a shadow falls in front of its
+// building, where it can be seen.
+export const SHADOW_X = 1.1;
+export const SHADOW_Y = 0.34;
+const SHADOW = "#10183a";
+// What is this low doesn't cast a shadow: a platform, the bed of a railway
+const SHADOW_MIN = 1.5;
+
+// Draws the shadows of everything that `draw` draws, on `onto`
+export function castShadows(onto: Ctx, draw: () => void) {
+  const previous = casting;
+  casting = onto;
+  try {
+    draw();
+  } finally {
+    casting = previous;
+  }
+}
+
+type Spot = readonly [x: number, y: number];
+
+function shadowOf(ox: number, oy: number, [x, y, z]: Point3): Spot {
+  return [
+    ox + (x - y) * HALF_W + z * SHADOW_X,
+    oy + (x + y) * HALF_H + z * SHADOW_Y,
+  ];
+}
+
+// Which way the path from a to b to c turns: more than zero is one way,
+// less the other
+const turn = (a: Spot, b: Spot, c: Spot) =>
+  (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+
+// The shadow of a shape with these corners. A flat shape casts the shadow
+// of its outline. A solid one casts that of everything between its
+// corners: the smallest outline that has all of their shadows in it.
+export function cast(
+  ox: number,
+  oy: number,
+  corners: readonly Point3[],
+  solid = false
+) {
+  const onto = casting;
+  if (!onto || corners.every((corner) => corner[2] < SHADOW_MIN)) {
+    return;
+  }
+  let points = corners.map((corner) => shadowOf(ox, oy, corner));
+  if (solid) {
+    points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const hull: Spot[] = [];
+    for (const half of [points, [...points].reverse()]) {
+      const start = hull.length;
+      for (const point of half) {
+        while (
+          hull.length >= start + 2 &&
+          turn(hull[hull.length - 2], hull[hull.length - 1], point) <= 0
+        ) {
+          hull.pop();
+        }
+        hull.push(point);
+      }
+      hull.pop();
+    }
+    points = hull;
+  }
+  onto.beginPath();
+  points.forEach(([x, y], index) =>
+    index === 0 ? onto.moveTo(x, y) : onto.lineTo(x, y)
+  );
+  onto.closePath();
+  onto.fillStyle = SHADOW;
+  onto.fill();
+}
+
+// Draws something that stands upright at a point of the screen, like a
+// tree: a flat picture, of which every pixel is as high above the ground as
+// it is above that point. Its shadow is the same picture, laid down on the
+// ground.
+export function upright(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  draw: (ctx: Ctx) => void
+) {
+  const onto = casting;
+  if (!onto) {
+    draw(ctx);
+    return;
+  }
+  onto.save();
+  onto.transform(1, 0, -SHADOW_X, -SHADOW_Y, SHADOW_X * y, (1 + SHADOW_Y) * y);
+  paintSilhouettes(SHADOW);
+  try {
+    draw(onto);
+  } finally {
+    paintSilhouettes(null);
+    onto.restore();
+  }
+}
+
 function trace(ctx: Ctx, ox: number, oy: number, points: readonly Point3[]) {
   ctx.beginPath();
   for (let i = 0; i < points.length; i++) {
@@ -76,6 +187,10 @@ export function quad(
   points: readonly Point3[],
   fill: string
 ) {
+  if (casting) {
+    cast(ox, oy, points);
+    return;
+  }
   trace(ctx, ox, oy, points);
   ctx.fillStyle = ink(fill);
   ctx.fill();
@@ -96,6 +211,20 @@ export function box(
   color: string,
   topColor = color
 ) {
+  if (casting) {
+    cast(
+      ox,
+      oy,
+      [z0, z1].flatMap((z): Point3[] => [
+        [x0, y0, z],
+        [x1, y0, z],
+        [x1, y1, z],
+        [x0, y1, z],
+      ]),
+      true
+    );
+    return;
+  }
   quad(
     ctx,
     ox,
@@ -150,6 +279,24 @@ export function gableRoof(
   ridgeAlongX = true
 ) {
   const top = z + rise;
+  if (casting) {
+    const xm = (x0 + x1) / 2;
+    const ym = (y0 + y1) / 2;
+    cast(
+      ox,
+      oy,
+      [
+        [x0, y0, z],
+        [x1, y0, z],
+        [x1, y1, z],
+        [x0, y1, z],
+        ridgeAlongX ? [x0, ym, top] : [xm, y0, top],
+        ridgeAlongX ? [x1, ym, top] : [xm, y1, top],
+      ],
+      true
+    );
+    return;
+  }
   if (ridgeAlongX) {
     const ym = (y0 + y1) / 2;
     quad(
@@ -247,6 +394,10 @@ export function hipRoof(
     [x1, y1, z],
     [x0, y1, z],
   ];
+  if (casting) {
+    cast(ox, oy, [...corners, top], true);
+    return;
+  }
   // The two sides at the back first, then the two at the front
   const shades = [0.7, 0.8, 1, 1.1];
   for (const side of [0, 3, 1, 2]) {
@@ -290,6 +441,10 @@ export function windowBand(
           [at, from, z0],
         ];
 
+  if (casting) {
+    // The wall that the windows are in has a shadow already
+    return;
+  }
   // In themes where it is dark, the lights are on behind most windows.
   // Which ones only depends on where the window is, so a building looks
   // the same every time it's drawn.
@@ -325,6 +480,17 @@ export function cylinder(
   // A circle on the ground projects to an ellipse twice as wide as it is tall
   const rx = radius * Math.SQRT2 * HALF_W;
   const ry = radius * Math.SQRT2 * HALF_H;
+  if (casting) {
+    const around: Point3[] = [];
+    for (let step = 0; step < 12; step++) {
+      const angle = (step * Math.PI) / 6;
+      const x = cx + radius * Math.cos(angle);
+      const y = cy + radius * Math.sin(angle);
+      around.push([x, y, z0], [x, y, z1]);
+    }
+    cast(ox, oy, around, true);
+    return;
+  }
 
   const gradient = ctx.createLinearGradient(px - rx, 0, px + rx, 0);
   gradient.addColorStop(0, ink(shade(color, 0.92)));
@@ -381,6 +547,15 @@ export function orientedBox(
     [-dy, dx],
   ];
 
+  if (casting) {
+    cast(
+      0,
+      0,
+      [z0, z1].flatMap((z) => corners.map(([x, y]): Point3 => [x, y, z])),
+      true
+    );
+    return;
+  }
   if (z1 > z0) {
     for (let i = 0; i < 4; i++) {
       const [nx, ny] = normals[i];

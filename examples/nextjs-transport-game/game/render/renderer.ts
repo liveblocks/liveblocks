@@ -61,8 +61,11 @@ import {
   WATER,
   type World,
 } from "../world";
+import { type Bounds, Effects } from "./effects";
 import {
   box,
+  cast,
+  castShadows,
   type Ctx,
   gableRoof,
   HALF_H,
@@ -81,6 +84,9 @@ import {
   type CanvasFactory,
   createSprites,
   type Sprite,
+  shadowDrop,
+  shadowImage,
+  shadowReach,
   spriteImage,
   spriteScale,
 } from "./sprites";
@@ -177,6 +183,10 @@ type StaticItem = {
   block: Block;
 };
 
+// How many pixels the picture of all shadows has for every pixel of the
+// page, and how dark a shadow is
+const SHADOW_DETAIL = 0.6;
+const SHADOW_ALPHA = 0.5;
 // How solid buildings and trees are in x-ray mode
 const XRAY_ALPHA = 0.22;
 // How dark it is past the edges of the map, next to the water on it
@@ -471,6 +481,29 @@ function drawBridge(
   const far = 0.5 - half;
   const rising = low === WEST || low === NORTH;
   const concrete = "#a9a59b";
+  // The shadow of the deck, or of the ramp: nothing else of a bridge is a
+  // shape that has one, but for its piers
+  const high = rising ? 1 : 0;
+  cast(
+    0,
+    0,
+    low === undefined
+      ? [BRIDGE_HEIGHT - BRIDGE_THICKNESS, BRIDGE_HEIGHT].flatMap((z) => [
+          at(0, far, z),
+          at(1, far, z),
+          at(1, near, z),
+          at(0, near, z),
+        ])
+      : [
+          at(0, far, 0),
+          at(1, far, 0),
+          at(1, near, 0),
+          at(0, near, 0),
+          at(high, far, BRIDGE_HEIGHT),
+          at(high, near, BRIDGE_HEIGHT),
+        ],
+    true
+  );
   // How far the tile goes on under the next one: a pixel and a half. The
   // last tile of a bridge is the ramp down from it.
   const overlap =
@@ -536,7 +569,6 @@ function drawBridge(
     }
     outline(ctx);
   } else {
-    const high = rising ? 1 : 0;
     ctx.beginPath();
     ctx.moveTo(...corner(high, BRIDGE_HEIGHT));
     ctx.lineTo(...corner(1 - high, 0));
@@ -806,6 +838,13 @@ export class Renderer {
   // Small pictures of the main view and of a second view, for themes that
   // draw the map with big pixels
   private readonly small: (HTMLCanvasElement | null)[] = [null, null];
+  // For themes with sunlight: what they paint over the map, a picture of
+  // all the shadows in each of the two views, and a canvas that nobody
+  // looks at, for what is drawn while shadows are cast
+  private effects: Effects | null = null;
+  private water: { water: Path2D; shore: Path2D } | null = null;
+  private readonly shadows: (HTMLCanvasElement | null)[] = [null, null];
+  private unseen: Ctx | null = null;
   private readonly sprites: ReturnType<typeof createSprites>;
   private statics: StaticItem[] = [];
   private labels: Label[] = [];
@@ -962,7 +1001,8 @@ export class Renderer {
           camera,
           scene,
           time,
-          secondary
+          secondary,
+          now
         );
         reduceColors(small, smallWidth, smallHeight);
         ctx.setTransform(dpr * pixel, 0, 0, dpr * pixel, 0, 0);
@@ -972,7 +1012,7 @@ export class Renderer {
         ctx.imageSmoothingEnabled = true;
       }
     } else {
-      this.drawMap(ctx, viewport, camera, scene, time, secondary);
+      this.drawMap(ctx, viewport, camera, scene, time, secondary, now);
     }
     if (secondary) {
       return;
@@ -1002,10 +1042,17 @@ export class Renderer {
     camera: Camera,
     scene: Scene,
     time: number,
-    secondary: boolean
+    secondary: boolean,
+    now: number
   ) {
     const { width, height, dpr } = viewport;
     const { zoom } = camera;
+    // Water and clouds move by the clock on the wall, also when the game is
+    // paused
+    const seconds = (now % 3_600_000) / 1000;
+    const effects = currentTheme().sunlight
+      ? (this.effects ??= new Effects(this.createCanvas))
+      : null;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     // Past the edges of the map it is darker than its water, so that it
@@ -1036,21 +1083,57 @@ export class Renderer {
     const right = camera.x + width / 2 / zoom;
     const top = camera.y - height / 2 / zoom;
     const bottom = camera.y + height / 2 / zoom;
+    const bounds = { left, right, top, bottom };
 
+    if (effects) {
+      const { water, shore } = (this.water ??= this.findWater());
+      this.onWater(
+        ctx,
+        water,
+        () => effects.water(ctx, bounds, seconds),
+        () => effects.shore(ctx, shore, seconds)
+      );
+    }
     this.drawTerrain(ctx, zoom, dpr, left, right, top, bottom);
-    this.drawCanals(ctx, scene.network);
+    effects?.ground(ctx, bounds);
+    this.drawCanals(
+      ctx,
+      scene.network,
+      effects && (() => effects.water(ctx, bounds, seconds))
+    );
 
     this.drawStationPads(ctx, scene);
-    const { dynamics, underBridges, flying } = this.collectDynamics(
+    const { dynamics, underBridges, flying, drawOn } = this.collectDynamics(
       ctx,
       scene,
       time
     );
     const airports = this.airportTiles(scene.stations);
+    // Trees disappear when something is built on their tile
+    const cleared = (tile: number) =>
+      tile >= 0 &&
+      (scene.network.road[tile] > 0 ||
+        scene.network.rail[tile] > 0 ||
+        scene.network.canal[tile] > 0 ||
+        scene.network.depots.has(tile) ||
+        scene.network.bridges.has(tile) ||
+        airports.has(tile));
     for (const ship of underBridges) {
       ship.draw();
     }
     this.drawTracks(ctx, scene.network);
+    if (effects) {
+      this.drawShadows(
+        ctx,
+        viewport,
+        camera,
+        bounds,
+        [...underBridges, ...dynamics],
+        drawOn,
+        cleared,
+        secondary
+      );
+    }
 
     // Buildings, trees, stations and vehicles, from the back of the map to
     // the front, so that things closer to the camera cover what's behind
@@ -1095,13 +1178,7 @@ export class Renderer {
           item.y > bottom ||
           item.x + sprite.width < left ||
           item.y + sprite.height < top ||
-          (item.tile >= 0 &&
-            (scene.network.road[item.tile] ||
-              scene.network.rail[item.tile] ||
-              scene.network.canal[item.tile] ||
-              scene.network.depots.has(item.tile) ||
-              scene.network.bridges.has(item.tile) ||
-              airports.has(item.tile)));
+          cleared(item.tile);
         if (!hidden) {
           release(item.depth, item.block);
           if (scene.xray) {
@@ -1127,6 +1204,166 @@ export class Renderer {
     for (let index = 0; index < waiting; index++) {
       flying[index].draw();
     }
+    if (effects) {
+      effects.clouds(ctx, bounds, seconds);
+      effects.finish(ctx, viewport, secondary);
+    }
+  }
+
+  // All the water of the map that isn't a canal, as squares on the grid of
+  // tiles, and the lines where it meets the land
+  private findWater() {
+    const { size, terrain } = this.world;
+    const wet = (x: number, y: number) =>
+      x < 0 ||
+      y < 0 ||
+      x >= size ||
+      y >= size ||
+      terrain[y * size + x] === WATER;
+    const water = new Path2D();
+    const shore = new Path2D();
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (!wet(x, y)) {
+          continue;
+        }
+        if (!wet(x, y - 1)) {
+          shore.moveTo(x, y);
+          shore.lineTo(x + 1, y);
+        }
+        if (!wet(x, y + 1)) {
+          shore.moveTo(x, y + 1);
+          shore.lineTo(x + 1, y + 1);
+        }
+        if (!wet(x - 1, y)) {
+          shore.moveTo(x, y);
+          shore.lineTo(x, y + 1);
+        }
+        if (!wet(x + 1, y)) {
+          shore.moveTo(x + 1, y);
+          shore.lineTo(x + 1, y + 1);
+        }
+        if (!wet(x - 1, y) || x === 0) {
+          let to = x;
+          while (wet(to + 1, y) && to + 1 < size) {
+            to++;
+          }
+          water.rect(x, y, to + 1 - x, 1);
+        }
+      }
+    }
+    return { water, shore };
+  }
+
+  // Paints only where there is water: `where` is on the grid of tiles, and
+  // so is what `onTiles` paints
+  private onWater(
+    ctx: Ctx,
+    where: Path2D,
+    paint: () => void,
+    onTiles?: () => void
+  ) {
+    ctx.save();
+    ctx.transform(HALF_W, HALF_H, -HALF_W, HALF_H, 0, 0);
+    ctx.clip(where);
+    onTiles?.();
+    // Back to the pixels of the map
+    ctx.transform(
+      0.5 / HALF_W,
+      -0.5 / HALF_W,
+      0.5 / HALF_H,
+      0.5 / HALF_H,
+      0,
+      0
+    );
+    paint();
+    ctx.restore();
+  }
+
+  // The shadows of everything that stands on the map, in themes with
+  // sunlight. They are all drawn into one picture, which is then laid over
+  // the ground: where two shadows fall on the same spot, it isn't darker
+  // than in one. The picture has fewer pixels than the screen, which makes
+  // the edges of shadows soft.
+  private drawShadows(
+    ctx: Ctx,
+    viewport: Viewport,
+    camera: Camera,
+    bounds: Bounds,
+    items: DynamicItem[],
+    drawOn: (ctx: Ctx) => void,
+    cleared: (tile: number) => boolean,
+    secondary: boolean
+  ) {
+    const { width, height, dpr } = viewport;
+    const { zoom } = camera;
+    const picture = (this.shadows[secondary ? 1 : 0] ??= this.createCanvas(
+      1,
+      1
+    ));
+    const pictureWidth = Math.ceil(width * SHADOW_DETAIL);
+    const pictureHeight = Math.ceil(height * SHADOW_DETAIL);
+    if (pictureWidth < 1 || pictureHeight < 1) {
+      return;
+    }
+    if (picture.width !== pictureWidth || picture.height !== pictureHeight) {
+      picture.width = pictureWidth;
+      picture.height = pictureHeight;
+    }
+    const onto = picture.getContext("2d");
+    const unseen = (this.unseen ??= this.createCanvas(1, 1).getContext("2d"));
+    if (!onto || !unseen) {
+      return;
+    }
+    onto.setTransform(1, 0, 0, 1, 0, 0);
+    onto.clearRect(0, 0, pictureWidth, pictureHeight);
+    onto.setTransform(
+      SHADOW_DETAIL * zoom,
+      0,
+      0,
+      SHADOW_DETAIL * zoom,
+      SHADOW_DETAIL * (width / 2 - camera.x * zoom),
+      SHADOW_DETAIL * (height / 2 - camera.y * zoom)
+    );
+
+    // Buildings and trees have a picture of their shadow
+    for (const item of this.statics) {
+      const { sprite } = item;
+      if (
+        item.x > bounds.right ||
+        item.y > bounds.bottom ||
+        item.x + sprite.width + shadowReach(sprite) < bounds.left ||
+        item.y + sprite.height + shadowDrop(sprite) < bounds.top ||
+        cleared(item.tile)
+      ) {
+        continue;
+      }
+      onto.drawImage(
+        shadowImage(sprite, this.createCanvas, unseen),
+        item.x,
+        item.y
+      );
+    }
+    // Everything else is drawn once more, as its shadow
+    drawOn(unseen);
+    castShadows(onto, () => {
+      for (const item of items) {
+        item.draw();
+      }
+    });
+    drawOn(ctx);
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = SHADOW_ALPHA;
+    ctx.drawImage(
+      picture,
+      0,
+      0,
+      pictureWidth / SHADOW_DETAIL,
+      pictureHeight / SHADOW_DETAIL
+    );
+    ctx.restore();
   }
 
   private drawTerrain(
@@ -1312,7 +1549,13 @@ export class Renderer {
   }
 
   // Canals are part of the ground, like the water they are filled with
-  private drawCanals(ctx: Ctx, network: Network) {
+  private drawCanals(
+    ctx: Ctx,
+    network: Network,
+    // Paints what moves on the water of themes that have that, over all
+    // that is on screen
+    effects: (() => void) | null
+  ) {
     if (this.trackNetwork !== network) {
       this.rebuildTracks(network);
     }
@@ -1320,6 +1563,12 @@ export class Renderer {
     ctx.transform(HALF_W, HALF_H, -HALF_W, HALF_H, 0, 0);
     ctx.fillStyle = ink(LOOKS[this.world.climate].water);
     ctx.fill(this.canalPath);
+    ctx.restore();
+    if (effects) {
+      this.onWater(ctx, this.canalPath, effects);
+    }
+    ctx.save();
+    ctx.transform(HALF_W, HALF_H, -HALF_W, HALF_H, 0, 0);
     ctx.fillStyle = ink("#6f757c");
     ctx.fill(this.canalWallPath);
     ctx.lineWidth = 0.07;
@@ -1497,8 +1746,14 @@ export class Renderer {
     return this.airports;
   }
 
-  private collectDynamics(ctx: Ctx, scene: Scene, now: number) {
+  private collectDynamics(first: Ctx, scene: Scene, now: number) {
     const { size } = this.world;
+    // Everything is drawn on this canvas, at the time that it is drawn:
+    // `drawOn` changes it, for drawing it all a second time somewhere else
+    let ctx = first;
+    const drawOn = (next: Ctx) => {
+      ctx = next;
+    };
     const dynamics: DynamicItem[] = [];
     // Planes and their shadows, which are drawn behind what hides them
     const flying: Aloft[] = [];
@@ -1793,7 +2048,7 @@ export class Renderer {
 
     dynamics.sort((a, b) => a.depth - b.depth);
     flying.sort((a, b) => a.depth - b.depth);
-    return { dynamics, underBridges, flying };
+    return { dynamics, underBridges, flying, drawOn };
   }
 
   // Which side of a water tile the land is on. A dock's pier goes there.
@@ -3153,7 +3408,10 @@ function shadow(
   length: number,
   width: number
 ) {
-  orientedBox(ctx, x, y, dx, dy, length, width, 0, 0, "rgba(0, 0, 0, 0.22)");
+  // Where the sun shines, a vehicle has the shadow of its shape
+  if (!currentTheme().sunlight) {
+    orientedBox(ctx, x, y, dx, dy, length, width, 0, 0, "rgba(0, 0, 0, 0.22)");
+  }
 }
 
 // How long each kind of road vehicle is, in tiles

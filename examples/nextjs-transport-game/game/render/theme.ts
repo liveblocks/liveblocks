@@ -23,6 +23,9 @@ export type Theme = {
   // How many screen pixels wide each pixel of the map is, when it's more
   // than one. The picture is then also reduced to a few colors.
   pixel: number;
+  // The map is lit by a low sun: things cast shadows on the ground, the
+  // water moves and glitters, clouds drift over, and what is bright glows
+  sunlight: boolean;
 };
 
 const luminance = ([red, green, blue]: Rgb) =>
@@ -47,6 +50,7 @@ const PLAIN = {
   grid: null,
   lights: null,
   pixel: 1,
+  sunlight: false,
 };
 
 export const THEMES: Theme[] = [
@@ -55,6 +59,35 @@ export const THEMES: Theme[] = [
     id: "classic",
     name: "Classic",
     description: "Bright and clear, the way the game was first drawn",
+  },
+  {
+    ...PLAIN,
+    id: "shaders",
+    name: "Shaders",
+    description:
+      "A low sun: long shadows, glittering water and a glow on what is bright",
+    color: (color) => {
+      const light = luminance(color) / 255;
+      if (color[2] - color[0] > 60 && color[2] > color[1]) {
+        // Water is deep, and takes its color from the sky
+        return mix(color, [26, 98, 152], 0.6);
+      }
+      // Richer colors, and more of a difference between light and dark.
+      // Leaves and grass are deep, not bright.
+      const leafy = color[1] > color[0] && color[1] > color[2] ? 0.9 : 1;
+      const [red, green, blue] = mix(gray(color), color, 1.16).map(
+        (value) => (128 + (value - 128) * 1.1) * leafy
+      );
+      // What is light is warm, what is dark is cool
+      return [
+        red * (0.94 + 0.12 * light) + 6 * light,
+        green * (0.95 + 0.05 * light) + 2 * light,
+        blue * (1.08 - 0.22 * light) + 6 * (1 - light),
+      ];
+    },
+    lights: "#ffe9a6",
+    grid: "rgba(20, 30, 20, 0.035)",
+    sunlight: true,
   },
   {
     ...PLAIN,
@@ -136,6 +169,12 @@ export const THEMES: Theme[] = [
 // many places for that.
 let theme = THEMES[0];
 let inks = new Map<string, string>();
+// While shadows are drawn, everything is painted in the one color of shadows
+let silhouette: string | null = null;
+
+export function paintSilhouettes(color: string | null) {
+  silhouette = color;
+}
 
 export function currentTheme() {
   return theme;
@@ -182,6 +221,9 @@ export function themeColor(theme: Theme, color: string) {
 // is part of the map is painted through this. Labels and markers aren't:
 // they look the same in every theme.
 export function ink(color: string) {
+  if (silhouette) {
+    return silhouette;
+  }
   if (!theme.color) {
     return color;
   }
@@ -196,7 +238,7 @@ export function ink(color: string) {
 // Draws a line around the shape that was just filled, in themes that
 // outline things
 export function outline(ctx: CanvasRenderingContext2D) {
-  if (theme.outline) {
+  if (theme.outline && !silhouette) {
     // Put back what was changed, as whoever filled the shape may be about
     // to draw lines of their own
     const { strokeStyle, lineWidth, lineJoin } = ctx;
