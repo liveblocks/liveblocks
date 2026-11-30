@@ -3483,6 +3483,114 @@ const ROAD_LENGTHS: Record<string, number> = {
   titan: 0.44,
   sprinter: 0.33,
 };
+// A coach is longer than the truck of its model, and a double-decker
+// shorter
+const BUS_LENGTHS: Record<string, number> = {
+  ...ROAD_LENGTHS,
+  sprinter: 0.37,
+  titan: 0.4,
+};
+const BUS_GLASS = "#34495e";
+const BUS_TINTED = "#1f2b38";
+const BUS_WHITE = "#f4f4f5";
+
+// A block of a vehicle, `along` tiles ahead of its middle
+type VehiclePart = (
+  along: number,
+  length: number,
+  width: number,
+  z0: number,
+  z1: number,
+  side: string,
+  top?: string
+) => void;
+
+// The four buses. Each is put together from its back to its front, and
+// whichever of the two is further from the camera goes first.
+const BUSES: Record<
+  string,
+  (part: VehiclePart, length: number, color: string) => (() => void)[]
+> = {
+  // A little bus with its engine out in front under a bonnet, and the
+  // luggage up on the roof
+  cub: (part, length, color) => {
+    const bonnet = 0.075;
+    const cabin = length - bonnet;
+    const cabinAt = -bonnet / 2;
+    return [
+      () => {
+        part(cabinAt, cabin, 0.16, 1.5, 4.6, color);
+        part(cabinAt, cabin - 0.01, 0.15, 4.6, 7.2, BUS_GLASS);
+        part(cabinAt, cabin, 0.16, 7.2, 8.2, shade(color, 0.9), BUS_WHITE);
+        part(cabinAt - 0.02, cabin - 0.09, 0.11, 8.2, 8.6, "#7b828a");
+        part(cabinAt - 0.045, 0.05, 0.09, 8.6, 9.8, "#8a6642", "#a67c52");
+        part(cabinAt + 0.015, 0.04, 0.07, 8.6, 9.4, "#4f6b52", "#64866a");
+      },
+      () => {
+        const at = length / 2 - bonnet / 2;
+        part(at, bonnet, 0.14, 1.5, 4.2, color, shade(color, 1.15));
+        part(at + 0.03, 0.02, 0.1, 2.2, 3.6, "#d8dde2");
+      },
+    ];
+  },
+  // A city bus: a long box with a flat front, a stripe under its windows,
+  // its number over the windscreen and the air conditioning on the roof
+  hauler: (part, length, color) => [
+    () => {
+      part(0, length, 0.16, 1.5, 4.2, color);
+      part(0, length, 0.16, 4.2, 4.9, BUS_WHITE);
+      part(0, length - 0.01, 0.15, 4.9, 7.6, BUS_GLASS);
+      part(0, length, 0.16, 7.6, 8.6, color, BUS_WHITE);
+      part(-0.07, 0.12, 0.1, 8.6, 9.6, "#aab1b9", "#cfd5db");
+      part(0.09, 0.05, 0.08, 8.6, 9.1, "#aab1b9", "#cfd5db");
+    },
+    () => {
+      const at = length / 2 - 0.008;
+      part(at, 0.02, 0.145, 3, 6.5, BUS_TINTED);
+      part(at, 0.02, 0.145, 6.5, 7.6, "#f2c14b");
+    },
+  ],
+  // A coach: low and sleek, with dark glass all the way round, a nose that
+  // slopes down to the road and a fin over its engine at the back
+  sprinter: (part, length, color) => {
+    const nose = 0.09;
+    const body = length - nose;
+    const bodyAt = -nose / 2;
+    return [
+      () => {
+        part(bodyAt, body, 0.155, 1, 3.4, color);
+        part(bodyAt, body, 0.155, 3.4, 4.1, BUS_WHITE);
+        part(bodyAt, body - 0.01, 0.145, 4.1, 6.4, BUS_TINTED);
+        part(bodyAt, body, 0.155, 6.4, 7.2, color, shade(color, 1.1));
+        part(bodyAt + 0.01, body - 0.1, 0.07, 7.2, 7.5, "#22303f", "#5d7890");
+        part(bodyAt - body / 2 + 0.035, 0.05, 0.155, 7.2, 8.4, color);
+      },
+      () => {
+        const at = length / 2 - nose / 2;
+        part(at - 0.02, 0.05, 0.15, 1, 5.4, BUS_TINTED, "#4a627a");
+        part(at + 0.025, 0.04, 0.145, 1, 3.4, color, shade(color, 1.15));
+      },
+    ];
+  },
+  // A double-decker: two rows of windows, one above the other
+  titan: (part, length, color) => [
+    () => {
+      part(0, length, 0.165, 1.5, 3.9, color);
+      part(0, length - 0.01, 0.155, 3.9, 6, BUS_GLASS);
+      part(0, length, 0.165, 6, 6.6, "#f3e3b3");
+      part(0, length, 0.165, 6.6, 7.9, color);
+      part(0, length - 0.01, 0.155, 7.9, 10, BUS_GLASS);
+      part(0, length, 0.165, 10, 11, color, shade(color, 1.12));
+      part(0, length - 0.08, 0.1, 11, 11.3, BUS_WHITE);
+    },
+    () => {
+      const at = length / 2 - 0.008;
+      part(at, 0.02, 0.15, 2.8, 6, BUS_TINTED);
+      part(at, 0.02, 0.15, 6.6, 7.6, "#f2c14b");
+      part(at, 0.02, 0.15, 7.9, 10, BUS_TINTED);
+    },
+  ],
+};
 
 function drawRoadVehicle(
   ctx: Ctx,
@@ -3495,65 +3603,35 @@ function drawRoadVehicle(
   cargo: Cargo | null,
   model: string
 ) {
-  const length = ROAD_LENGTHS[model] ?? 0.36;
+  const length =
+    (passengers ? BUS_LENGTHS[model] : ROAD_LENGTHS[model]) ?? 0.36;
   const tall = model === "titan" ? 1.5 : 0;
   shadow(ctx, x, y, dx, dy, length + 0.04, 0.2);
 
-  if (model === "sprinter") {
-    const part = (
-      along: number,
-      len: number,
-      width: number,
-      z0: number,
-      z1: number,
-      side: string,
-      top = side
-    ) =>
-      orientedBox(
-        ctx,
-        x + dx * along,
-        y + dy * along,
-        dx,
-        dy,
-        len,
-        width,
-        z0,
-        z1,
-        side,
-        top
-      );
+  const part: VehiclePart = (along, len, width, z0, z1, side, top = side) =>
+    orientedBox(
+      ctx,
+      x + dx * along,
+      y + dy * along,
+      dx,
+      dy,
+      len,
+      width,
+      z0,
+      z1,
+      side,
+      top
+    );
 
-    if (passengers) {
-      const bodyAt = -0.02;
-      const noseAt = length / 2 - 0.07;
-      const roof = shade(color, 0.92);
-      const drawBody = () => {
-        part(bodyAt, length - 0.1, 0.15, 1, 6, color);
-        part(bodyAt, length - 0.12, 0.14, 6, 7.5, "#dbe4ec", roof);
-        part(bodyAt, length - 0.14, 0.12, 7.2, 7.6, "#f4f4f5");
-      };
-      const drawNose = () => {
-        part(noseAt, 0.07, 0.13, 0.8, 4.5, color, "#e8edf2");
-        part(
-          noseAt + 0.03,
-          0.05,
-          0.11,
-          2.5,
-          5.5,
-          "#22303f",
-          shade(color, 0.85)
-        );
-      };
-      if (dx + dy > 0) {
-        drawNose();
-        drawBody();
-      } else {
-        drawBody();
-        drawNose();
-      }
-      return;
+  if (passengers) {
+    const parts = (BUSES[model] ?? BUSES.hauler)(part, length, color);
+    for (const draw of dx + dy > 0 ? parts : parts.reverse()) {
+      draw();
     }
+    return;
+  }
 
+  if (model === "sprinter") {
     const load = cargoColor(cargo);
     const cabLength = 0.1;
     const bedLength = length - cabLength;
@@ -3577,24 +3655,6 @@ function drawRoadVehicle(
       cab();
       bed();
     }
-    return;
-  }
-
-  if (passengers) {
-    orientedBox(ctx, x, y, dx, dy, length, 0.16, 1.5, 7, color);
-    orientedBox(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      length - 0.02,
-      0.15,
-      7,
-      9 + tall,
-      "#dbe4ec",
-      "#f4f4f5"
-    );
     return;
   }
 
