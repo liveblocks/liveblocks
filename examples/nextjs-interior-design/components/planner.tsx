@@ -12,6 +12,13 @@ import { Header } from "./header";
 import { Inspector } from "./inspector";
 import { Sidebar } from "./sidebar";
 import { Toolbar } from "./toolbar";
+import {
+  createDrawerController,
+  Drawer,
+  DrawerBackdrop,
+  DrawerContent,
+  DrawerTitle,
+} from "./ui/drawer";
 
 /**
  * The whole editor for one plan. The plan itself (rooms, doors and windows,
@@ -126,6 +133,28 @@ export function Planner({
   );
   const getZoom = useCallback(() => canvasRef.current?.getZoom() ?? 1, []);
 
+  // On a phone the sidebar is in a sheet, opened from a button next to the
+  // tools. Picking a piece or a plan there closes it, to show the result.
+  const [library] = useState(() => createDrawerController());
+  const handleAddFromSheet = useCallback(
+    (type: FurnitureType) => {
+      canvasRef.current?.addFurniture(type);
+      library.close();
+    },
+    [library]
+  );
+  const handlePlanChangeFromSheet = useCallback(
+    (planId: string) => {
+      onPlanChange(planId);
+      library.close();
+    },
+    [onPlanChange, library]
+  );
+  const handleCreatePlanFromSheet = useCallback(() => {
+    onCreatePlan();
+    library.close();
+  }, [onCreatePlan, library]);
+
   return (
     <div className="flex h-dvh overflow-hidden bg-canvas text-ink sm:gap-1.5 sm:p-1.5">
       <Sidebar
@@ -164,7 +193,11 @@ export function Planner({
             unit={unit}
             showDimensions={showDimensions}
           >
-            <Toolbar tool={tool} onToolChange={handleToolChange} />
+            <Toolbar
+              tool={tool}
+              onToolChange={handleToolChange}
+              library={library}
+            />
             {selection ? (
               <Inspector
                 selection={selection}
@@ -179,6 +212,34 @@ export function Planner({
           </Canvas>
         </div>
       </main>
+
+      <Drawer controller={library}>
+        <DrawerBackdrop />
+        <DrawerContent
+          // Focus the sheet itself rather than the search field, which
+          // would bring up the keyboard.
+          initialFocus="content"
+          className="h-[85dvh]"
+        >
+          <div
+            className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-line-strong"
+            aria-hidden
+          />
+          <DrawerTitle className="sr-only">Furniture and plans</DrawerTitle>
+          <Sidebar
+            sheet
+            className="min-h-0 w-full flex-1 lg:w-full"
+            plan={plan}
+            plans={plans}
+            onPlanChange={handlePlanChangeFromSheet}
+            onCreatePlan={handleCreatePlanFromSheet}
+            unit={unit}
+            onAddFurniture={handleAddFromSheet}
+            onDropFurniture={handleDropFurniture}
+            getZoom={getZoom}
+          />
+        </DrawerContent>
+      </Drawer>
     </div>
   );
 }

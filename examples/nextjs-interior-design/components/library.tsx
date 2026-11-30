@@ -17,6 +17,7 @@ import {
   type CatalogItem,
   type FurnitureType,
 } from "@/lib/catalog";
+import { cn } from "@/lib/utils";
 import { FurnitureSymbol } from "./canvas/symbols";
 import { Input, InputGroup } from "./ui/input";
 
@@ -30,6 +31,9 @@ type LibraryProps = {
   onDrop: (type: FurnitureType, clientX: number, clientY: number) => void;
   // The plan's current zoom, so the dragged piece is shown at its real size.
   getZoom: () => number;
+  // In the sheet that holds the library on a phone, where the plan is out
+  // of reach: pieces are tapped rather than dragged out.
+  sheet?: boolean;
 };
 
 // The piece being dragged out, as it will look on the plan.
@@ -43,6 +47,7 @@ export const Library = memo(function Library({
   onAdd,
   onDrop,
   getZoom,
+  sheet = false,
 }: LibraryProps) {
   const [query, setQuery] = useState("");
   const [ghost, setGhost] = useState<Ghost | null>(null);
@@ -136,16 +141,28 @@ export const Library = memo(function Library({
             <h3 className="px-1 pt-3.5 pb-1.5 text-[11px] font-medium tracking-wide text-ink-muted uppercase">
               {category.name}
             </h3>
-            <div className="grid grid-cols-2 gap-1 lg:grid-cols-3">
+            <div
+              className={cn(
+                "grid gap-1",
+                sheet ? "grid-cols-3" : "grid-cols-2 lg:grid-cols-3"
+              )}
+            >
               {category.items.map((item) => (
                 <Button
                   key={item.type}
                   title={`${item.name} · ${item.width} × ${item.depth} cm`}
-                  onPointerDown={(event) => handlePointerDown(event, item)}
+                  onPointerDown={
+                    sheet
+                      ? undefined
+                      : (event) => handlePointerDown(event, item)
+                  }
                   // A drag swallows the click it ends with, so this is a
                   // plain click, or Enter or Space on the tile.
                   onClick={() => onAdd(item.type)}
-                  className="group flex cursor-grab flex-col items-center gap-1 rounded-md border border-transparent px-1 pt-2 pb-1.5 transition-colors select-none hover:border-line hover:bg-surface focus-visible:border-line-strong focus-visible:bg-surface focus-visible:outline-none active:cursor-grabbing"
+                  className={cn(
+                    "group flex flex-col items-center gap-1 rounded-md border border-transparent px-1 pt-2 pb-1.5 transition-colors select-none hover:border-line hover:bg-surface focus-visible:border-line-strong focus-visible:bg-surface focus-visible:outline-none",
+                    !sheet && "cursor-grab active:cursor-grabbing"
+                  )}
                 >
                   <Thumbnail item={item} />
                   <span className="w-full truncate text-center text-[11px] leading-tight text-ink-secondary group-hover:text-ink">

@@ -33,6 +33,8 @@ type SidebarProps = {
     clientY: number
   ) => void;
   getZoom: () => number;
+  // Shown in the sheet that stands in for the column on a phone.
+  sheet?: boolean;
   className?: string;
 };
 
@@ -49,6 +51,7 @@ export const Sidebar = memo(function Sidebar({
   onAddFurniture,
   onDropFurniture,
   getZoom,
+  sheet,
   className,
 }: SidebarProps) {
   const self = useSelf();
@@ -71,6 +74,7 @@ export const Sidebar = memo(function Sidebar({
         onAdd={onAddFurniture}
         onDrop={onDropFurniture}
         getZoom={getZoom}
+        sheet={sheet}
       />
 
       <div className="flex items-center gap-2.5 border-t border-line px-3 py-3">
