@@ -72,7 +72,7 @@ const SHADOW = "#10183a";
 export const SHADOW_ALPHA = 0.5;
 // How far the edge of a shadow is spread out, in world pixels: an edge is
 // neither a hard line nor a blur
-export const SHADOW_SOFT = 1;
+export const SHADOW_SOFT = 0.6;
 
 // Where the copies of a picture go that add up to that picture with soft
 // edges: this many times as far from the middle as the edges are spread out
