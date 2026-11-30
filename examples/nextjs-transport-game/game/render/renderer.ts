@@ -93,7 +93,14 @@ import {
   HANGAR_TOP,
 } from "./aircraft";
 import { LOOKS } from "./looks";
-import { currentTheme, ink, reduceColors, type Theme } from "./theme";
+import {
+  currentTheme,
+  ink,
+  outline,
+  parseColor,
+  reduceColors,
+  type Theme,
+} from "./theme";
 
 export type Camera = {
   // World position at the center of the screen
@@ -394,8 +401,60 @@ function bridgeLift(
   );
 }
 
+// The railing along both sides of a bridge: what is left to see of the
+// widest layer of its deck, under the road or railway
+const RAILING = "#6c7078";
+
+// The solid strokes of a track that lie on top of each other, as the bands
+// of color that are left to see of them: how far each reaches from the
+// middle of the track, in tiles
+type Band = { reach: number; color: readonly number[] };
+function bandsOf(strokes: readonly Stroke[]) {
+  const bands: Band[] = [];
+  let reach = 0;
+  for (let index = strokes.length - 1; index >= 0; index--) {
+    const [width, color] = strokes[index];
+    const parsed = parseColor(ink(color));
+    if (parsed && width / 2 > reach) {
+      reach = width / 2;
+      bands.push({ reach, color: parsed });
+    }
+  }
+  return bands;
+}
+
+// The color of those bands at `place` tiles from the middle, as a pixel
+// that is `pixel` tiles wide shows it: a mix of the bands that it covers
+function bandColor(bands: readonly Band[], place: number, pixel: number) {
+  const from = place - pixel / 2;
+  const to = place + pixel / 2;
+  const mixed = [0, 0, 0];
+  let inner = 0;
+  bands.forEach(({ reach, color }, index) => {
+    // The widest band goes on past its edge: the fill ends there
+    const outer = index === bands.length - 1 ? Infinity : reach;
+    const share =
+      (Math.max(0, Math.min(to, outer) - Math.max(from, inner)) +
+        Math.max(0, Math.min(to, -inner) - Math.max(from, -outer))) /
+      pixel;
+    for (let channel = 0; channel < 3; channel++) {
+      mixed[channel] += color[channel] * share;
+    }
+    inner = reach;
+  });
+  return `rgb(${mixed.map(Math.round).join(", ")})`;
+}
+
 // One tile of a bridge: a deck, on a pier where there is room for one, or a
-// ramp up to it, with its road or railway on top
+// ramp up to it, with its road or railway on top.
+//
+// The tiles of a bridge are drawn one by one, as other things come between
+// them, and still have to look like one piece. Two things that are drawn
+// side by side leave a faint line between them, as the pixels on the line
+// are part of both, and each lets some of what is under it through. So
+// every tile goes on a little under the next one, which is drawn after it,
+// and no part of a tile is painted in layers, of which the lower ones would
+// show where it ends.
 function drawBridge(
   ctx: Ctx,
   x: number,
@@ -411,11 +470,16 @@ function drawBridge(
   const near = 0.5 + half;
   const far = 0.5 - half;
   const rising = low === WEST || low === NORTH;
-  const heightAt = (along: number) =>
-    low === undefined
-      ? BRIDGE_HEIGHT
-      : BRIDGE_HEIGHT * (rising ? along : 1 - along);
   const concrete = "#a9a59b";
+  // How far the tile goes on under the next one: a pixel and a half. The
+  // last tile of a bridge is the ramp down from it.
+  const overlap =
+    low === undefined || rising
+      ? Math.min(
+          0.25,
+          1.5 / (Math.hypot(HALF_W, HALF_H) * ctx.getTransform().a)
+        )
+      : 0;
 
   if (low === undefined && pier) {
     box(
@@ -445,20 +509,52 @@ function drawBridge(
     );
   }
   // The side that faces the camera: of the deck, or of all of a ramp
-  const foot = (along: number) =>
-    low === undefined ? heightAt(along) - BRIDGE_THICKNESS : 0;
-  quad(
-    ctx,
-    0,
-    0,
-    [
-      at(0, near, heightAt(0)),
-      at(1, near, heightAt(1)),
-      at(1, near, foot(1)),
-      at(0, near, foot(0)),
-    ],
-    shade(concrete, alongX ? 0.84 : 0.72)
-  );
+  const side = shade(concrete, alongX ? 0.84 : 0.72);
+  const foot = BRIDGE_HEIGHT - BRIDGE_THICKNESS;
+  const corner = (along: number, z: number) => {
+    const [cornerX, cornerY] = at(along, near, 0);
+    return [worldX(cornerX, cornerY), worldY(cornerX, cornerY) - z] as const;
+  };
+  // A stretch of the side of a deck. The lines of themes that outline things
+  // aren't drawn around it: they would be where two tiles meet.
+  const deckSide = (from: number, to: number) => {
+    ctx.beginPath();
+    ctx.moveTo(...corner(from, BRIDGE_HEIGHT));
+    ctx.lineTo(...corner(to, BRIDGE_HEIGHT));
+    ctx.lineTo(...corner(to, foot));
+    ctx.lineTo(...corner(from, foot));
+    ctx.fillStyle = ink(side);
+    ctx.fill();
+  };
+  if (low === undefined) {
+    deckSide(0, 1 + overlap);
+    // Those lines run along the top and the bottom of the side instead
+    ctx.beginPath();
+    for (const z of [BRIDGE_HEIGHT, foot]) {
+      ctx.moveTo(...corner(0, z));
+      ctx.lineTo(...corner(1, z));
+    }
+    outline(ctx);
+  } else {
+    const high = rising ? 1 : 0;
+    ctx.beginPath();
+    ctx.moveTo(...corner(high, BRIDGE_HEIGHT));
+    ctx.lineTo(...corner(1 - high, 0));
+    ctx.lineTo(...corner(high, 0));
+    ctx.fillStyle = ink(side);
+    ctx.fill();
+    // And all around the side of a ramp, but for where that of the deck
+    // goes on
+    ctx.beginPath();
+    ctx.moveTo(...corner(high, foot));
+    ctx.lineTo(...corner(high, 0));
+    ctx.lineTo(...corner(1 - high, 0));
+    ctx.lineTo(...corner(high, BRIDGE_HEIGHT));
+    outline(ctx);
+    if (rising) {
+      deckSide(1 - overlap, 1 + overlap);
+    }
+  }
 
   // What is on top is painted like it is on the ground, on a plane that is
   // lifted, or tilted for a ramp
@@ -474,35 +570,71 @@ function drawBridge(
     0,
     -base * BRIDGE_HEIGHT
   );
+  // How many tiles across the bridge a pixel of the screen is
+  const matrix = ctx.getTransform();
+  const pixel =
+    (alongX ? Math.hypot(matrix.a, matrix.b) : Math.hypot(matrix.c, matrix.d)) /
+    Math.abs(matrix.a * matrix.d - matrix.b * matrix.c);
+  const [lineX, lineY] = at(0, 0.5, 0);
+  const [endX, endY] = at(1, 0.5, 0);
   const line = new Path2D();
-  const [fromX, fromY] = at(-0.01, 0.5, 0);
-  const [toX, toY] = at(1.01, 0.5, 0);
-  line.moveTo(fromX, fromY);
-  line.lineTo(toX, toY);
+  line.moveTo(lineX, lineY);
+  line.lineTo(endX, endY);
   ctx.lineCap = "butt";
-  const paint = ([width, color, dash]: Stroke) => {
+
+  // Solid strokes that follow each other are painted as one, with their
+  // colors side by side: where one borders on the next, the color changes
+  // over the width of a pixel, like the edge of a stroke
+  let solid: Stroke[] = [];
+  const paintSolid = () => {
+    const bands = bandsOf(solid);
+    solid = [];
+    if (bands.length === 0) {
+      return;
+    }
+    const { reach } = bands[bands.length - 1];
+    const places = new Set([-reach, reach]);
+    for (const band of bands.slice(0, -1)) {
+      for (const place of [band.reach - pixel / 2, band.reach + pixel / 2]) {
+        const within = Math.max(-reach, Math.min(reach, place));
+        places.add(within).add(-within);
+      }
+    }
+    const [fromX, fromY] = at(0, 0.5 - reach, 0);
+    const [toX, toY] = at(0, 0.5 + reach, 0);
+    const gradient = ctx.createLinearGradient(fromX, fromY, toX, toY);
+    for (const place of places) {
+      gradient.addColorStop(
+        (place + reach) / (2 * reach),
+        bandColor(bands, place, pixel)
+      );
+    }
+    ctx.fillStyle = gradient;
+    ctx.fillRect(
+      fromX,
+      fromY,
+      alongX ? 1 + overlap : 2 * reach,
+      alongX ? 2 * reach : 1 + overlap
+    );
+  };
+  for (const stroke of [
+    [half * 2, RAILING] as const,
+    ...(kind === "rail" ? RAIL_STROKES : [...ROAD_STROKES, ROAD_LINE]),
+  ]) {
+    const [width, color, dash] = stroke;
+    if (!dash) {
+      solid.push(stroke);
+      continue;
+    }
+    paintSolid();
+    // Dashes start on half a gap, so none of them is where two tiles meet
     ctx.lineWidth = width;
     ctx.strokeStyle = ink(color);
-    ctx.setLineDash(dash ?? []);
-    ctx.lineDashOffset = dash ? -dash[1] / 2 : 0;
+    ctx.setLineDash(dash);
+    ctx.lineDashOffset = -dash[1] / 2;
     ctx.stroke(line);
-  };
-  paint([half * 2, concrete]);
-  (kind === "rail" ? RAIL_STROKES : [...ROAD_STROKES, ROAD_LINE]).forEach(
-    paint
-  );
-  // A railing along both sides
-  const rails = new Path2D();
-  for (const across of [far + 0.015, near - 0.015]) {
-    const [startX, startY] = at(0, across, 0);
-    const [endX, endY] = at(1, across, 0);
-    rails.moveTo(startX, startY);
-    rails.lineTo(endX, endY);
   }
-  ctx.setLineDash([]);
-  ctx.lineWidth = 0.03;
-  ctx.strokeStyle = ink("#6c7078");
-  ctx.stroke(rails);
+  paintSolid();
   ctx.restore();
 }
 

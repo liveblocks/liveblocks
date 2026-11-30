@@ -151,26 +151,31 @@ export function applyTheme(next: Theme) {
 const channel = (value: number) =>
   Math.max(0, Math.min(255, Math.round(value)));
 
-// A #rrggbb or rgba() color of the classic look, as `theme` shows it
-export function themeColor(theme: Theme, color: string) {
-  if (!theme.color) {
-    return color;
-  }
-  let rgb: Rgb;
-  let alpha = 1;
+// The red, green and blue of a #rrggbb or rgba() color, and how opaque it is
+export function parseColor(
+  color: string
+): [red: number, green: number, blue: number, alpha: number] | null {
   if (color.startsWith("#") && color.length === 7) {
     const value = parseInt(color.slice(1), 16);
-    rgb = [(value >> 16) & 255, (value >> 8) & 255, value & 255];
-  } else {
-    const parts = /^rgba?\(([^)]+)\)$/.exec(color)?.[1].split(",").map(Number);
-    if (!parts || parts.length < 3 || parts.some(Number.isNaN)) {
-      return color;
-    }
-    rgb = [parts[0], parts[1], parts[2]];
-    alpha = parts[3] ?? 1;
+    return [(value >> 16) & 255, (value >> 8) & 255, value & 255, 1];
   }
-  const [red, green, blue] = theme.color(rgb).map(channel);
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+  const parts = /^rgba?\(([^)]+)\)$/.exec(color)?.[1].split(",").map(Number);
+  if (!parts || parts.length < 3 || parts.some(Number.isNaN)) {
+    return null;
+  }
+  return [parts[0], parts[1], parts[2], parts[3] ?? 1];
+}
+
+// A #rrggbb or rgba() color of the classic look, as `theme` shows it
+export function themeColor(theme: Theme, color: string) {
+  const parsed = theme.color && parseColor(color);
+  if (!theme.color || !parsed) {
+    return color;
+  }
+  const [red, green, blue] = theme
+    .color([parsed[0], parsed[1], parsed[2]])
+    .map(channel);
+  return `rgba(${red}, ${green}, ${blue}, ${parsed[3]})`;
 }
 
 // The color to paint with, for a color of the classic look. Everything that
