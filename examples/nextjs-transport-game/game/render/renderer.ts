@@ -1047,8 +1047,7 @@ export class Renderer {
   ) {
     const { width, height, dpr } = viewport;
     const { zoom } = camera;
-    // Water and clouds move by the clock on the wall, also when the game is
-    // paused
+    // Water moves by the clock on the wall, also when the game is paused
     const seconds = (now % 3_600_000) / 1000;
     const effects = currentTheme().sunlight
       ? (this.effects ??= new Effects(this.createCanvas))
@@ -1204,10 +1203,7 @@ export class Renderer {
     for (let index = 0; index < waiting; index++) {
       flying[index].draw();
     }
-    if (effects) {
-      effects.clouds(ctx, bounds, seconds);
-      effects.finish(ctx, viewport, secondary);
-    }
+    effects?.finish(ctx, viewport, secondary);
   }
 
   // All the water of the map that isn't a canal, as squares on the grid of

@@ -24,7 +24,7 @@ export type Theme = {
   // than one. The picture is then also reduced to a few colors.
   pixel: number;
   // The map is lit by a low sun: things cast shadows on the ground, the
-  // water moves and glitters, clouds drift over, and what is bright glows
+  // water moves and glitters, and what is bright glows
   sunlight: boolean;
 };
 

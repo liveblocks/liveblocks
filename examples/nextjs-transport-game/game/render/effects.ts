@@ -4,8 +4,8 @@ import type { CanvasFactory } from "./sprites";
 import type { Viewport } from "./renderer";
 
 // What a theme with sunlight adds to the map, other than shadows: water
-// that moves and glitters, grain on the ground, the shadows of clouds that
-// drift over, a glow around what is bright, and the color of the light.
+// that moves and glitters, grain on the ground, a glow around what is
+// bright, and the color of the light.
 //
 // None of it reads the pixels of the map, which is slow. It is all done by
 // painting over it: small pictures that repeat, in the blend modes that a
@@ -142,44 +142,10 @@ function grain(createCanvas: CanvasFactory, rng: Rng) {
   });
 }
 
-// Clouds, as the shadows that they cast: white where the sun shines, and
-// the blue of a shadow under each of them
-function clouds(createCanvas: CanvasFactory, rng: Rng) {
-  return makeTile(createCanvas, 512, 256, (ctx, wrapped) => {
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, 512, 256);
-    for (let cloud = 0; cloud < 7; cloud++) {
-      const x = rng() * 512;
-      const y = rng() * 256;
-      const puffs = 5 + Math.floor(rng() * 5);
-      for (let puff = 0; puff < puffs; puff++) {
-        const px = x + (rng() - 0.5) * 120;
-        const py = y + (rng() - 0.5) * 44;
-        const radius = 26 + rng() * 44;
-        const shadow = ctx.createRadialGradient(px, py, 0, px, py, radius);
-        shadow.addColorStop(0, "rgba(64, 78, 140, 0.4)");
-        shadow.addColorStop(0.55, "rgba(64, 78, 140, 0.22)");
-        shadow.addColorStop(1, "rgba(64, 78, 140, 0)");
-        ctx.fillStyle = shadow;
-        wrapped(() => {
-          ctx.save();
-          ctx.translate(px, py);
-          ctx.scale(1, 0.5);
-          ctx.translate(-px, -py);
-          ctx.fillRect(px - radius, py - radius, radius * 2, radius * 2);
-          ctx.restore();
-        });
-      }
-    }
-  });
-}
-
 // What is painted over water along its shores: one for each of a few lines
 // that get narrower, and the foam
 const SHALLOWS = "rgba(110, 226, 214, 0.07)";
 const SURF = "rgba(244, 252, 255, 0.6)";
-// How much bigger than its picture the shadow of the clouds is
-const CLOUD_SCALE = 6;
 // How many times smaller than the screen the blurred copy of the map is
 // that makes the glow, and how many times smaller than that the one for a
 // wider glow
@@ -193,7 +159,6 @@ export class Effects {
     ripples: Tile;
     glitter: Tile[];
     grain: Tile;
-    clouds: Tile;
   };
   // Patterns belong to the canvas that they were made for
   private readonly patterns = new WeakMap<Ctx, Map<Tile, CanvasPattern>>();
@@ -207,7 +172,6 @@ export class Effects {
       ripples: ripples(createCanvas, rng),
       glitter: [0, 1, 2].map(() => glitter(createCanvas, rng)),
       grain: grain(createCanvas, rng),
-      clouds: clouds(createCanvas, rng),
     };
   }
 
@@ -300,20 +264,6 @@ export class Effects {
 
   ground(ctx: Ctx, bounds: Bounds) {
     this.cover(ctx, bounds, this.tiles.grain, 1, 0, 0);
-  }
-
-  clouds(ctx: Ctx, bounds: Bounds, seconds: number) {
-    ctx.save();
-    ctx.globalCompositeOperation = "multiply";
-    this.cover(
-      ctx,
-      bounds,
-      this.tiles.clouds,
-      CLOUD_SCALE,
-      seconds * 16,
-      seconds * 5
-    );
-    ctx.restore();
   }
 
   private copy(index: number, level: number, width: number, height: number) {
