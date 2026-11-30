@@ -1312,6 +1312,24 @@ export function buildSignal(
   return { ok: true, cost };
 }
 
+// Takes a signal away, and leaves the track that it stands beside
+export function removeSignal(
+  root: Root,
+  companyId: string,
+  tile: number
+): ActionResult {
+  const key = String(tile);
+  const signals = root.get("signals");
+  if (!signals.has(key)) {
+    return fail("There is no signal here");
+  }
+  if (root.get("rails").get(key) !== companyId) {
+    return fail("That signal belongs to another company");
+  }
+  signals.delete(key);
+  return { ok: true, cost: 0 };
+}
+
 // Sells a vehicle: the company keeps what it earned, and gets half of its
 // price back
 function sellOff(root: Root, vehicleId: string) {

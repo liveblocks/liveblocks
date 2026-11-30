@@ -38,6 +38,7 @@ import {
   ensureCompany,
   type Order,
   recordStats,
+  removeSignal,
   resetGame,
   runSimulation,
   sellVehicle,
@@ -588,6 +589,11 @@ function Board() {
     [world]
   );
 
+  const takeSignal = useMutation(({ storage, self }, tile: number) => {
+    const { company: id } = self.presence;
+    return id === null ? NO_COMPANY : removeSignal(storage, id, tile);
+  }, []);
+
   const buy = useMutation(
     ({ storage, self }, bought: Order, from: number, to: number) => {
       const { company: id } = self.presence;
@@ -892,14 +898,23 @@ function Board() {
     }
   };
 
-  // While laying track a right-click takes a piece of it away. With
-  // anything else in hand, it puts that away.
+  // While laying track a right-click takes a piece of it away, and while
+  // placing signals one on a signal takes that away and leaves the track.
+  // With anything else in hand, it puts that away.
   const onRightClick = (tile: number | null) => {
     const laying = TRACK_TOOLS[tool];
-    if (!laying) {
+    if (laying) {
+      if (tile !== null) {
+        settle(removeOwn(tile, laying));
+      }
+    } else if (
+      SIGNAL_TOOLS[tool] &&
+      tile !== null &&
+      network.signals.has(tile)
+    ) {
+      settle(takeSignal(tile));
+    } else {
       selectTool("select");
-    } else if (tile !== null) {
-      settle(removeOwn(tile, laying));
     }
   };
 

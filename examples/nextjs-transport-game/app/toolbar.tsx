@@ -144,7 +144,7 @@ const bridgeTool = (kind: TrackKind, id: Tool): ToolButton => ({
 const signalTool = (kind: SignalKind, id: Tool): ToolButton => ({
   id,
   label: SIGNALS[kind].label,
-  detail: `${SIGNALS[kind].detail} · Click a piece of track, and again to ${kind === "block" ? "make it face one way, the other way, or both" : "turn the signal around"} · ${formatMoney(SIGNALS[kind].cost)}`,
+  detail: `${SIGNALS[kind].detail} · Click a piece of track, and again to ${kind === "block" ? "make it face one way, the other way, or both" : "turn the signal around"} · Right-click a signal to take it away · ${formatMoney(SIGNALS[kind].cost)}`,
   icon: ({ className }) => <SignalIcon className={className} kind={kind} />,
 });
 
