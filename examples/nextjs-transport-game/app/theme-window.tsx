@@ -36,14 +36,11 @@ export function ThemeWindow({
               aria-pressed={each === theme}
               onClick={() => onPick(each)}
             >
-              <span
-                className="flex shrink-0 border border-ui-edge"
-                style={each.pixel > 1 ? { imageRendering: "pixelated" } : {}}
-              >
+              <span className="flex shrink-0 border border-ui-edge">
                 {SAMPLES.map((color) => (
                   <span
                     key={color}
-                    className={each.pixel > 1 ? "h-5 w-1.5" : "h-5 w-2"}
+                    className="h-5 w-2"
                     style={{
                       background: themeColor(each, color),
                       boxShadow: each.outline

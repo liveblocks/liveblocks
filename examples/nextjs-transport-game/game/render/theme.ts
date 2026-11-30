@@ -53,19 +53,13 @@ const PLAIN = {
   sunlight: false,
 };
 
+// The first one is the look of the map until the player picks another
 export const THEMES: Theme[] = [
-  {
-    ...PLAIN,
-    id: "classic",
-    name: "Classic",
-    description: "Bright and clear, the way the game was first drawn",
-  },
   {
     ...PLAIN,
     id: "shaders",
     name: "Shaders",
-    description:
-      "A low sun: long shadows, glittering water and a glow on what is bright",
+    description: "A low sun, long shadows and water that glitters",
     color: (color) => {
       const light = luminance(color) / 255;
       if (color[2] - color[0] > 60 && color[2] > color[1]) {
@@ -88,6 +82,12 @@ export const THEMES: Theme[] = [
     lights: "#ffe9a6",
     grid: "rgba(20, 30, 20, 0.035)",
     sunlight: true,
+  },
+  {
+    ...PLAIN,
+    id: "classic",
+    name: "Classic",
+    description: "Bright and clear, the way the game was first drawn",
   },
   {
     ...PLAIN,
