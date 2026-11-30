@@ -22,6 +22,7 @@ import {
   planeLifts,
   planePoint,
   pointOnPath,
+  shipPoint,
   vehiclePoint,
 } from "../motion";
 import {
@@ -1977,7 +1978,11 @@ export class Renderer {
         if (isInside(vehicle, head)) {
           continue;
         }
-        pointOnPath(vehicle.path, size, head, point);
+        if (vehicle.kind === "water") {
+          shipPoint(vehicle.path, size, head, point);
+        } else {
+          pointOnPath(vehicle.path, size, head, point);
+        }
         const { dx, dy } = point;
 
         if (vehicle.kind === "water") {
@@ -3140,7 +3145,10 @@ function drawShip(
   const scale = SHIP_SIZES[model] ?? 1;
   const load = passengers ? null : cargoColor(cargo);
   // Which side of the ship the camera sees: 1 for its right, -1 for its left
-  const nearSide = dx - dy > 0 ? 1 : -1;
+  // A ship that sails straight at the camera or away from it shows neither
+  // side, and one that sails straight across the screen has no end that is
+  // further away: which it is then is left to no rounding
+  const nearSide = dx - dy > -1e-6 ? 1 : -1;
 
   // A flat shape at a height, `beam` times as wide as its outline and
   // `grow` times as big
@@ -3230,7 +3238,7 @@ function drawShip(
   // What stands on a ship, from its stern to its bow: whichever is further
   // from the camera goes first
   const inOrder = (...parts: (() => void)[]) => {
-    if (dx + dy < 0) {
+    if (dx + dy < -1e-6) {
       parts.reverse();
     }
     for (const draw of parts) {

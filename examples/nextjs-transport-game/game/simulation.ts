@@ -34,6 +34,7 @@ import {
   groundBetween,
   headDistance,
   modelOf,
+  reachOf,
   runningCostOf,
   tilesUnder,
   timeAt,
@@ -360,10 +361,14 @@ export function advance(
     ignore?: ReadonlySet<string>
   ) => {
     const last = vehicle.path.length - 1;
+    // A ship gets through more tiles of its path in the same time where
+    // it cuts their corners
+    const head = headDistance(vehicle, time);
+    const ahead = (modelOf(vehicle).speed * LOOKAHEAD_MS) / 1000;
     const reach = Math.min(
       last,
-      Math.floor(headDistance(vehicle, time)) +
-        Math.ceil((modelOf(vehicle).speed * LOOKAHEAD_MS) / 1000) +
+      Math.floor(head) +
+        Math.ceil(along(vehicle, head, ahead) - head) +
         CLAIM_AHEAD
     );
     let { limit } = vehicle;
@@ -373,7 +378,13 @@ export function advance(
       while (end < last && isThrough(vehicle, end)) {
         end++;
       }
-      for (let index = limit + 1; index <= end && blocker === null; index++) {
+      // With room for all of it where it would come to a stop: on a
+      // diagonal line, the bow of a ship is over the next tile by then
+      const bow = Math.min(
+        last,
+        Math.floor(along(vehicle, end, reachOf(vehicle).front) + 0.5)
+      );
+      for (let index = limit + 1; index <= bow && blocker === null; index++) {
         blocker = holderAt(id, vehicle, index, time, ignore);
       }
       if (blocker === null) {

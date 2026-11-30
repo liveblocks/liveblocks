@@ -244,6 +244,9 @@ export const AIR_TURN = 1.8;
 // It heads from where it was this many tiles ago to where it will be as
 // many further on
 export const AIR_HEAD = 1.2;
+// The same for a ship, which comes about a lot quicker
+export const SHIP_TURN = 0.4;
+export const SHIP_HEAD = 0.3;
 // Two planes closer than `AIR_CLEAR` tiles start to make room for each
 // other: by the time they are `AIR_CLOSE` tiles apart, one of them flies
 // `AIR_STACK` pixels above the other

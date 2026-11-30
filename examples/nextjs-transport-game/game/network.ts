@@ -469,9 +469,25 @@ export function countSides(mask: number) {
   return (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1) + ((mask >> 3) & 1);
 }
 
-// Shortest path over a grid from a tile to the nearest of some other tiles,
-// as a list of tiles including both ends. Among equally short paths, it
-// prefers the one with the fewest turns.
+// What a tile of a ship's path costs: one that the path goes straight across,
+// one where it turns, and the first or the last. The same lengths as in
+// `groundTable` in motion.ts, as whole numbers, so that two ways that are
+// as long as each other also add up to the same.
+const STRAIGHT_COST = 10_000;
+const TURN_COST = 7071;
+const END_COST = 5000;
+// And what changing course costs: next to nothing, which makes it only
+// decide between ways that are as long as each other
+const COURSE_COST = 10;
+const STEPS = 4;
+
+// The shortest way for a ship over a grid from a tile to the nearest of
+// some other tiles, as a list of tiles including both ends, each next to
+// the one before. A ship cuts the corners of its path: it sails straight
+// from one edge of a tile to the next, so a path that turns at every tile is
+// a diagonal line, and shorter than one that goes around the corner. This
+// finds the path that is shortest sailed that way. Among paths as short, it
+// prefers the one that changes course the fewest times.
 export function findPath(
   grid: Uint8Array,
   size: number,
@@ -488,58 +504,161 @@ export function findPath(
     return [from];
   }
 
-  // Breadth-first search outward from the destinations
-  const distance = new Int32Array(size * size).fill(-1);
+  // How many tiles it is to a destination from every tile that is closer
+  // to one than `from` is. That says whether there is a way at all, without
+  // looking for the shortest one over all of the water.
+  const steps = new Int32Array(size * size).fill(-1);
   const queue = new Int32Array(size * size);
   let head = 0;
   let tail = 0;
   for (const goal of goals) {
-    distance[goal] = 0;
+    steps[goal] = 0;
     queue[tail++] = goal;
   }
-
-  while (head < tail && distance[from] === -1) {
+  while (head < tail && steps[from] === -1) {
     const tile = queue[head++];
-    const next = distance[tile] + 1;
     for (const side of SIDES) {
       const other = neighbor(size, tile, side);
-      if (other >= 0 && grid[other] && distance[other] === -1) {
-        distance[other] = next;
+      if (other >= 0 && grid[other] && steps[other] === -1) {
+        steps[other] = steps[tile] + 1;
         queue[tail++] = other;
       }
     }
   }
-
-  if (distance[from] === -1) {
+  if (steps[from] === -1) {
     return null;
   }
 
-  // Walk downhill toward a destination, going straight whenever possible
-  const path = [from];
-  let tile = from;
-  let direction = 0;
-  while (distance[tile] !== 0) {
-    let chosen = -1;
-    let chosenSide = 0;
-    for (const side of SIDES) {
-      const other = neighbor(size, tile, side);
-      if (other >= 0 && distance[other] === distance[tile] - 1) {
-        if (side === direction) {
-          chosen = other;
-          chosenSide = side;
-          break;
-        }
-        if (chosen === -1) {
-          chosen = other;
-          chosenSide = side;
-        }
-      }
+  // No way from a tile to a destination is shorter than this: than a
+  // straight line to it, and than a turn at every tile on the way
+  const goalX = goals.map((goal) => goal % size);
+  const goalY = goals.map((goal) => Math.floor(goal / size));
+  const atLeast = (tile: number) => {
+    if (steps[tile] === 0) {
+      return 0;
     }
-    tile = chosen;
-    direction = chosenSide;
-    path.push(tile);
+    const x = tile % size;
+    const y = Math.floor(tile / size);
+    let line = Infinity;
+    for (let goal = 0; goal < goals.length; goal++) {
+      line = Math.min(line, Math.hypot(goalX[goal] - x, goalY[goal] - y));
+    }
+    const tiles = steps[tile] === -1 ? steps[from] : steps[tile];
+    return Math.max(
+      Math.floor((line - 0.5) * (STRAIGHT_COST - 1)),
+      tiles * TURN_COST + END_COST
+    );
+  };
+
+  // What the search is over: a tile, the step that the path took onto it,
+  // and the one before that, which together say whether it turns on the
+  // next tile and whether it changes course. A destination is where a path
+  // ends, so the cost of getting onto one is that of the whole path.
+  const stateOf = (tile: number, step: number, before: number) =>
+    (tile * STEPS + step) * STEPS + before;
+  const cost = new Int32Array(size * size * STEPS * STEPS).fill(-1);
+  const cameFrom = new Int32Array(size * size * STEPS * STEPS).fill(-1);
+
+  // The states to look at next, with the one that can make the shortest
+  // path first
+  const heap: number[] = [];
+  const order: number[] = [];
+  const push = (state: number, key: number) => {
+    let at = heap.length;
+    heap.push(state);
+    order.push(key);
+    while (at > 0) {
+      const parent = (at - 1) >> 1;
+      if (order[parent] <= key) {
+        break;
+      }
+      heap[at] = heap[parent];
+      order[at] = order[parent];
+      at = parent;
+    }
+    heap[at] = state;
+    order[at] = key;
+  };
+  const pop = () => {
+    const first = heap[0];
+    const state = heap.pop()!;
+    const key = order.pop()!;
+    const length = heap.length;
+    let at = 0;
+    while (length > 0) {
+      let child = at * 2 + 1;
+      if (child >= length) {
+        break;
+      }
+      if (child + 1 < length && order[child + 1] < order[child]) {
+        child++;
+      }
+      if (order[child] >= key) {
+        break;
+      }
+      heap[at] = heap[child];
+      order[at] = order[child];
+      at = child;
+    }
+    if (length > 0) {
+      heap[at] = state;
+      order[at] = key;
+    }
+    return first;
+  };
+
+  const reach = (state: number, total: number, previous: number) => {
+    if (cost[state] === -1 || total < cost[state]) {
+      cost[state] = total;
+      cameFrom[state] = previous;
+      push(state, total + atLeast(Math.floor(state / (STEPS * STEPS))));
+    }
+  };
+
+  for (let step = 0; step < STEPS; step++) {
+    const next = neighbor(size, from, SIDES[step]);
+    if (next >= 0 && grid[next]) {
+      reach(
+        stateOf(next, step, step),
+        END_COST + (steps[next] === 0 ? END_COST : 0),
+        -1
+      );
+    }
   }
-  return path;
+
+  while (heap.length > 0) {
+    const state = pop();
+    const tile = Math.floor(state / (STEPS * STEPS));
+    if (steps[tile] === 0) {
+      const path: number[] = [];
+      for (let at = state; at !== -1; at = cameFrom[at]) {
+        path.push(Math.floor(at / (STEPS * STEPS)));
+      }
+      path.push(from);
+      return path.reverse();
+    }
+    const step = Math.floor(state / STEPS) % STEPS;
+    const before = state % STEPS;
+    for (let turn = 0; turn < STEPS; turn++) {
+      // Not back the way it came
+      if (turn === (step + 2) % STEPS) {
+        continue;
+      }
+      const next = neighbor(size, tile, SIDES[turn]);
+      if (next < 0 || !grid[next]) {
+        continue;
+      }
+      let total =
+        cost[state] +
+        (turn === step ? STRAIGHT_COST : TURN_COST) +
+        (turn === before ? 0 : COURSE_COST);
+      if (steps[next] === 0) {
+        total += END_COST + (turn === step ? 0 : COURSE_COST);
+      }
+      reach(stateOf(next, turn, step), total, state);
+    }
+  }
+  return null;
 }
 
 // Whether a train that came onto a railway tile heading for `arrived` (a

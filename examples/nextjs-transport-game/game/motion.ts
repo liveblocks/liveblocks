@@ -16,6 +16,8 @@ import {
   type Model,
   MODELS,
   RENAMED_MODELS,
+  SHIP_HEAD,
+  SHIP_TURN,
   TAKE_OFF_MS,
   TAXI_SPEED,
   TILE_H,
@@ -37,11 +39,11 @@ type Moving = Pick<
   "kind" | "model" | "path" | "status" | "from" | "departAt" | "limit"
 >;
 
-// Trains and planes go straight from one edge of a tile to the next, where
-// road vehicles and ships round the corner. A turn at every tile makes a
+// Trains, ships and planes go straight from one edge of a tile to the next,
+// where road vehicles round the corner. A turn at every tile makes a
 // diagonal line.
 function cutsCorners(kind: Transport) {
-  return kind === "rail" || kind === "air";
+  return kind !== "road";
 }
 
 export function modelOf(vehicle: { kind: Transport; model: string }): Model {
@@ -67,15 +69,15 @@ export function runningCostOf(model: Model, cars: number) {
 }
 
 // A distance along a path counts tiles: 2.5 is halfway between the third
-// tile and the fourth. That is not how far it is on the ground for a train
-// or a plane, though. Where its path turns, a train cuts the corner of the
-// tile on a diagonal piece of track, which is shorter than a tile is wide.
-// Two turns one after the other, and so on, make a diagonal line.
+// tile and the fourth. That is not how far it is on the ground for a train,
+// a ship or a plane, though. Where its path turns, a train cuts the corner
+// of the tile on a diagonal piece of track, which is shorter than a tile is
+// wide. Two turns one after the other, and so on, make a diagonal line.
 const DIAGONAL = Math.SQRT1_2;
 
-// For the path of a train or a plane that turns somewhere: how far it is on the
-// ground from the start of the path to where each of its tiles starts, and
-// to the end of the path as the last entry. Null for a path that never
+// For the path of a train, a ship or a plane that turns somewhere: how far
+// it is on the ground from the start of the path to where each of its tiles
+// starts, and to the end of the path as the last entry. Null for a path that never
 // turns, where a tile is a tile.
 const groundTables = new WeakMap<readonly number[], Float64Array | null>();
 
@@ -158,8 +160,8 @@ type OnPath = Pick<Vehicle, "kind" | "path">;
 
 // The distance along a vehicle's path that is `ground` tiles further on
 // than `distance`, measured on the ground, or further back if `ground` is
-// negative. Only for a train on a path with turns is that anything but the
-// sum of the two.
+// negative. Only for a road vehicle, and on a path without turns, is that
+// the sum of the two.
 export function along(vehicle: OnPath, distance: number, ground: number) {
   const table = cutsCorners(vehicle.kind) ? groundTable(vehicle.path) : null;
   return table
@@ -324,8 +326,8 @@ export function isInside(vehicle: Pick<Vehicle, "leg">, distance: number) {
 
 // Point at `distance` tiles along a path of tiles. Vehicles go straight
 // through tile centers and round the corners: inside a tile they follow a
-// curve from the edge they entered by to the edge they leave by. Trains
-// (`diagonal`) go straight from the one edge to the other instead.
+// curve from the edge they entered by to the edge they leave by. With
+// `diagonal`, they go straight from the one edge to the other instead.
 export function pointOnPath(
   path: readonly number[],
   size: number,
@@ -413,19 +415,19 @@ export function altitudeAt(vehicle: Flying, distance: number) {
   return CRUISE_ALTITUDE * climbAt(vehicle, distance);
 }
 
-// For the path of a plane that turns somewhere, the line that the path
-// draws: straight from the middle of one edge between two of its tiles to
-// the next. Per corner of that line, which are where the entries of the
+// For a path that turns somewhere, the line that it draws for what cuts
+// its corners: straight from the middle of one edge between two of its
+// tiles to the next. Per corner of that line, which are where the entries of the
 // path's ground table (`table`) are, its x and y, and the sums of x and y
 // over all of the line up to there.
-const flightLines = new WeakMap<readonly number[], Float64Array>();
+const cornerLines = new WeakMap<readonly number[], Float64Array>();
 
-function flightLine(
+function cornerLine(
   path: readonly number[],
   size: number,
   table: Float64Array
 ) {
-  let line = flightLines.get(path);
+  let line = cornerLines.get(path);
   if (line !== undefined) {
     return line;
   }
@@ -446,7 +448,7 @@ function flightLine(
         line[at - 1] + (length * (line[at - 3] + line[at + 1])) / 2;
     }
   }
-  flightLines.set(path, line);
+  cornerLines.set(path, line);
   return line;
 }
 
@@ -481,19 +483,20 @@ function sumAlong(
 const sumBehind = { x: 0, y: 0 };
 const sumAhead = { x: 0, y: 0 };
 
-// The middle of the stretch of that line from `AIR_TURN` tiles before
-// `ground` to as many after it. Along the line that is a curve, where the
+// The middle of the stretch of that line from `turn` tiles before `ground`
+// to as many after it. Along the line that is a curve, where the
 // line has corners. Close to an end of the line the stretch is shorter,
 // down to nothing, and the middle of it is on the line.
 function roundedPoint(
   table: Float64Array,
   line: Float64Array,
   ground: number,
+  turn: number,
   out: { x: number; y: number }
 ) {
   const end = table[table.length - 1];
   const at = Math.max(0, Math.min(end, ground));
-  const reach = Math.max(0.01, Math.min(AIR_TURN, at, end - at));
+  const reach = Math.max(1e-5, Math.min(turn, at, end - at));
   sumAlong(table, line, Math.max(0, at - reach), sumBehind);
   sumAlong(table, line, Math.min(end, at + reach), sumAhead);
   const length = Math.min(end, at + reach) - Math.max(0, at - reach);
@@ -505,14 +508,55 @@ function roundedPoint(
 const behind = { x: 0, y: 0 };
 const ahead = { x: 0, y: 0 };
 
+// Where something that cuts the corners of its path is when it is
+// `distance` along it, and the way it is heading. Its path is straight
+// lines with corners between them, and it makes no corners: it follows the
+// curve that rounds them off over `turn` tiles, and heads from where that
+// curve was `lead` tiles ago to where it is as many further on, so that it
+// also starts and ends a turn little by little.
+function roundCorners(
+  path: readonly number[],
+  size: number,
+  distance: number,
+  turn: number,
+  lead: number,
+  out: PathPoint
+) {
+  const table = groundTable(path);
+  if (!table) {
+    return;
+  }
+  const line = cornerLine(path, size, table);
+  const ground = toGround(table, distance);
+  roundedPoint(table, line, ground, turn, out);
+  roundedPoint(table, line, ground - lead, turn, behind);
+  roundedPoint(table, line, ground + lead, turn, ahead);
+  const length = Math.hypot(ahead.x - behind.x, ahead.y - behind.y);
+  if (length > 0.01) {
+    out.dx = (ahead.x - behind.x) / length;
+    out.dy = (ahead.y - behind.y) / length;
+  }
+}
+
+// Where a ship is when it is `distance` along its path, and the way it is
+// heading. It sails straight across the corner of a tile where its path
+// turns, which makes a diagonal line of a path that turns at every tile,
+// and it comes about little by little where that line changes course.
+export function shipPoint(
+  path: readonly number[],
+  size: number,
+  distance: number,
+  out: PathPoint
+): PathPoint {
+  pointOnPath(path, size, distance, out, true);
+  roundCorners(path, size, distance, SHIP_TURN, SHIP_HEAD, out);
+  return out;
+}
+
 // The ground that a plane is over when it is `distance` along its path, and
-// the way it is heading. Its path is straight lines with corners between
-// them, and a plane flies no corners: it flies the curve that rounds them
-// off, and heads from where that curve was `AIR_HEAD` tiles ago to where
-// it is as many further on, so that it also starts and ends a turn little
-// by little. Planes keep to the right of the curve as well, by `AIR_LANE`
-// tiles once they are up, so that two of them flying the same line in
-// opposite ways pass side by side.
+// the way it is heading. A plane flies no corners either. Planes keep to
+// the right of the curve as well, by `AIR_LANE` tiles once they are up, so
+// that two of them flying the same line in opposite ways pass side by side.
 export function planePoint(
   vehicle: Flying,
   size: number,
@@ -525,19 +569,7 @@ export function planePoint(
   if (climb <= 0) {
     return out;
   }
-  const table = groundTable(path);
-  if (table) {
-    const line = flightLine(path, size, table);
-    const ground = toGround(table, distance);
-    roundedPoint(table, line, ground, out);
-    roundedPoint(table, line, ground - AIR_HEAD, behind);
-    roundedPoint(table, line, ground + AIR_HEAD, ahead);
-    const length = Math.hypot(ahead.x - behind.x, ahead.y - behind.y);
-    if (length > 0.01) {
-      out.dx = (ahead.x - behind.x) / length;
-      out.dy = (ahead.y - behind.y) / length;
-    }
-  }
+  roundCorners(path, size, distance, AIR_TURN, AIR_HEAD, out);
   const lane = AIR_LANE * climb;
   out.x -= out.dy * lane;
   out.y += out.dx * lane;
@@ -627,14 +659,11 @@ export function vehiclePoint(
   lift = 0
 ): PathPoint {
   const head = headDistance(vehicle, time);
+  if (vehicle.kind === "water") {
+    return shipPoint(vehicle.path, size, head, out);
+  }
   if (vehicle.kind !== "air") {
-    return pointOnPath(
-      vehicle.path,
-      size,
-      head,
-      out,
-      cutsCorners(vehicle.kind)
-    );
+    return pointOnPath(vehicle.path, size, head, out, vehicle.kind === "rail");
   }
   planePoint(vehicle, size, head, out);
   const up = (altitudeAt(vehicle, head) + lift) / TILE_H;
