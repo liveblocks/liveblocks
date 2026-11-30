@@ -157,15 +157,22 @@ export function RoomHandles({
   );
 }
 
+// How far the middle of a room's name is from the middle of the room, in
+// pixels on screen.
+export const ROOM_NAME_OFFSET = -7;
+
 /** The room's name and floor area, in the middle of the room. */
 export function RoomLabel({
   room,
   zoom,
   unit,
+  renaming,
 }: {
   room: Room;
   zoom: number;
   unit: Unit;
+  // The name is being edited in a field placed over it.
+  renaming?: boolean;
 }) {
   const bounds = boundsOf(room.points);
   // Hidden when the room is too small on screen to hold it.
@@ -182,7 +189,14 @@ export function RoomLabel({
       className="plan-label"
       transform={`translate(${center.x} ${center.y}) scale(${1 / zoom})`}
     >
-      <text className="name" y={-7}>
+      {/* Found by this attribute when the plan is pressed: a double press
+          on a name renames the room. */}
+      <text
+        className="name"
+        y={ROOM_NAME_OFFSET}
+        data-room-name={room.id}
+        visibility={renaming ? "hidden" : undefined}
+      >
         {room.name || "Room"}
       </text>
       <text className="area" y={8}>

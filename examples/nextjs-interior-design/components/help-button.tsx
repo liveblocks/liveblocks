@@ -29,7 +29,7 @@ const FEATURES: Feature[] = [
     icon: <FloorPlanIcon />,
     title: "Draw the floor plan",
     description:
-      "Pick the Room tool and drag to draw a room. Drag walls and corners to reshape it, and use the + handles to add corners.",
+      "Pick the Room tool and drag to draw a room. Drag walls and corners to reshape it, use the + handles to add corners, and double-click a room’s name to rename it.",
   },
   {
     icon: <DoorIcon />,

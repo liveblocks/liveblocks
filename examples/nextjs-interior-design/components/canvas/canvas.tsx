@@ -79,6 +79,7 @@ import { Dimension } from "./dimension";
 import { floorPlan } from "./floor-plan";
 import { FurnitureHandles, FurnitureShape } from "./furniture-shape";
 import { OpeningShape } from "./opening-shape";
+import { RoomNameEditor } from "./room-name-editor";
 import {
   RoomDimensions,
   RoomFloor,
@@ -92,6 +93,11 @@ const MIN_FURNITURE_SIZE = 20;
 const MIN_ROOM_SIZE = 60;
 const DEFAULT_ROOM = { width: 400, depth: 320 };
 const DEFAULT_OPENING_WIDTH = { door: 80, window: 120 };
+
+// Two presses on the same thing count as a double press when they're no
+// further apart than this, in milliseconds and in pixels.
+const DOUBLE_PRESS_TIME = 350;
+const DOUBLE_PRESS_DISTANCE = 6;
 
 // What a pointer drag is changing, from pointer down to pointer up.
 type DragAction =
@@ -207,6 +213,15 @@ export function Canvas({
   const panPointers = useRef(new Set<number>());
   const spaceRef = useRef(false);
   const lastCornerPress = useRef<{ id: string; time: number } | null>(null);
+  // The last press on a room's name, and the room whose name was just
+  // pressed twice: its rename starts with the click that follows.
+  const lastNamePress = useRef<{
+    id: string;
+    time: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const renamePress = useRef<string | null>(null);
   const addedCount = useRef(0);
 
   const [view, setView] = useState<Viewport>({ x: 0, y: 0, zoom: 0.8 });
@@ -217,6 +232,8 @@ export function Canvas({
   const [guides, setGuides] = useState<Guides>(NO_GUIDES);
   const [draft, setDraft] = useState<{ a: Point; b: Point } | null>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
+  // The room being renamed on the plan, if any.
+  const [renaming, setRenaming] = useState<string | null>(null);
 
   const roomList = useMemo(
     () => [...rooms.values()].sort((a, b) => a.id.localeCompare(b.id)),
@@ -249,6 +266,7 @@ export function Canvas({
     selection?.kind === "room" ? rooms.get(selection.id) : undefined;
   const selectedFurniture =
     selection?.kind === "furniture" ? furniture.get(selection.id) : undefined;
+  const renamingRoom = renaming ? rooms.get(renaming) : undefined;
 
   /* ------------------------------------------------------------------ */
   /* View: pan, zoom, fit                                                */
@@ -464,10 +482,72 @@ export function Canvas({
     return { wall: hit.wall, width, offset: placeOnWall(hit, width, GRID) };
   }
 
+  // The room whose name is written at this point of the screen, if any.
+  // Names are annotations, which the pointer goes through to reach the
+  // furniture under them, so they're found by where they are instead.
+  function roomNameAt(clientX: number, clientY: number) {
+    const reach = 4;
+    const names =
+      surfaceRef.current?.querySelectorAll<SVGTextElement>(
+        "[data-room-name]"
+      ) ?? [];
+    for (const name of names) {
+      const rect = name.getBoundingClientRect();
+      if (
+        clientX >= rect.left - reach &&
+        clientX <= rect.right + reach &&
+        clientY >= rect.top - reach &&
+        clientY <= rect.bottom + reach
+      ) {
+        return name.dataset.roomName ?? null;
+      }
+    }
+    return null;
+  }
+
+  // A second press on a room's name, right after a first one.
+  function isDoublePressOnName(event: PointerEvent<HTMLDivElement>) {
+    const last = lastNamePress.current;
+    lastNamePress.current = null;
+    if (
+      tool !== "select" ||
+      event.button !== 0 ||
+      spaceRef.current ||
+      dragRef.current ||
+      panPointers.current.size > 0
+    ) {
+      return null;
+    }
+    const id = roomNameAt(event.clientX, event.clientY);
+    if (!id) {
+      return null;
+    }
+    if (
+      last?.id === id &&
+      event.timeStamp - last.time < DOUBLE_PRESS_TIME &&
+      Math.hypot(event.clientX - last.x, event.clientY - last.y) <
+        DOUBLE_PRESS_DISTANCE
+    ) {
+      return id;
+    }
+    lastNamePress.current = {
+      id,
+      time: event.timeStamp,
+      x: event.clientX,
+      y: event.clientY,
+    };
+    return null;
+  }
+
   // Runs before anything on the plan sees the press.
   function handlePointerDownCapture(event: PointerEvent<HTMLDivElement>) {
     pressRef.current = null;
-    if (dragRef.current) {
+    renamePress.current = isDoublePressOnName(event);
+    if (renamePress.current) {
+      // The first press did what a press does (select, most likely). The
+      // second one only renames: nothing is grabbed, nothing pans.
+      event.stopPropagation();
+    } else if (dragRef.current) {
       // One thing is dragged at a time: a second finger doesn't grab another.
       event.stopPropagation();
     } else if (panPointers.current.size > 0) {
@@ -608,7 +688,10 @@ export function Canvas({
     // A double press removes the corner. Detected by hand: the pointer is
     // captured while dragging, so `dblclick` wouldn't reach the handle.
     const last = lastCornerPress.current;
-    if (last?.id === corner.id && event.timeStamp - last.time < 350) {
+    if (
+      last?.id === corner.id &&
+      event.timeStamp - last.time < DOUBLE_PRESS_TIME
+    ) {
       event.stopPropagation();
       lastCornerPress.current = null;
       actions.removeCorner(room.id, corner.id);
@@ -1032,6 +1115,16 @@ export function Canvas({
   // viewport pans as soon as the pointer moves, so a view that's still
   // where it was means nothing was dragged.
   function handleClick() {
+    // The click of a double press on a room's name. The rename starts here
+    // rather than on the press, so that the field keeps the focus it takes.
+    const renamed = renamePress.current;
+    renamePress.current = null;
+    if (renamed) {
+      onSelect({ kind: "room", id: renamed });
+      setRenaming(renamed);
+      return;
+    }
+
     const press = pressRef.current;
     pressRef.current = null;
     if (!press) {
@@ -1274,7 +1367,13 @@ export function Canvas({
             {/* Annotations: never in the way of the pointer. */}
             <g pointerEvents="none">
               {roomList.map((room) => (
-                <RoomLabel key={room.id} room={room} zoom={zoom} unit={unit} />
+                <RoomLabel
+                  key={room.id}
+                  room={room}
+                  zoom={zoom}
+                  unit={unit}
+                  renaming={renaming === room.id}
+                />
               ))}
 
               {roomList.map((room) =>
@@ -1373,6 +1472,16 @@ export function Canvas({
   return (
     <div className="relative h-full w-full overflow-hidden bg-canvas">
       {surface}
+
+      {renamingRoom ? (
+        <RoomNameEditor
+          key={renamingRoom.id}
+          room={renamingRoom}
+          view={view}
+          onCommit={(name) => actions.updateRoom(renamingRoom.id, { name })}
+          onClose={() => setRenaming(null)}
+        />
+      ) : null}
 
       <Cursors view={view} />
 
