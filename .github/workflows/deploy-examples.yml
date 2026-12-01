@@ -102,6 +102,9 @@ jobs:
           echo Triggering deployment for nextjs-form
           curl -s -X POST https://api.vercel.com/v1/integrations/deploy/prj_tkr9dMtcFdxzbrZeo0CFzgsqptKI/CTlpFDvYqB; echo
 
+          echo Triggering deployment for nextjs-interior-design
+          curl -s -X POST https://api.vercel.com/v1/integrations/deploy/prj_vRd5vJWXbHCfk5y5O7SpKX2g3vuU/Ve9Q4kOnLr; echo
+
           echo Triggering deployment for nextjs-language-tutoring
           curl -s -X POST https://api.vercel.com/v1/integrations/deploy/prj_FBq5WFpTHilIxcCzStgU9FJPvapU/ZAQhVe3UTV; echo
 
