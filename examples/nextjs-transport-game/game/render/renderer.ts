@@ -76,6 +76,7 @@ import {
   HALF_W,
   onSlope,
   orientedBox,
+  orientedProfile,
   type Point3,
   quad,
   shade,
@@ -2148,7 +2149,8 @@ export class Renderer {
               dx,
               dy,
               color,
-              car === 0 ? model : null,
+              model,
+              car === 0 ? "engine" : car === vehicle.cars ? "last" : "carriage",
               !wreck && route.passengers && (!route.freight || car === 1),
               wreck ? null : cargo
             );
@@ -3968,36 +3970,73 @@ function drawElectricEngine(
   ]);
 }
 
-// A high-speed power car: a stepped nose, a light body, and a color band
-function drawBulletEngine(
+// The nose of a bullet train from the side: how far ahead of the middle of
+// the car it reaches at each height. Blunt at the tip, then a long slope
+// back up to the roof.
+const BULLET_NOSE: readonly (readonly [z: number, along: number])[] = [
+  [2.5, 0.196],
+  [3.3, 0.205],
+  [6.4, 0.12],
+  [9, 0.005],
+];
+
+function bulletNoseAt(z: number) {
+  const index = Math.max(
+    1,
+    BULLET_NOSE.findIndex(([height]) => height >= z)
+  );
+  const [z0, along0] = BULLET_NOSE[index - 1];
+  const [z1, along1] = BULLET_NOSE[index];
+  return along0 + ((along1 - along0) * (z - z0)) / (z1 - z0);
+}
+
+// A car of a bullet train: a white shell with a band in the color of the
+// company and a row of windows. The power car has a wedge of a nose, which
+// the windows go around as its windscreen. A carriage is the same shell
+// without one, and the last carriage has the nose at its back.
+function drawBulletCar(
   ctx: Ctx,
   x: number,
   y: number,
   dx: number,
   dy: number,
-  color: string
+  color: string,
+  nose: boolean
 ) {
-  const glass = "#22303f";
   const shell = "#f0f2f5";
-  const end = (at: number) => (part: EnginePart) => {
-    part(at, 0.05, 0.15, 2.5, 5.5, shell);
-    part(at, 0.05, 0.15, 5.5, 7.5, glass, shade(shell, 0.9));
-  };
-  drawEngineParts(ctx, x, y, dx, dy, [
-    end(-0.18),
-    (part) => {
-      part(0, 0.34, 0.17, 2.5, 5, shell);
-      part(0, 0.34, 0.17, 5, 9, shell, "#e4e8ed");
-      part(-0.01, 0.3, 0.04, 3, 7.5, color);
-    },
-    (part) => {
-      part(0.1, 0.1, 0.15, 2.5, 4.5, shell);
-      part(0.16, 0.07, 0.13, 2, 3.8, shell, "#e8eaee");
-      part(0.21, 0.055, 0.11, 1.5, 3.2, shell, "#eef0f4");
-      part(0.19, 0.06, 0.12, 4, 6.5, glass, "#2a3848");
-    },
-    end(0.18),
-  ]);
+  // Carriages meet end to end
+  const back = -0.21;
+  // The car between two heights
+  const layer = (z0: number, z1: number, side: string, top = side) =>
+    orientedProfile(
+      ctx,
+      x,
+      y,
+      dx,
+      dy,
+      0.17,
+      [
+        [back, z0],
+        ...(nose
+          ? [
+              [bulletNoseAt(z0), z0] as const,
+              ...BULLET_NOSE.filter(([z]) => z > z0 && z < z1).map(
+                ([z, along]) => [along, z] as const
+              ),
+              [bulletNoseAt(z1), z1] as const,
+            ]
+          : [[-back, z0] as const, [-back, z1] as const]),
+        [back, z1],
+      ],
+      side,
+      top
+    );
+  orientedBox(ctx, x, y, dx, dy, 0.41, 0.18, 0.8, 2.5, "#2f3237");
+  layer(2.5, 4, shell);
+  layer(4, 5.1, color);
+  layer(5.1, 6.2, shell);
+  layer(6.2, 7.6, "#22303f");
+  layer(7.6, 9, shell, "#e4e8ed");
 }
 
 // A diesel engine: a long hood over the motor, the driver's cab, and a
@@ -4072,30 +4111,36 @@ function drawTrainCar(
   dx: number,
   dy: number,
   color: string,
-  // Which engine it is, if it isn't one of the carriages
-  engine: string | null,
+  // Which engine pulls the train, and which part of the train this is
+  model: string,
+  part: "engine" | "carriage" | "last",
   passengers: boolean,
   cargo: Cargo | null
 ) {
   shadow(ctx, x, y, dx, dy, 0.42, 0.22);
 
-  if (engine === "kettle") {
-    drawSteamEngine(ctx, x, y, dx, dy, color);
-    return;
-  }
-  if (engine === "arrow") {
-    drawElectricEngine(ctx, x, y, dx, dy, color);
-    return;
-  }
-  if (engine === "bullet") {
-    drawBulletEngine(ctx, x, y, dx, dy, color);
-    return;
-  }
-  if (engine !== null) {
-    drawLocomotive(ctx, x, y, dx, dy, color);
+  if (part === "engine") {
+    if (model === "kettle") {
+      drawSteamEngine(ctx, x, y, dx, dy, color);
+    } else if (model === "arrow") {
+      drawElectricEngine(ctx, x, y, dx, dy, color);
+    } else if (model === "bullet") {
+      drawBulletCar(ctx, x, y, dx, dy, color, true);
+    } else {
+      drawLocomotive(ctx, x, y, dx, dy, color);
+    }
     return;
   }
 
+  if (passengers && model === "bullet") {
+    // Its coaches are part of the train, and the last one looks back
+    if (part === "last") {
+      drawBulletCar(ctx, x, y, -dx, -dy, color, true);
+    } else {
+      drawBulletCar(ctx, x, y, dx, dy, color, false);
+    }
+    return;
+  }
   if (passengers) {
     orientedBox(ctx, x, y, dx, dy, 0.36, 0.17, 1.5, 6, color);
     orientedBox(

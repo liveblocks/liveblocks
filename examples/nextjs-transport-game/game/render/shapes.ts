@@ -755,6 +755,86 @@ export function orientedBox(
   );
 }
 
+// A solid that is the same all the way across, like a wedge: the nose of a
+// fast train. `profile` is its outline seen from the side, as how far ahead
+// of (cx, cy) each corner is, in tiles, and how high, in pixels. Only the
+// faces that the camera sees are drawn, each as light as the way it faces:
+// a slope is lighter the flatter it is.
+export function orientedProfile(
+  ctx: Ctx,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+  width: number,
+  profile: readonly (readonly [along: number, z: number])[],
+  color: string,
+  topColor = color
+) {
+  const wx = (-dy * width) / 2;
+  const wy = (dx * width) / 2;
+  const at = ([along, z]: readonly [number, number], side: number) =>
+    tilted(cx + dx * along + wx * side, cy + dy * along + wy * side, z);
+
+  if (casting) {
+    cast(
+      0,
+      0,
+      [1, -1].flatMap((side) => profile.map((corner) => at(corner, side))),
+      true
+    );
+    return;
+  }
+
+  // Which way around the outline goes
+  let area = 0;
+  profile.forEach(([along, z], index) => {
+    const next = profile[(index + 1) % profile.length];
+    area += along * next[1] - next[0] * z;
+  });
+  const turn = area > 0 ? 1 : -1;
+
+  for (const side of [1, -1]) {
+    const nx = -dy * side;
+    const ny = dx * side;
+    if (nx + ny > 0.001) {
+      quad(
+        ctx,
+        0,
+        0,
+        profile.map((corner) => at(corner, side)),
+        shade(color, 0.75 + 0.09 * (ny - nx))
+      );
+    }
+  }
+  profile.forEach((from, index) => {
+    const to = profile[(index + 1) % profile.length];
+    const run = (to[0] - from[0]) * TILE_RISE;
+    const rise = to[1] - from[1];
+    const length = Math.hypot(run, rise);
+    if (length === 0) {
+      return;
+    }
+    // How much the face looks ahead, and how much up. The camera looks
+    // down on the map from where x and y are highest.
+    const ahead = (turn * rise) / length;
+    const up = (-turn * run) / length;
+    if (ahead * (dx + dy) * TILE_RISE + up * TILE_H <= 0.001) {
+      return;
+    }
+    const wall = 0.75 + 0.09 * Math.sign(ahead) * (dy - dx);
+    quad(
+      ctx,
+      0,
+      0,
+      [at(from, 1), at(to, 1), at(to, -1), at(from, -1)],
+      up > 0.999
+        ? topColor
+        : shade(color, up > 0 ? wall + (1 - wall) * up : wall)
+    );
+  });
+}
+
 // The shadow of what holds something up whose bottom is drawn `height`
 // above the ground, like the wheels of a vehicle, which aren't drawn.
 // Without it the shadow starts a little away from what casts it, which
