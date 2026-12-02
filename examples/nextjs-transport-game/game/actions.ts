@@ -15,6 +15,7 @@ import {
   COMPANIES,
   DEFAULT_CARS,
   DEFAULT_MODEL,
+  MAP_GENERATOR,
   MAX_BRIDGE_TILES,
   MAX_VEHICLES_PER_COMPANY,
   MODELS,
@@ -2023,6 +2024,23 @@ export function recordStats(
 // player whose map is dropped may be the one who converted the track. So
 // track without pieces is always converted, whatever `version` says.
 export function upgradeStorage(root: Root, size: number) {
+  // A room that is being played in keeps the map it has: one made the way
+  // maps were made when it was started. One that nothing was built in yet
+  // gets its map made the way they are made now.
+  if (root.get("generator") === undefined) {
+    const untouched = (
+      [
+        "roads",
+        "rails",
+        "canals",
+        "stations",
+        "depots",
+        "bridges",
+        "demolished",
+      ] as const
+    ).every((layer) => (root.get(layer)?.size ?? 0) === 0);
+    root.set("generator", untouched ? MAP_GENERATOR : 1);
+  }
   if (!root.get("railPieces")) {
     root.set("railPieces", new LiveMap());
   }
@@ -2117,6 +2135,7 @@ export function resetGame(
   const now = timeOf(root, wallTime);
   root.update({
     version: STORAGE_VERSION,
+    generator: MAP_GENERATOR,
     seed,
     size,
     climate,

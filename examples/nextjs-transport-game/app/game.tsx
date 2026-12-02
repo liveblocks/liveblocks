@@ -256,6 +256,9 @@ function Board() {
   const size = useMapSize();
   const climate = useStorage((root) => root.climate);
   const landscape = useStorage((root) => root.landscape);
+  // Rooms from before maps could be made in more than one way have the
+  // first
+  const generator = useStorage((root) => root.generator) ?? 1;
   const map = useMemo(
     () => mapOptions({ climate, landscape }),
     [climate, landscape]
@@ -278,8 +281,8 @@ function Board() {
   // The map isn't synced: every player generates the same one from the seed.
   // Its towns then grow with time, around whatever players have built.
   const generated = useMemo(
-    () => generateWorld(seed, size, map),
-    [seed, size, map]
+    () => generateWorld(seed, size, map, generator),
+    [seed, size, map, generator]
   );
   // Station tiles that touch each other are one station
   const grouped = useMemo(
@@ -1600,7 +1603,9 @@ function useTownNews(
   notify: (text: string, color: string | null) => void
 ) {
   const seen = useRef<{
+    // Which map this is about: another map isn't news
     seed: number;
+    generator: number;
     tallest: number[];
     places: number[][];
     // Which of `CHURCHES` each town has, or -1
@@ -1616,8 +1621,9 @@ function useTownNews(
       CHURCHES.findLastIndex((church) => town.counts[church] > 0)
     );
     const before = seen.current;
-    seen.current = { seed: world.seed, tallest, places, churches };
-    if (before?.seed !== world.seed) {
+    const { seed, generator } = world;
+    seen.current = { seed, generator, tallest, places, churches };
+    if (before?.seed !== seed || before.generator !== generator) {
       return;
     }
     for (const town of world.towns) {

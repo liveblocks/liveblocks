@@ -52,6 +52,11 @@ declare global {
       // there was a choice have neither.
       climate?: Climate;
       landscape?: Landscape;
+      // Which way of making maps this room's map was made with: see
+      // `MAP_GENERATOR`. The map isn't stored, so it has to come out the same
+      // for as long as there is something built on it. `upgradeStorage` and
+      // a new map set this, and rooms from before it existed have the first.
+      generator?: number;
       // When this map was started, on the game clock. Industries have been
       // producing since then.
       startedAt: number;

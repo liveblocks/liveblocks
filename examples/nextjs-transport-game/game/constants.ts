@@ -542,3 +542,9 @@ export const WRECK_MS = 12_000;
 // Storage from before the game had depots, signals and carriages is brought
 // up to date when a room is opened
 export const STORAGE_VERSION = 3;
+
+// The way maps are made now: see `generateWorld`. A room keeps the one that
+// its map was made with, so the map never changes under what players built.
+// 1: towns start out wide, as streets of cottages
+// 2: towns start out smaller across and more built up
+export const MAP_GENERATOR = 2;

@@ -11,6 +11,7 @@ import {
   CHURCH,
   CHURCH_POPULATIONS,
   CHURCHES,
+  MAP_GENERATOR,
   PARK,
   SHOPS,
   SIGHTS,
@@ -192,6 +193,8 @@ export function buildingTiles(size: number, tile: number, variant: number) {
 // synced. Towns then grow from there: see `growWorld` in `towns.ts`.
 export type World = {
   seed: number;
+  // The way of making maps that this one was made with: see `MAP_GENERATOR`
+  generator: number;
   size: number;
   climate: Climate;
   landscape: Landscape;
@@ -324,12 +327,23 @@ const ISLAND_LAND = 0.7;
 
 // Bigger maps have the same kind of landscape, and more of everything on
 // it. `size` is the length of a side, in tiles.
+//
+// What players build is stored by tile, on top of a map that isn't stored.
+// So the same seed has to give the same map for as long as a room is played
+// in: a change to how maps are made would move an industry onto someone's
+// railway. `generator` is the way of making maps that a room's map was made
+// with (see `MAP_GENERATOR`), and anything that changes the map goes by it.
 export function generateWorld(
   seed: number,
   size: number,
-  { climate, landscape }: MapOptions = DEFAULT_MAP
+  { climate, landscape }: MapOptions = DEFAULT_MAP,
+  generator = MAP_GENERATOR
 ): World {
   const count = size * size;
+  // Towns used to start out wide and low: long streets of cottages around
+  // a few bigger buildings. Now they are smaller across and more built up,
+  // with the cottages in a ring around the rest.
+  const compact = generator >= 2;
   const island = landscape === "island";
   const country = CLIMATES[climate];
   // How many times bigger than the smallest map this one is, counting land
@@ -484,8 +498,10 @@ export function generateWorld(
     const townSize = rng();
 
     // Two main streets cross in the center: one tile long in each
-    // direction for the smallest hamlet, up to eight for the biggest town
-    const arm = () => 1 + Math.round(townSize * 5) + Math.floor(rng() * 3);
+    // direction for the smallest hamlet, up to seven for the biggest town
+    // (eight, the way maps used to be made)
+    const arm = () =>
+      1 + Math.round(townSize * (compact ? 4 : 5)) + Math.floor(rng() * 3);
     layStreet(x, y, 1, 0, arm());
     layStreet(x, y, -1, 0, arm());
     layStreet(x, y, 0, 1, arm());
@@ -501,7 +517,9 @@ export function generateWorld(
         const cornerY = y + dx * side * 3 * blocks;
         if (inBounds(cornerX, cornerY) && townRoads[cornerY * size + cornerX]) {
           const reach = () =>
-            1 + Math.floor(rng() * (2 + townSize * 4)) - (blocks - 1);
+            1 +
+            Math.floor(rng() * (2 + townSize * (compact ? 3 : 4))) -
+            (blocks - 1);
           layStreet(cornerX, cornerY, dx, dy, reach());
           layStreet(cornerX, cornerY, -dx, -dy, reach());
         }
@@ -610,7 +628,9 @@ export function generateWorld(
             continue;
           }
           const distance = Math.hypot(hx - town.x, hy - town.y);
-          const height = 0.4 + 2.6 * townSize - 0.55 * distance + rng();
+          const height = compact
+            ? 0.6 + 2.2 * townSize - 0.4 * distance + rng()
+            : 0.4 + 2.6 * townSize - 0.55 * distance + rng();
           const variant = Math.max(0, Math.min(3, Math.floor(height)));
           houseAt[tile] = houses.length;
           houses.push({ x: hx, y: hy, variant, town: town.id });
@@ -745,6 +765,7 @@ export function generateWorld(
 
   return {
     seed,
+    generator,
     size,
     climate,
     landscape,
