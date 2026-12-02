@@ -25,7 +25,7 @@ export const PLANE_LENGTHS: Record<string, number> = {
 
 const BODY = "#e8ecef";
 const DARK = "#2a3038";
-const TARMAC = "#3c4249";
+const TARMAC = "#5b6169";
 const APRON = "#d8d4cc";
 const RUNWAY_MARK = "#f5f5f0";
 const TAXI = "#e8c84a";
