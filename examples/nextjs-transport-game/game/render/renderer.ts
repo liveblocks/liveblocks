@@ -82,6 +82,7 @@ import {
   SHADOW_ALPHA,
   SHADOW_SOFT,
   soften,
+  strut,
   tileAt,
   tileDiamond,
   windowBand,
@@ -3205,29 +3206,27 @@ const SKIRT: Outline = [
   [0.25, -0.14],
   [0.3, -0.07],
 ];
-// One of the two hulls of a catamaran: slim, and off to one side
-const PONTOON: Outline = [
-  [0.37, 0.09],
-  [0.26, 0.125],
-  [-0.34, 0.125],
-  [-0.37, 0.105],
-  [-0.37, 0.075],
-  [-0.34, 0.055],
-  [0.26, 0.055],
-];
-// The deck that joins them, which the bows stick out from under
-const CATAMARAN_DECK: Outline = [
-  [0.2, 0.08],
-  [0.14, 0.13],
-  [-0.34, 0.13],
-  [-0.34, -0.13],
-  [0.14, -0.13],
-  [0.2, -0.08],
+// The hull of a catamaran: slim, and it comes to a point at the bow
+const CATAMARAN_HULL: Outline = [
+  [0.38, 0],
+  [0.27, 0.055],
+  [0.08, 0.095],
+  [-0.3, 0.095],
+  [-0.36, 0.065],
+  [-0.36, -0.065],
+  [-0.3, -0.095],
+  [0.08, -0.095],
+  [0.27, -0.055],
 ];
 const HULL_HEIGHT = 5;
 const BARGE_HEIGHT = 3;
 const SKIRT_HEIGHT = 4;
-const PONTOON_HEIGHT = 3;
+const CATAMARAN_HEIGHT = 3;
+// How far up its mast goes above the deck, and how far the boom of its
+// sail swings out from the line of the hull
+const MAST = 27;
+const BOOM_SWING = Math.PI / 9;
+const SAILCLOTH = "#f7f4ea";
 const FOAM = "rgba(255, 255, 255, 0.4)";
 const HULL_PAINT = "#2b3440";
 const WINDOWS = "#3a4858";
@@ -3236,8 +3235,7 @@ const WINDOWS = "#3a4858";
 // own. A barge is long and low: a wheelhouse at the stern, and an open hold
 // in front of it. A ferry is a broad ship with a long cabin and a funnel. A
 // hovercraft is a flat deck on a black skirt, with two fans at the back. A
-// catamaran is a wide deck on two slim hulls, with a low cabin and its
-// bridge on top.
+// catamaran is a slim, low hull with a small cabin, under a tall sail.
 function drawShip(
   ctx: Ctx,
   x: number,
@@ -3292,8 +3290,58 @@ function drawShip(
       flat(shape, from + layer, beam, layer < height - 2 ? paint : color);
     }
   };
-  // A box on board, by how far along the hull its middle is (the bow is
-  // positive) and how far across it
+  // A solid with the outline of `shape`, between two heights: the walls
+  // that the camera sees, each as light as the way it faces, under a top.
+  // The outline goes around from the bow by the left side of the ship.
+  const solid = (
+    shape: Outline,
+    z0: number,
+    z1: number,
+    paint: string,
+    top: string
+  ) => {
+    const corners = shape.map(([along, across]): readonly [number, number] => [
+      x + (dx * along - dy * across) * scale,
+      y + (dy * along + dx * across) * scale,
+    ]);
+    corners.forEach((from, index) => {
+      const to = corners[(index + 1) % corners.length];
+      const length = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+      const nx = (to[1] - from[1]) / length;
+      const ny = (from[0] - to[0]) / length;
+      if (nx + ny <= 0.001) {
+        return;
+      }
+      quad(
+        ctx,
+        0,
+        0,
+        [
+          [from[0], from[1], z1],
+          [to[0], to[1], z1],
+          [to[0], to[1], z0],
+          [from[0], from[1], z0],
+        ],
+        shade(paint, 0.75 + 0.09 * (ny - nx))
+      );
+    });
+    quad(
+      ctx,
+      0,
+      0,
+      corners.map(([cx, cy]): Point3 => [cx, cy, z1]),
+      top
+    );
+  };
+  // A point on board, by how far along the hull it is (the bow is
+  // positive), how far across it and how high up
+  const aboard = (along: number, across: number, z: number): Point3 => [
+    x + (dx * along - dy * across) * scale,
+    y + (dy * along + dx * across) * scale,
+    z,
+  ];
+  // A box on board, by how far along the hull its middle is and how far
+  // across it
   const part = (
     along: number,
     across: number,
@@ -3433,35 +3481,94 @@ function drawShip(
       () => cabin(0.08, 0.26, 0.17, deck, [2, 2, 1.5], WINDOWS, color)
     );
   } else if (model === "catamaran") {
-    const deck = PONTOON_HEIGHT + 2;
-    // The hull on the far side first, and a wake behind each of the two
-    for (const side of [-nearSide, nearSide]) {
-      flat(PONTOON, 0, side, FOAM, 1.14);
-      hull(PONTOON, side, 0, PONTOON_HEIGHT, "#eef1f4");
-    }
-    flat(CATAMARAN_DECK, PONTOON_HEIGHT, 1, "#aeb6bf");
-    flat(CATAMARAN_DECK, PONTOON_HEIGHT + 1, 1, "#aeb6bf");
-    flat(CATAMARAN_DECK, deck, 1, "#e8edf2");
+    const deck = CATAMARAN_HEIGHT;
+    flat(CATAMARAN_HULL, 0, 1, FOAM, 1.16);
+    solid(CATAMARAN_HULL, 0, deck - 1.2, "#eef1f4", "#eef1f4");
+    solid(CATAMARAN_HULL, deck - 1.2, deck, color, "#dfd2ae");
+
+    // The boom swings out to the side on which the camera sees the most
+    // of the sail, which never shows its edge that way. The sail is as
+    // light as the way it faces.
+    const swing = (dx - dy) * (dx + dy) < 0 ? -1 : 1;
+    const mast = 0.07;
+    const foot = deck + 4.5;
+    const reach = 0.36;
+    const clew = [
+      mast - reach * Math.cos(BOOM_SWING),
+      swing * reach * Math.sin(BOOM_SWING),
+    ] as const;
+    const sheetX = dx * (clew[0] - mast) - dy * clew[1];
+    const sheetY = dy * (clew[0] - mast) + dx * clew[1];
+    const facing = sheetY - sheetX > 0 ? 1 : -1;
+    const light =
+      0.9 - (0.07 * facing * (sheetX + sheetY)) / Math.hypot(sheetX, sheetY);
+    const head = deck + MAST - 1.5;
+    // The top of the sail is in the color of the company
+    const band = 0.3;
     inOrder(
-      () => {
-        const roof = deck + 4.7;
-        cabin(-0.09, 0.34, 0.2, deck, [1.5, 2, 1.2], WINDOWS, "#f4f4f5", color);
-        // The bridge, with a mast behind it
-        part(-0.17, 0, 0.015, 0.015, roof, roof + 6, "#3f4650");
-        part(0.0, 0, 0.09, 0.11, roof, roof + 1.2, "#f4f4f5");
-        part(0.0, 0, 0.085, 0.105, roof + 1.2, roof + 2.6, WINDOWS);
-        part(0.0, 0, 0.09, 0.11, roof + 2.6, roof + 3.2, "#f4f4f5");
-      },
       () =>
         part(
-          0.135,
+          -0.29,
           0,
           0.07,
-          0.13,
+          0.11,
           deck,
-          deck + 1.8,
+          deck + 1.4,
           "#6b7078",
           load ?? (passengers ? "#cfd6dd" : "#4b5057")
+        ),
+      () =>
+        cabin(-0.1, 0.2, 0.1, deck, [0.7, 1.1, 0.7], WINDOWS, "#f4f4f5", color),
+      () => {
+        part(mast, 0, 0.016, 0.016, deck, deck + MAST, "#4a4f57");
+        strut(
+          ctx,
+          0,
+          0,
+          aboard(mast, 0, foot),
+          aboard(clew[0], clew[1], foot),
+          1,
+          "#4a4f57"
+        );
+        quad(
+          ctx,
+          0,
+          0,
+          [
+            aboard(mast, 0, foot),
+            aboard(mast, 0, head),
+            aboard(clew[0], clew[1], foot),
+          ],
+          shade(SAILCLOTH, light)
+        );
+        quad(
+          ctx,
+          0,
+          0,
+          [
+            aboard(mast, 0, head),
+            aboard(mast, 0, head - (head - foot) * band),
+            aboard(
+              mast + (clew[0] - mast) * band,
+              clew[1] * band,
+              head - (head - foot) * band
+            ),
+          ],
+          shade(color, light)
+        );
+      },
+      // The sail at the bow, from the top of the mast down to the deck
+      () =>
+        quad(
+          ctx,
+          0,
+          0,
+          [
+            aboard(0.33, 0, deck + 0.5),
+            aboard(mast + 0.015, 0, head - 4),
+            aboard(mast + 0.03, swing * 0.07, deck + 3),
+          ],
+          shade(SAILCLOTH, light - 0.06)
         )
     );
   } else {

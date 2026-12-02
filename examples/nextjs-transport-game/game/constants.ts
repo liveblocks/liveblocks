@@ -446,7 +446,7 @@ export const MODELS: readonly Model[] = [
     id: "catamaran",
     kind: "water",
     name: "Catamaran",
-    detail: "Two slim hulls under one deck: the fastest, with a few on board",
+    detail: "A slim hull under a tall sail: the fastest, with a few on board",
     cost: 44_000,
     capacity: 44,
     speed: 1.5,
