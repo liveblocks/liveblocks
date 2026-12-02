@@ -47,6 +47,7 @@ import {
   findRailPath,
   findRoadPath,
   gridOf,
+  hasShipLanes,
   isOnBridge,
   neighbor,
   type Network,
@@ -158,8 +159,8 @@ function nextSignal(network: Network, path: readonly number[], index: number) {
 //
 // - Road vehicles and ships are only given tiles that no other vehicle has.
 //   A road has a lane each way, so vehicles wait for the ones in front of
-//   them, and for the ones crossing at a junction. A canal has room for one
-//   ship at a time.
+//   them, and for the ones crossing at a junction. A canal has a lane each
+//   way too, and room for one ship where it meets another.
 // - Trains are given track without looking, all the way to the next signal
 //   that faces them, and wait there until the signal lets them through. Two
 //   trains that end up on the same tile crash.
@@ -217,12 +218,22 @@ export function advance(
     }
     return junction;
   };
-  const isDock = (tile: number) => stations.at(tile)?.kind === "water";
+  // Where ships can't pass each other: at a dock, and where canals meet
+  const narrows = new Map<number, boolean>();
+  const isNarrow = (tile: number) => {
+    let narrow = narrows.get(tile);
+    if (narrow === undefined) {
+      narrow =
+        stations.at(tile)?.kind === "water" || !hasShipLanes(network, tile);
+      narrows.set(tile, narrow);
+    }
+    return narrow;
+  };
 
   // What a vehicle holds while it is on the tile at `index` of its path. A
-  // piece of railway, a road junction, a canal and a dock have room for
-  // one vehicle, and so does a runway. A road and open water have a lane
-  // for each way. The sky has room for everyone.
+  // piece of railway, a road junction, a dock and the place where canals
+  // meet have room for one vehicle, and so does a runway. A road, a canal
+  // and open water have a lane for each way. The sky has room for everyone.
   const slotOf = (vehicle: Vehicle, index: number) => {
     if (vehicle.leg < 0 && index === 0) {
       // Still inside its depot
@@ -256,7 +267,7 @@ export function advance(
     if (
       vehicle.kind === "rail" ||
       (vehicle.kind === "road" && isJunction(tile)) ||
-      (vehicle.kind === "water" && (network.canal[tile] === 1 || isDock(tile)))
+      (vehicle.kind === "water" && isNarrow(tile))
     ) {
       return tile * 8 + 4;
     }
@@ -281,7 +292,9 @@ export function advance(
       );
     }
     return (
-      vehicle.kind === "water" && network.canal[tile] === 1 && !isDock(tile)
+      vehicle.kind === "water" &&
+      !hasShipLanes(network, tile) &&
+      stations.at(tile)?.kind !== "water"
     );
   };
 

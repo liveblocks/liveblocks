@@ -470,6 +470,17 @@ export function countSides(mask: number) {
   return (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1) + ((mask >> 3) & 1);
 }
 
+// Whether a tile of water has a lane each way, so that two ships going
+// opposite ways pass each other on it. Open water has, and so has a canal,
+// like a road. Where canals meet, or one runs along other water, there is
+// room for one ship at a time, like at a road junction.
+export function hasShipLanes(network: Network, tile: number) {
+  return (
+    network.canal[tile] !== 1 ||
+    countSides(connectionsAt(network.water, network.size, tile)) < 3
+  );
+}
+
 // What a tile of a ship's path costs: one that the path goes straight across,
 // one where it turns, and the first or the last. The same lengths as in
 // `groundTable` in motion.ts, as whole numbers, so that two ways that are

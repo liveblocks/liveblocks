@@ -29,6 +29,7 @@ import {
 import {
   countSides,
   EAST,
+  hasShipLanes,
   neighbor,
   type Network,
   NORTH,
@@ -1996,7 +1997,7 @@ export class Renderer {
     }
 
     const isNarrow = (tile: number) =>
-      scene.network.canal[tile] === 1 ||
+      !hasShipLanes(scene.network, tile) ||
       scene.stations.get(String(tile))?.kind === "water";
 
     const point: PathPoint = { x: 0, y: 0, dx: 1, dy: 0 };
@@ -2081,8 +2082,9 @@ export class Renderer {
         const { dx, dy } = point;
 
         if (vehicle.kind === "water") {
-          // Out on open water ships keep to the right, like road vehicles
-          // do. A canal and a dock only have room for one, in the middle.
+          // Ships keep to the right, like road vehicles do, on open water
+          // and in a canal. A dock and the place where canals meet only
+          // have room for one, in the middle.
           const index = Math.floor(head);
           const last = vehicle.path.length - 1;
           const lane = (at: number) =>
