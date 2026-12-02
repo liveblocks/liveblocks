@@ -327,6 +327,8 @@ function inland(x: number, y: number, size: number) {
 const ISLAND_COAST = 0.2;
 // How much less land an island map has than a mainland one
 const ISLAND_LAND = 0.7;
+// How big the biggest towns start out: see `townSizes` in `generateWorld`
+const BIGGEST_START = 0.55;
 
 // Bigger maps have the same kind of landscape, and more of everything on
 // it. `size` is the length of a side, in tiles.
@@ -344,8 +346,9 @@ export function generateWorld(
 ): World {
   const count = size * size;
   // Towns used to start out wide and low: long streets of cottages around
-  // a few bigger buildings. Now they are smaller across and more built up,
-  // with the cottages in a ring around the rest.
+  // a few bigger buildings, with thousands of people in the biggest. Now
+  // they are smaller and more built up, with the cottages in a ring around
+  // the rest: few start with more than a thousand people.
   const compact = generator >= 2;
   const island = landscape === "island";
   const country = CLIMATES[climate];
@@ -426,7 +429,9 @@ export function generateWorld(
   const usedNames = new Set<string>();
   const townStreets: number[][] = [];
   // How big each town starts out, from 0 (a hamlet: a crossroads with a
-  // few cottages) to 1 (a town with offices and several streets)
+  // few cottages) to 1 (a town with offices and several streets). No town
+  // starts out bigger than `BIGGEST_START` now: the rest is for it to grow
+  // into.
   const townSizes: number[] = [];
   const townCount = townsOn(size, landscape);
   for (
@@ -498,10 +503,10 @@ export function generateWorld(
     // a few buildings long. Which way they lie differs per town.
     const long = 4 + Math.floor(rng() * 3);
     const sideStreetsAlongX = rng() < 0.5;
-    const townSize = rng();
+    const townSize = compact ? rng() * BIGGEST_START : rng();
 
     // Two main streets cross in the center: one tile long in each
-    // direction for the smallest hamlet, up to seven for the biggest town
+    // direction for the smallest hamlet, up to five for the biggest town
     // (eight, the way maps used to be made)
     const arm = () =>
       1 + Math.round(townSize * (compact ? 4 : 5)) + Math.floor(rng() * 3);
@@ -632,7 +637,7 @@ export function generateWorld(
           }
           const distance = Math.hypot(hx - town.x, hy - town.y);
           const height = compact
-            ? 0.6 + 2.2 * townSize - 0.4 * distance + rng()
+            ? 0.9 + 2.4 * townSize - 0.4 * distance + rng()
             : 0.4 + 2.6 * townSize - 0.55 * distance + rng();
           const variant = Math.max(0, Math.min(3, Math.floor(height)));
           houseAt[tile] = houses.length;
@@ -670,7 +675,7 @@ export function generateWorld(
     }
     // And a town here and there has something to see, in the place of one
     // of its small houses. The other towns may get one as they grow.
-    if (sights() < 0.1 + 0.25 * townSize) {
+    if (sights() < 0.1 + (compact ? 0.45 : 0.25) * townSize) {
       const choices = houses
         .slice(first)
         .filter(
