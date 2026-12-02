@@ -685,6 +685,51 @@ function tilted(x: number, y: number, z: number): Point3 {
   return [x + dx * moved, y + dy * moved, ahead * sin + z * cos];
 }
 
+// The map looks down at the ground from a side, so what points across the
+// screen is drawn twice as long as what points up it. A train that turns
+// would get longer and shorter. Its cars are drawn as long on the screen
+// as they are along a side of a tile instead, whichever way they point.
+let stretch: {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  by: number;
+} | null = null;
+
+// Draws everything that `draw` draws with `orientedBox` and
+// `orientedProfile` that way: around (x, y), pointing in direction (dx, dy)
+export function sameLength(
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  draw: () => void
+) {
+  const seen = Math.hypot((dx - dy) * HALF_W, (dx + dy) * HALF_H);
+  const by = seen > 0 ? Math.hypot(HALF_W, HALF_H) / seen : 1;
+  if (Math.abs(by - 1) < 0.001) {
+    draw();
+    return;
+  }
+  stretch = { x, y, dx, dy, by };
+  try {
+    draw();
+  } finally {
+    stretch = null;
+  }
+}
+
+// Where the point (x, y) of something drawn that way is drawn
+function lengthened(x: number, y: number): [x: number, y: number] {
+  if (!stretch) {
+    return [x, y];
+  }
+  const { dx, dy } = stretch;
+  const more = ((x - stretch.x) * dx + (y - stretch.y) * dy) * (stretch.by - 1);
+  return [x + dx * more, y + dy * more];
+}
+
 // A block rotated to face any direction (dx, dy), used for vehicles. Only
 // the sides that face the camera are drawn.
 export function orientedBox(
@@ -706,10 +751,10 @@ export function orientedBox(
   const wy = (dx * width) / 2;
 
   const corners = [
-    [cx + hx + wx, cy + hy + wy],
-    [cx + hx - wx, cy + hy - wy],
-    [cx - hx - wx, cy - hy - wy],
-    [cx - hx + wx, cy - hy + wy],
+    lengthened(cx + hx + wx, cy + hy + wy),
+    lengthened(cx + hx - wx, cy + hy - wy),
+    lengthened(cx - hx - wx, cy - hy - wy),
+    lengthened(cx - hx + wx, cy - hy + wy),
   ];
   // Outward normal of the side between corner i and corner i + 1
   const normals = [
@@ -779,7 +824,10 @@ export function orientedProfile(
   const wx = (-dy * width) / 2;
   const wy = (dx * width) / 2;
   const at = ([along, z]: readonly [number, number], side: number) =>
-    tilted(cx + dx * along + wx * side, cy + dy * along + wy * side, z);
+    tilted(
+      ...lengthened(cx + dx * along + wx * side, cy + dy * along + wy * side),
+      z
+    );
 
   if (casting) {
     cast(
