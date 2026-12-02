@@ -563,6 +563,10 @@ export const CLAIM_AHEAD = 3;
 // A vehicle that stood still sets off this long after it was told to, so
 // everyone sees it start from where it stood
 export const START_MS = 300;
+// How long a road vehicle takes to get up to its speed from standing still.
+// It gathers speed at a steady rate, so it is half as far by then as it
+// would have been at full speed.
+export const PULL_AWAY_MS = 3000;
 // How long the wreck of a crashed train stays on the track
 export const WRECK_MS = 12_000;
 

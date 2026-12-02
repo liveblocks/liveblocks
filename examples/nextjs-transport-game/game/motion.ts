@@ -15,6 +15,7 @@ import {
   LANDING_TILES,
   type Model,
   MODELS,
+  PULL_AWAY_MS,
   RENAMED_MODELS,
   SHIP_HEAD,
   SHIP_TURN,
@@ -220,8 +221,16 @@ function flightOf(vehicle: Moving) {
 }
 
 // How far a vehicle gets in `seconds` from where it set off, in tiles on
-// the ground, if nothing stops it
+// the ground, if nothing stops it. A road vehicle sets off from standing
+// still, and gathers speed at a steady rate until it is as fast as it goes.
 function groundAfter(vehicle: Moving, seconds: number) {
+  if (vehicle.kind === "road") {
+    const { speed } = modelOf(vehicle);
+    const pullAway = PULL_AWAY_MS / 1000;
+    return seconds < pullAway
+      ? (speed * seconds * seconds) / (2 * pullAway)
+      : speed * (seconds - pullAway / 2);
+  }
   if (vehicle.kind !== "air") {
     return seconds * modelOf(vehicle).speed;
   }
@@ -243,6 +252,13 @@ function groundAfter(vehicle: Moving, seconds: number) {
 
 // And how many seconds it takes to get that far
 function secondsOver(vehicle: Moving, ground: number) {
+  if (vehicle.kind === "road") {
+    const { speed } = modelOf(vehicle);
+    const pullAway = PULL_AWAY_MS / 1000;
+    return ground < (speed * pullAway) / 2
+      ? Math.sqrt((2 * ground * pullAway) / speed)
+      : ground / speed + pullAway / 2;
+  }
   if (vehicle.kind !== "air") {
     return ground / modelOf(vehicle).speed;
   }
