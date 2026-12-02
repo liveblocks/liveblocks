@@ -1,6 +1,6 @@
 "use client";
 
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Window } from "@/components/window";
 import type { Order } from "@/game/actions";
@@ -21,19 +21,24 @@ import {
   priceOf,
   runningCostOf,
 } from "@/game/motion";
+import type { Stations } from "@/game/stations";
 import type { CompanyData, DepotData, Vehicle } from "@/game/types";
+import { vehicleState } from "./vehicle-window";
 
-// The vehicles that were bought here and haven't come out yet: a new train
-// waits inside until the track in front of the doors is free. Clicking one
-// opens its window.
+// The vehicles that were bought here and haven't come out yet, with what
+// keeps each of them: a new train waits inside until the track in front of
+// the doors is free, and a vehicle that can't find a way to its first
+// station stays in until there is one. Clicking one opens its window.
 function InsideSection({
   tile,
   vehicles,
+  stations,
   time,
   onShowVehicle,
 }: {
   tile: number;
   vehicles: ReadonlyMap<string, Vehicle>;
+  stations: Stations;
   time: number;
   onShowVehicle: (vehicleId: string) => void;
 }) {
@@ -63,15 +68,29 @@ function InsideSection({
                     vehicle.cars === 1 ? "carriage" : "carriages"
                   }`
                 : name;
+            const [from, to] = vehicle.stops.map(
+              (stop) => stations.at(stop)?.name ?? "?"
+            );
+            const state = vehicleState(vehicle, time, from);
             return (
               <li key={vehicleId}>
                 <button
                   type="button"
-                  className="flex w-full flex-col px-1.5 py-1 text-left hover:bg-ui-accent hover:text-ui-accent-text"
+                  className="group flex w-full flex-col px-1.5 py-1 text-left hover:bg-ui-accent hover:text-ui-accent-text"
                   onClick={() => onShowVehicle(vehicleId)}
                 >
                   <span className="font-bold">{title}</span>
-                  <span className="opacity-75">waiting to leave</span>
+                  <span className="truncate opacity-75">
+                    {from} → {to}
+                  </span>
+                  {state.bad ? (
+                    <span className="flex items-center gap-1 font-bold text-ui-bad group-hover:text-ui-accent-text">
+                      <TriangleAlert className="size-3.5 shrink-0" />
+                      {state.text}
+                    </span>
+                  ) : (
+                    <span className="opacity-75">{state.text}</span>
+                  )}
                 </button>
               </li>
             );
@@ -95,6 +114,7 @@ export function DepotWindow({
   routeFrom,
   clock,
   vehicles,
+  stations,
   onOrder,
   onShowVehicle,
   onClose,
@@ -112,6 +132,7 @@ export function DepotWindow({
   routeFrom: string | null;
   clock: Clock;
   vehicles: ReadonlyMap<string, Vehicle>;
+  stations: Stations;
   onOrder: (order: Order | null) => void;
   onShowVehicle: (vehicleId: string) => void;
   onClose: () => void;
@@ -156,6 +177,7 @@ export function DepotWindow({
         <InsideSection
           tile={tile}
           vehicles={vehicles}
+          stations={stations}
           time={time}
           onShowVehicle={onShowVehicle}
         />

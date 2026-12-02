@@ -2035,3 +2035,4 @@ function describe({
   }
   return world.trees[hover] > 0 ? "Woodland" : "Open land";
 }
+                stations={grouped}
