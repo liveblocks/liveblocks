@@ -919,6 +919,16 @@ export function advance(
     if (network.depots.has(path[tail]) && tail < head) {
       tail++;
     }
+    // Its last carriage can be on a tile without being as far as the middle
+    // of it, which is where a path starts. Going on, the path starts a tile
+    // earlier then. Going back, the engine is that much past the last tile.
+    const end = along(vehicle, head, -vehicle.cars * CAR_GAP);
+    const short =
+      tail > 0 &&
+      !network.depots.has(path[tail - 1]) &&
+      end < tail &&
+      end >= tail - 0.5;
+    const start = short ? tail - 1 : tail;
     const body = path.slice(tail, head + 1);
     const onward = findRailPath(
       network,
@@ -935,7 +945,10 @@ export function advance(
       busy
     );
     if (onward && (!back || onward.length <= back.length)) {
-      return { path: [...body, ...onward.slice(1)], from: head - tail };
+      return {
+        path: [...path.slice(start, head + 1), ...onward.slice(1)],
+        from: head - start,
+      };
     }
     if (!back) {
       return null;
@@ -945,7 +958,7 @@ export function advance(
       path: reversed,
       from: Math.min(
         along({ kind: "rail", path: reversed }, 0, vehicle.cars * CAR_GAP),
-        head - tail
+        short ? reversed.length - 1 : head - tail
       ),
     };
   };

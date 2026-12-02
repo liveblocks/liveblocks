@@ -2155,10 +2155,13 @@ export class Renderer {
         continue;
       }
 
+      const shed = scene.network.depots.has(vehicle.path[0]);
       for (let car = 0; car <= vehicle.cars; car++) {
         const distance = along(vehicle, head, -car * CAR_GAP);
-        // The carriages of a new train follow it out of its shed
-        if (isInside(vehicle, distance)) {
+        // The carriages of a new train follow it out of its shed, also when
+        // the train is at its first station before they are all out. One
+        // that has no track to be on isn't out yet either.
+        if (isInside(vehicle, distance) || distance < (shed ? 0.5 : -0.01)) {
           break;
         }
         pointOnPath(vehicle.path, size, Math.max(0, distance), point, true);
