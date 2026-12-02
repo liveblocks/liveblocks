@@ -19,9 +19,21 @@ import { currentTheme, ink } from "./theme";
 // windows, tiles on their roofs, pipes, crates, fences. From far away they
 // add up to a texture, and from close by each of them can be made out.
 //
-// All of it goes through this file, and none of it is drawn when this is
-// false: buildings are then the plain shapes that they are built from.
-export const DETAILED = true;
+// All of it goes through this file. How much of it is drawn:
+//   0  none: buildings are the plain shapes that they are built from
+//   1  what is big enough to make out from far away, like the aisles and
+//      the lamps of the stadium: panes, doors, bands of tiles, what stands
+//      on a roof or in a yard
+//   2  the small things too: frames, bricks, boards, rails, fences
+export const DETAIL: number = 1;
+
+export const DETAILED = DETAIL > 0;
+const FINE = DETAIL > 1;
+
+// The thinnest line and the narrowest patch that are drawn when the small
+// things are left out, in pixels of a sprite
+const MIN_LINE = 0.7;
+const MIN_PATCH = 0.9;
 
 export type Side = "left" | "right";
 
@@ -49,6 +61,18 @@ function trace(ctx: Ctx, ox: number, oy: number, points: readonly Point3[]) {
   });
 }
 
+// How wide a patch is across its narrow side: about its area, over the
+// length of its longest edge
+function narrow(points: readonly Point3[]) {
+  const spots = points.map((point) => project(0, 0, point));
+  let longest = 0;
+  spots.forEach(([x, y], index) => {
+    const [nx, ny] = spots[(index + 1) % spots.length];
+    longest = Math.max(longest, Math.hypot(nx - x, ny - y));
+  });
+  return Math.abs(area(spots)) / 2 < longest * MIN_PATCH;
+}
+
 export function patch(
   ctx: Ctx,
   ox: number,
@@ -56,7 +80,7 @@ export function patch(
   points: readonly Point3[],
   color: string
 ) {
-  if (!DETAILED || castingShadows()) {
+  if (!DETAILED || castingShadows() || (!FINE && narrow(points))) {
     return;
   }
   trace(ctx, ox, oy, points);
@@ -73,7 +97,7 @@ export function line(
   color: string,
   width = 0.4
 ) {
-  if (!DETAILED || castingShadows()) {
+  if (!DETAILED || castingShadows() || (!FINE && width < MIN_LINE)) {
     return;
   }
   trace(ctx, ox, oy, points);
@@ -88,6 +112,13 @@ export function line(
 // that buildings are built of: it is only there with the details
 export function extra(draw: () => void) {
   if (DETAILED) {
+    draw();
+  }
+}
+
+// One of the small things, built of those shapes or drawn by hand
+export function fine(draw: () => void) {
+  if (FINE) {
     draw();
   }
 }
@@ -277,6 +308,96 @@ function glazing(
   }
 }
 
+// A window without its small parts: glass, with a bar between its panes
+function panes(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  side: Side,
+  from: number,
+  to: number,
+  at: number,
+  z0: number,
+  z1: number
+) {
+  windowBand(ctx, ox, oy, side, from, to, at, z0, z1, GLASS);
+  const width = to - from;
+  const height = z1 - z0;
+  const small = width <= 0.26;
+  const columns = small
+    ? width >= 0.15
+      ? 2
+      : 1
+    : Math.max(2, Math.round(width / 0.15));
+  // A tall and narrow one is a strip of glass, from floor to floor
+  const rows = !small && height >= 8.5 ? Math.round(height / 4.2) : 1;
+  const bar = lit(side, small ? TRIM : shade(GLASS, 0.62));
+  for (let column = 1; column < columns; column++) {
+    const along = from + (width * column) / columns;
+    panel(ctx, ox, oy, side, along - 0.016, along + 0.016, at, z0, z1, bar);
+  }
+  for (let row = 1; row < rows; row++) {
+    const z = z0 + (height * row) / rows;
+    panel(ctx, ox, oy, side, from, to, at, z - 0.55, z + 0.55, bar);
+  }
+}
+
+// A door without its small parts: its leaves, a window over it, and a
+// step
+function plainDoor(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  side: Side,
+  from: number,
+  to: number,
+  at: number,
+  z0: number,
+  z1: number,
+  color: string
+) {
+  const { lights } = currentTheme();
+  const wood = lit(side, color);
+  const light = z1 - z0 >= 6 ? 1.4 : 0;
+  panel(ctx, ox, oy, side, from, to, at, z0, z1 - light, wood);
+  if (light) {
+    panel(
+      ctx,
+      ox,
+      oy,
+      side,
+      from,
+      to,
+      at,
+      z1 - light,
+      z1,
+      lights && lightOn(from, at, z0) ? "#ffe9a6" : shade(GLASS, 1.1)
+    );
+  }
+  if (to - from > 0.17) {
+    const middle = (from + to) / 2;
+    panel(
+      ctx,
+      ox,
+      oy,
+      side,
+      middle - 0.016,
+      middle + 0.016,
+      at,
+      z0,
+      z1 - light,
+      shade(wood, 0.62)
+    );
+  }
+  if (z0 === 0) {
+    const [x0, y0, x1, y1] =
+      side === "left"
+        ? [from - 0.012, at, to + 0.012, at + 0.035]
+        : [at, from - 0.012, at + 0.035, to + 0.012];
+    box(ctx, ox, oy, x0, y0, x1, y1, 0, 0.7, "#cfc9bb");
+  }
+}
+
 // A door in a frame, with panels. A wide one has two leaves, and a wider
 // one than that is the door of a barn, made of planks.
 function doorway(
@@ -394,9 +515,20 @@ export function opening(
   color: string
 ) {
   if (DETAILED && color === GLASS) {
-    glazing(ctx, ox, oy, side, from, to, at, z0, z1);
+    (FINE ? glazing : panes)(ctx, ox, oy, side, from, to, at, z0, z1);
   } else if (DETAILED && DOORS.has(color)) {
-    doorway(ctx, ox, oy, side, from, to, at, z0, z1, color);
+    (FINE ? doorway : plainDoor)(
+      ctx,
+      ox,
+      oy,
+      side,
+      from,
+      to,
+      at,
+      z0,
+      z1,
+      color
+    );
   } else {
     windowBand(ctx, ox, oy, side, from, to, at, z0, z1, color);
   }
@@ -472,6 +604,26 @@ export function tiles(
     mix(mix(eave0, eave1, along), mix(ridge0, ridge1, along), up);
   const [x0, y0] = project(ox, oy, at(0.5, 0));
   const [x1, y1] = project(ox, oy, at(0.5, 1));
+  if (!FINE) {
+    // Without the small things, every other row of tiles is a little
+    // darker, like the rows of seats in the stadium
+    const bands = Math.max(2, Math.round(Math.hypot(x1 - x0, y1 - y0) / 2.6));
+    for (let band = 1; band < bands; band += 2) {
+      patch(
+        ctx,
+        ox,
+        oy,
+        [
+          at(0, band / bands),
+          at(1, band / bands),
+          at(1, (band + 1) / bands),
+          at(0, (band + 1) / bands),
+        ],
+        shade(color, 0.93)
+      );
+    }
+    return;
+  }
   const rows = Math.max(2, Math.round(Math.hypot(x1 - x0, y1 - y0) / 2.2));
   const columns = Math.max(
     2,
@@ -713,7 +865,7 @@ export function chimneyPot(
   y: number,
   z: number
 ) {
-  extra(() => {
+  fine(() => {
     box(
       ctx,
       ox,
@@ -783,7 +935,7 @@ export function hoops(
   color: string,
   width = 0.4
 ) {
-  if (!DETAILED) {
+  if (!DETAILED || castingShadows() || (!FINE && width < MIN_LINE)) {
     return;
   }
   const [rx, ry] = round(radius);
@@ -812,7 +964,7 @@ export function staves(
   count = 8,
   width = 0.3
 ) {
-  if (!DETAILED) {
+  if (!FINE) {
     return;
   }
   const [px, py] = project(ox, oy, [cx, cy, 0]);
@@ -842,7 +994,7 @@ export function ladder(
   z1: number,
   color = DARK
 ) {
-  if (!DETAILED) {
+  if (!FINE) {
     return;
   }
   const [px, py] = project(ox, oy, [x, y, 0]);
@@ -873,7 +1025,7 @@ export function crown(
   color = DARK,
   height = 1.6
 ) {
-  if (!DETAILED) {
+  if (!FINE) {
     return;
   }
   const [px, py] = project(ox, oy, [cx, cy, z]);
@@ -946,7 +1098,7 @@ export function bricks(
   z1: number,
   color: string
 ) {
-  if (!DETAILED) {
+  if (!FINE) {
     return;
   }
   const mortar = lit(side, shade(color, 0.8));
@@ -1177,15 +1329,17 @@ export function cooler(
       z + 2.2,
       "#6f757c"
     );
-    disc(
-      ctx,
-      ox,
-      oy,
-      x + size / 2,
-      y + size * 0.4,
-      size * 0.1,
-      z + 2.2,
-      "#c9ced4"
+    fine(() =>
+      disc(
+        ctx,
+        ox,
+        oy,
+        x + size / 2,
+        y + size * 0.4,
+        size * 0.1,
+        z + 2.2,
+        "#c9ced4"
+      )
     );
     courses(
       ctx,
@@ -1214,7 +1368,7 @@ export function vent(
   z: number,
   height = 1.8
 ) {
-  extra(() => {
+  fine(() => {
     cylinder(ctx, ox, oy, x, y, 0.014, z, z + height, "#a9b1ba");
     cylinder(ctx, ox, oy, x, y, 0.024, z + height, z + height + 0.5, STEEL);
   });
@@ -1320,6 +1474,21 @@ export function waterTank(
 ) {
   extra(() => {
     const legs = radius * 0.6;
+    if (!FINE) {
+      // What it stands on, in one piece
+      box(
+        ctx,
+        ox,
+        oy,
+        x - legs,
+        y - legs,
+        x + legs,
+        y + legs,
+        z,
+        z + 2.5,
+        DARK
+      );
+    }
     for (const [dx, dy] of [
       [-1, -1],
       [1, -1],
@@ -1354,7 +1523,7 @@ export function dish(
   y: number,
   z: number
 ) {
-  if (!DETAILED) {
+  if (!FINE) {
     return;
   }
   const [px, py] = project(ox, oy, [x, y, z]);
@@ -1384,7 +1553,7 @@ export function aerial(
   z: number,
   height = 6
 ) {
-  if (!DETAILED) {
+  if (!FINE) {
     return;
   }
   const [px, py] = project(ox, oy, [x, y, z]);
@@ -1547,6 +1716,9 @@ export function joints(
   color: string,
   every = 0.25
 ) {
+  if (!FINE) {
+    return;
+  }
   const thin = 0.008;
   for (let x = x0 + every; x < x1 - 0.02; x += every) {
     lay(ctx, ox, oy, x - thin, y0, x + thin, y1, color);
@@ -1566,6 +1738,9 @@ export function track(
   x1: number,
   y1: number
 ) {
+  if (!FINE) {
+    return;
+  }
   const alongX = x1 - x0 > y1 - y0;
   const length = alongX ? x1 - x0 : y1 - y0;
   const count = Math.max(2, Math.round(length / 0.06));
@@ -1746,7 +1921,7 @@ export function lamppost(
   y: number,
   height = 9
 ) {
-  if (!DETAILED) {
+  if (!FINE) {
     return;
   }
   const [px, py] = project(ox, oy, [x, y, 0]);
@@ -1771,7 +1946,7 @@ export function bench(
   y: number,
   alongX = true
 ) {
-  extra(() => {
+  fine(() => {
     const [w, d] = alongX ? [0.1, 0.03] : [0.03, 0.1];
     box(ctx, ox, oy, x, y, x + w, y + d, 0.6, 1.1, "#a67c52");
     if (alongX) {
