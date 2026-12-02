@@ -379,15 +379,29 @@ const CROWN: readonly (readonly [number, number, number, number])[] = [
   [-2.2, 8.3, 2.7, 0.96],
 ];
 
+// A birch is slimmer, on a taller trunk
+const BIRCH_CROWN: typeof CROWN = [
+  [0.5, 16.4, 2.5, 0.94],
+  [2.3, 12.4, 2.7, 0.8],
+  [-2.3, 12.6, 2.7, 1],
+  [0.1, 13.4, 3.5, 0.9],
+  [-1, 15.6, 2.4, 1.08],
+  [0.9, 10.4, 2.4, 0.84],
+  [-1.4, 10.7, 2, 0.96],
+];
+
 function leafyTree(
   ctx: Ctx,
   x: number,
   y: number,
   color: string,
-  scale: number
+  scale: number,
+  crown = CROWN,
+  trunkHeight = 7,
+  bark = "#6b4a2b"
 ) {
-  trunk(ctx, x, y, 7 * scale, 2 * scale, "#6b4a2b");
-  for (const [across, up, radius, lit] of CROWN) {
+  trunk(ctx, x, y, trunkHeight * scale, 2 * scale, bark);
+  for (const [across, up, radius, lit] of crown) {
     leafBall(
       ctx,
       x + across * scale,
@@ -762,23 +776,18 @@ function paintTree(
     return;
   }
 
-  const trunkBrown = kind === "birch" ? "#e8e4dc" : "#6b4a2b";
-  const trunkH =
-    kind === "poplar"
-      ? 11
-      : kind === "emergent"
-        ? 18
-        : kind === "birch"
-          ? 6
-          : 5;
-  ctx.fillStyle = ink(trunkBrown);
-  ctx.fillRect(x - 1 * scale, y - trunkH * scale, 2 * scale, trunkH * scale);
   if (kind === "birch") {
+    leafyTree(ctx, x, y, color, scale, BIRCH_CROWN, 10, "#e8e4dc");
     ctx.fillStyle = ink("#2a2a2a");
-    for (const mark of [-4, -2, 0]) {
-      ctx.fillRect(x - 0.4 * scale, y + mark * scale, 0.8 * scale, 0.6 * scale);
+    for (const mark of [1.4, 3.6, 5.8]) {
+      ctx.fillRect(x - 0.6 * scale, y - mark * scale, 0.9 * scale, 0.6 * scale);
     }
+    return;
   }
+
+  const trunkH = kind === "poplar" ? 11 : kind === "emergent" ? 18 : 5;
+  ctx.fillStyle = ink("#6b4a2b");
+  ctx.fillRect(x - 1 * scale, y - trunkH * scale, 2 * scale, trunkH * scale);
 
   if (kind === "roundSnowCap") {
     circle(ctx, x, y - 10 * scale, 6.5 * scale, shade(color, 0.85));
