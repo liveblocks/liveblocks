@@ -308,7 +308,8 @@ function glazing(
   }
 }
 
-// A window without its small parts: glass, with a bar between its panes
+// A window without its small parts: glass, with a light bar between its
+// panes
 function panes(
   ctx: Ctx,
   ox: number,
@@ -331,7 +332,9 @@ function panes(
     : Math.max(2, Math.round(width / 0.15));
   // A tall and narrow one is a strip of glass, from floor to floor
   const rows = !small && height >= 8.5 ? Math.round(height / 4.2) : 1;
-  const bar = lit(side, small ? TRIM : shade(GLASS, 0.62));
+  // Light, like the aisles between the seats of the stadium: a dark bar
+  // reads as a line drawn on the glass
+  const bar = lit(side, TRIM);
   for (let column = 1; column < columns; column++) {
     const along = from + (width * column) / columns;
     panel(ctx, ox, oy, side, along - 0.016, along + 0.016, at, z0, z1, bar);
