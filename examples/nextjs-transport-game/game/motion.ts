@@ -772,8 +772,9 @@ export function shipSwerves(
   const swerves = new Map<string, number>();
   const ships: {
     id: string;
+    path: readonly number[];
+    head: number;
     speed: number;
-    open: number;
     away: number;
     x: number;
     y: number;
@@ -791,19 +792,13 @@ export function shipSwerves(
       continue;
     }
     const { path } = vehicle;
-    const at = Math.min(path.length - 1, Math.floor(head));
-    const next = Math.min(path.length - 1, at + 1);
-    const part = head - at;
-    const open = smooth(
-      (isOpen(path[at]) ? 1 - part : 0) + (isOpen(path[next]) ? part : 0)
-    );
     // How far it is from where its path starts and ends, up to a tile
     const away = smooth(
       Math.min(head - (vehicle.leg < 0 ? 0.5 : 0), path.length - 1 - head)
     );
     shipPoint(path, size, head, point);
     const { speed } = modelOf(vehicle);
-    ships.push({ id, speed, open, away, ...point, swerve: 0 });
+    ships.push({ id, path, head, speed, away, ...point, swerve: 0 });
   }
   if (ships.length < 2) {
     return swerves;
@@ -814,9 +809,7 @@ export function shipSwerves(
   ships.sort((a, b) => a.speed - b.speed || (a.id < b.id ? -1 : 1));
   for (let index = 1; index < ships.length; index++) {
     const ship = ships[index];
-    if (ship.open <= 0) {
-      continue;
-    }
+    let room = 0;
     for (let slower = 0; slower < index; slower++) {
       const other = ships[slower];
       if (other.speed >= ship.speed) {
@@ -842,10 +835,21 @@ export function shipSwerves(
         smooth((SHIP_CLEAR - ahead) / (SHIP_CLEAR - SHIP_CLOSE)) *
         smooth((0.8 - beside) / 0.4) *
         smooth(sameWay / 0.6) *
-        ship.open *
         other.away;
-      ship.swerve = Math.max(ship.swerve, close * (other.swerve + SHIP_PASS));
+      room = Math.max(room, close * (other.swerve + SHIP_PASS));
     }
+    if (room <= 0) {
+      continue;
+    }
+    const { path, head } = ship;
+    const at = Math.min(path.length - 1, Math.floor(head));
+    const next = Math.min(path.length - 1, at + 1);
+    const part = head - at;
+    ship.swerve =
+      room *
+      smooth(
+        (isOpen(path[at]) ? 1 - part : 0) + (isOpen(path[next]) ? part : 0)
+      );
     if (ship.swerve > 0) {
       swerves.set(ship.id, ship.swerve);
     }
