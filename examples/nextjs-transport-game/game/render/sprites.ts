@@ -2692,25 +2692,21 @@ function drawStadium(ctx: Ctx, ox: number, oy: number) {
   floodlight(ctx, ox, oy, right, far, false);
   floodlight(ctx, ox, oy, left, near, true);
 
-  // A running track around the pitch
+  // A running track around the pitch. What is on the pitch is as broad as
+  // the parts of other buildings: mown stripes, the halfway line and two
+  // goals. Lines as thin as the chalk on a real pitch blur at this size.
   flat(ctx, ox, oy, foot, foot, 2 - foot, 2 - foot, "#c98a6b");
   const [from, to] = [0.56, 1.44];
   const stripe = (to - from) / 5;
-  flat(ctx, ox, oy, from, from, to, to, "#58a84a");
+  flat(ctx, ox, oy, from, from, to, to, "#52a045");
   for (const index of [0, 2, 4]) {
     const at = from + index * stripe;
-    flat(ctx, ox, oy, at, from, at + stripe, to, "#62b453");
+    flat(ctx, ox, oy, at, from, at + stripe, to, "#69b95a");
   }
-  const line = 0.018;
-  pool(ctx, ox, oy, 1, 1, 0.13, chalk, ROUND);
-  pool(ctx, ox, oy, 1, 1, 0.13 - line, "#62b453", ROUND);
+  const line = 0.045;
   flat(ctx, ox, oy, 1 - line / 2, from, 1 + line / 2, to, chalk);
-  flat(ctx, ox, oy, from, from, to, from + line, chalk);
-  flat(ctx, ox, oy, from, to - line, to, to, chalk);
-  flat(ctx, ox, oy, from, from, from + line, to, chalk);
-  flat(ctx, ox, oy, to - line, from, to, to, chalk);
   for (const goal of [from, to]) {
-    box(ctx, ox, oy, goal - 0.012, 0.94, goal + 0.012, 1.06, 0, 2.5, "#f7f7f2");
+    box(ctx, ox, oy, goal - 0.02, 0.92, goal + 0.02, 1.08, 0, 3, "#f7f7f2");
   }
 
   // The two stands at the front: two low steps of seats, seen from behind
