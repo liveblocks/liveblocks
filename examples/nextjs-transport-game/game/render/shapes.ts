@@ -603,7 +603,7 @@ export function cylinder(
 // How many pixels up the screen something is that is as high as a tile is
 // long: the map is seen from as far above as makes a tile half as tall on
 // the screen as it is wide
-const TILE_RISE = Math.sqrt(2 * (HALF_W ** 2 - HALF_H ** 2));
+export const TILE_RISE = Math.sqrt(2 * (HALF_W ** 2 - HALF_H ** 2));
 
 // What stands on a slope, like a vehicle on the ramp of a bridge, is drawn
 // tilted: turned around (x, y) on the ground, nose up for a slope that

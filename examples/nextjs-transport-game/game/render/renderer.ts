@@ -7,6 +7,7 @@ import {
   CATCHMENT,
   DOCK_CATCHMENT,
   CAR_GAP,
+  LOAD_MS,
   TILE_H,
   TILE_W,
 } from "../constants";
@@ -389,6 +390,8 @@ const BRIDGE_THICKNESS = 3;
 // How far ahead of its middle and behind it a vehicle stands on its wheels,
 // in tiles
 const AXLE_REACH = 0.14;
+// How long the propellers of a plane take to stop, and to start
+const PROP_MS = 900;
 // Bridge decks and the vehicles on them are drawn this much later than what
 // is on the ground of their tile, so that they cover it
 const BRIDGE_DEPTH = 1;
@@ -2020,6 +2023,19 @@ export class Renderer {
         planePoint(vehicle, size, head, point);
         const { x, y, dx, dy } = point;
         const height = altitudeAt(vehicle, head) + (lifts.get(id) ?? 0);
+        // The propellers stop while a plane is at its stand, and start again
+        // before it leaves
+        const sinceArrival = now - (vehicle.departAt - LOAD_MS);
+        const untilDeparture = vehicle.departAt - now;
+        const spin =
+          vehicle.status === "run"
+            ? 1
+            : vehicle.status === "dock"
+              ? Math.max(
+                  0,
+                  1 - Math.min(sinceArrival, untilDeparture) / PROP_MS
+                )
+              : 0;
         // Where the sun shines, a plane casts the shadow of its shape, like
         // everything else
         if (!sunlight) {
@@ -2037,7 +2053,18 @@ export class Renderer {
           y,
           height,
           draw: () =>
-            drawPlane(ctx, x, y, dx, dy, height, color, model, now / 1000),
+            drawPlane(
+              ctx,
+              x,
+              y,
+              dx,
+              dy,
+              height,
+              color,
+              model,
+              now / 1000,
+              spin
+            ),
         });
         continue;
       }

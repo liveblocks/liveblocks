@@ -1,6 +1,7 @@
 import type { Ctx, Point3 } from "./shapes";
 import {
   GLASS,
+  TILE_RISE,
   box,
   castUnder,
   gableRoof,
@@ -66,6 +67,7 @@ function drawPuffin(
   z: number,
   color: string,
   seconds: number,
+  spin: number,
   toward: boolean
 ) {
   const len = PLANE_LENGTHS.puffin;
@@ -148,23 +150,17 @@ function drawPuffin(
       DARK,
       GLASS
     );
-    const nx = x + dx * (len / 2 + 0.01);
-    const ny = y + dy * (len / 2 + 0.01);
-    const wx = worldX(nx, ny);
-    const wy = worldY(nx, ny) - (z + 5);
-    if (Math.floor(seconds * 10) % 2 === 0) {
-      ctx.beginPath();
-      ctx.arc(wx, wy, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = ink("rgba(180, 190, 200, 0.45)");
-      ctx.fill();
-    } else {
-      ctx.strokeStyle = ink("#9aa5b0");
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(wx - 4, wy);
-      ctx.lineTo(wx + 4, wy);
-      ctx.stroke();
-    }
+    drawPropeller(
+      ctx,
+      x + dx * (len / 2 + 0.012),
+      y + dy * (len / 2 + 0.012),
+      z + 3,
+      dx,
+      dy,
+      4.6,
+      seconds,
+      spin
+    );
   };
 
   const parts = toward
@@ -319,28 +315,89 @@ function drawComet(
   }
 }
 
-function spinProp(
+// How fast the blur of a propeller at full speed seems to turn, in turns a
+// second: far slower than the propeller, as it does to the eye
+const BLUR_TURNS = 1.3;
+// A propeller that is starting or stopping turns this many times
+const SPIN_TURNS = 4;
+
+// A propeller with two blades, `radius` pixels long, on the front of what
+// flies toward (dx, dy). It turns in the plane that faces that way, so it
+// is seen as wide as that plane is from the camera: not at all from the
+// side. `spin` is how fast it turns: 0 is still, with its blades to be
+// seen, and 1 is full speed, with only the blur of them.
+function drawPropeller(
   ctx: Ctx,
-  nx: number,
-  ny: number,
+  x: number,
+  y: number,
   z: number,
-  seconds: number
+  dx: number,
+  dy: number,
+  radius: number,
+  seconds: number,
+  spin: number
 ) {
-  const wx = worldX(nx, ny);
-  const wy = worldY(nx, ny) - z;
-  if (Math.floor(seconds * 10) % 2 === 0) {
+  // A circle of 1 around (0, 0) becomes the circle that the tips of the
+  // blades go round, as it is on the screen
+  const across = radius / TILE_RISE;
+  const trace = (draw: () => void) => {
+    ctx.save();
+    ctx.translate(worldX(x, y), worldY(x, y) - z);
+    ctx.transform(
+      worldX(-dy, dx) * across,
+      worldY(-dy, dx) * across,
+      0,
+      -radius,
+      0,
+      0
+    );
     ctx.beginPath();
-    ctx.arc(wx, wy, 3.5, 0, Math.PI * 2);
-    ctx.fillStyle = ink("rgba(180, 190, 200, 0.45)");
+    draw();
+    ctx.restore();
+  };
+  const alpha = ctx.globalAlpha;
+
+  if (spin > 0) {
+    ctx.globalAlpha = alpha * spin;
+    trace(() => ctx.arc(0, 0, 1, 0, Math.PI * 2));
+    ctx.fillStyle = ink("rgba(205, 214, 224, 0.3)");
     ctx.fill();
-  } else {
-    ctx.strokeStyle = ink("#9aa5b0");
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(wx - 4, wy);
-    ctx.lineTo(wx + 4, wy);
+    ctx.strokeStyle = ink("rgba(96, 106, 118, 0.4)");
+    ctx.lineWidth = 0.4;
     ctx.stroke();
+    // Where the blades are the most of the time
+    const turn = seconds * BLUR_TURNS * Math.PI * 2;
+    trace(() => {
+      for (const blade of [turn, turn + Math.PI]) {
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 1, blade - 0.5, blade + 0.5);
+        ctx.closePath();
+      }
+    });
+    ctx.fillStyle = ink("rgba(70, 80, 92, 0.26)");
+    ctx.fill();
   }
+
+  if (spin < 1) {
+    ctx.globalAlpha = alpha * (1 - spin);
+    const turn = 0.6 + spin * spin * SPIN_TURNS * Math.PI * 2;
+    trace(() => {
+      for (const blade of [turn, turn + Math.PI]) {
+        ctx.moveTo(0.16 * Math.cos(blade - 1.2), 0.16 * Math.sin(blade - 1.2));
+        ctx.lineTo(Math.cos(blade - 0.1), Math.sin(blade - 0.1));
+        ctx.lineTo(Math.cos(blade + 0.1), Math.sin(blade + 0.1));
+        ctx.lineTo(0.16 * Math.cos(blade + 1.2), 0.16 * Math.sin(blade + 1.2));
+        ctx.closePath();
+      }
+    });
+    ctx.fillStyle = ink("#3a4149");
+    ctx.fill();
+  }
+
+  ctx.globalAlpha = alpha;
+  trace(() => ctx.arc(0, 0, 0.2, 0, Math.PI * 2));
+  ctx.fillStyle = ink("#c9cfd6");
+  ctx.fill();
 }
 
 function drawCondor(
@@ -352,6 +409,7 @@ function drawCondor(
   z: number,
   color: string,
   seconds: number,
+  spin: number,
   toward: boolean
 ) {
   const len = PLANE_LENGTHS.condor;
@@ -380,9 +438,9 @@ function drawCondor(
           "#5a6068",
           "#707880"
         );
-        const px = ex + dx * 0.04;
-        const py = ey + dy * 0.04;
-        spinProp(ctx, px, py, z + 2.5, seconds);
+        const px = ex + dx * 0.05;
+        const py = ey + dy * 0.05;
+        drawPropeller(ctx, px, py, z + 2, dx, dy, 3.1, seconds, spin);
       }
     }
   };
@@ -595,8 +653,8 @@ function drawAlbatross(
 // How far above the ground a plane is when it stands on its wheels
 const WHEELS = 2;
 
-// A plane over a point of the map, `height` pixels up. `seconds` turns the
-// propeller.
+// A plane over a point of the map, `height` pixels up. `seconds` turns its
+// propellers, and `spin` is how fast: from 0, when they are still, to 1.
 export function drawPlane(
   ctx: Ctx,
   x: number,
@@ -606,7 +664,8 @@ export function drawPlane(
   height: number,
   color: string,
   model: string,
-  seconds: number
+  seconds: number,
+  spin: number
 ): void {
   // On the ground it stands on its wheels
   const z = height === 0 ? WHEELS : height;
@@ -619,11 +678,11 @@ export function drawPlane(
   if (model === "comet") {
     drawComet(ctx, x, y, dx, dy, z, color, toward);
   } else if (model === "condor") {
-    drawCondor(ctx, x, y, dx, dy, z, color, seconds, toward);
+    drawCondor(ctx, x, y, dx, dy, z, color, seconds, spin, toward);
   } else if (model === "albatross") {
     drawAlbatross(ctx, x, y, dx, dy, z, color, toward);
   } else {
-    drawPuffin(ctx, x, y, dx, dy, z, color, seconds, toward);
+    drawPuffin(ctx, x, y, dx, dy, z, color, seconds, spin, toward);
   }
 }
 
