@@ -2336,116 +2336,249 @@ function drawTemple(ctx: Ctx, ox: number, oy: number) {
   box(ctx, ox, oy, 0.49, 0.49, 0.51, 0.51, 41, 49, gold);
 }
 
-function floodlight(ctx: Ctx, ox: number, oy: number, x: number, y: number) {
-  const px = ox + (x - y) * HALF_W;
-  const py = oy + (x + y) * HALF_H;
-  ctx.fillStyle = ink("#6f757d");
-  ctx.fillRect(px - 0.7, py - 36, 1.4, 36);
-  ctx.fillStyle = ink("#f4f1dc");
-  ctx.fillRect(px - 3.5, py - 40, 7, 4.5);
+// A mast with a bank of lamps on top, which stands along x or along y. The
+// lamps are in the side of it that faces the pitch, which is the side that
+// shows, or the one that doesn't.
+function floodlight(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x: number,
+  y: number,
+  alongX: boolean,
+  lit: boolean
+) {
+  const housing = "#565c64";
+  const [wide, thin] = [0.1, 0.022];
+  const [z0, z1] = [35, 43];
+  const [dx, dy] = alongX ? [wide, thin] : [thin, wide];
+  box(ctx, ox, oy, x - 0.04, y - 0.04, x + 0.04, y + 0.04, 0, 2, "#a9a59a");
+  box(
+    ctx,
+    ox,
+    oy,
+    x - 0.014,
+    y - 0.014,
+    x + 0.014,
+    y + 0.014,
+    2,
+    z0,
+    "#7b8189"
+  );
+  box(ctx, ox, oy, x - dx, y - dy, x + dx, y + dy, z0, z1, housing);
+  const side = alongX ? "left" : "right";
+  const [middle, at] = alongX ? [x, y + thin] : [y, x + thin];
+  if (!lit) {
+    // From behind, the frame that holds the lamps
+    for (const z of [z0 + 2.5, z1 - 3.5]) {
+      windowBand(
+        ctx,
+        ox,
+        oy,
+        side,
+        middle - wide,
+        middle + wide,
+        at,
+        z,
+        z + 1,
+        "#444a52"
+      );
+    }
+    return;
+  }
+  const lamp = (wide * 2 - 0.02) / 4;
+  for (let column = 0; column < 4; column++) {
+    const from = middle - wide + 0.016 + column * lamp;
+    for (const z of [z0 + 1, z0 + 4.5]) {
+      windowBand(
+        ctx,
+        ox,
+        oy,
+        side,
+        from,
+        from + lamp - 0.012,
+        at,
+        z,
+        z + 2.5,
+        "#fbf6d8"
+      );
+    }
+  }
 }
 
-// Stands on all four sides of a pitch. The ones at the back are taller, so
-// the pitch shows from where the map is looked at.
+// Stands on all four sides of a pitch. The two at the back are tall, with
+// rows of seats that come down to the pitch, and the two at the front are
+// low, so the pitch shows from where the map is looked at.
 function drawStadium(ctx: Ctx, ox: number, oy: number) {
   const concrete = "#d5d1c7";
-  const seats = ["#c8504b", "#e4e0d6", "#c8504b"];
-  ground(ctx, ox, oy, "#b9b5aa");
-  floodlight(ctx, ox, oy, 0.1, 0.1);
-
-  // Three rows of seats per stand, stepping down toward the pitch
-  for (let row = 0; row < 3; row++) {
-    const from = 0.12 + row * 0.11;
-    const height = 20 - row * 6;
-    box(
-      ctx,
-      ox,
-      oy,
-      0.12,
-      from,
-      1.88,
-      from + 0.11,
-      0,
-      height,
-      concrete,
-      seats[row]
-    );
-  }
-  for (let row = 0; row < 3; row++) {
-    const from = 0.12 + row * 0.11;
-    const height = 20 - row * 6;
-    box(
-      ctx,
-      ox,
-      oy,
-      from,
-      0.45,
-      from + 0.11,
-      1.88,
-      0,
-      height,
-      concrete,
-      seats[row]
-    );
-  }
-  floodlight(ctx, ox, oy, 1.9, 0.1);
-  floodlight(ctx, ox, oy, 0.1, 1.9);
-
-  flat(ctx, ox, oy, 0.5, 0.5, 1.5, 1.5, "#58a84a");
-  for (let stripe = 0; stripe < 5; stripe += 2) {
-    flat(
-      ctx,
-      ox,
-      oy,
-      0.5 + stripe * 0.2,
-      0.5,
-      0.7 + stripe * 0.2,
-      1.5,
-      "#62b453"
-    );
-  }
   const chalk = "#eef5ea";
-  flat(ctx, ox, oy, 0.54, 0.54, 1.46, 0.56, chalk);
-  flat(ctx, ox, oy, 0.54, 1.44, 1.46, 1.46, chalk);
-  flat(ctx, ox, oy, 0.54, 0.54, 0.56, 1.46, chalk);
-  flat(ctx, ox, oy, 1.44, 0.54, 1.46, 1.46, chalk);
-  flat(ctx, ox, oy, 0.99, 0.54, 1.01, 1.46, chalk);
+  const red = "#c8504b";
+  const white = "#e9e5db";
+  // Where the stands start and end, and where the seats do: there is a
+  // walk along the top of them. Then how high the back row and the front
+  // row are, and how many rows there are.
+  const [edge, end] = [0.14, 1.86];
+  const [top, foot] = [0.19, 0.47];
+  const [high, low] = [21, 3];
+  const rows = 9;
 
-  for (let row = 2; row >= 0; row--) {
-    const from = 1.55 + (2 - row) * 0.11;
-    const height = 10 - row * 3;
-    box(
+  ground(ctx, ox, oy, "#b9b5aa");
+  floodlight(ctx, ox, oy, 0.07, 0.07, true, true);
+
+  // The two stands at the back meet in the far corner. First what they
+  // stand on, then the seats, row by row, of which the middle ones are
+  // white.
+  box(ctx, ox, oy, edge, edge, end, top, 0, high + 2, concrete);
+  box(ctx, ox, oy, edge, top, top, end, 0, high + 2, concrete);
+  box(ctx, ox, oy, top, top, end, foot, 0, low, concrete);
+  box(ctx, ox, oy, top, foot, foot, end, 0, low, concrete);
+  for (let row = 0; row < rows; row++) {
+    const [d0, d1] = [row, row + 1].map(
+      (at) => top + ((foot - top) * at) / rows
+    );
+    const [z0, z1] = [row, row + 1].map(
+      (at) => high - ((high - low) * at) / rows
+    );
+    const color = shade(row >= 3 && row < 6 ? white : red, row % 2 ? 0.94 : 1);
+    quad(
       ctx,
       ox,
       oy,
-      from,
-      0.45,
-      from + 0.11,
-      1.55,
-      0,
-      height,
-      concrete,
-      seats[row]
+      [
+        [d0, d0, z0],
+        [end, d0, z0],
+        [end, d1, z1],
+        [d1, d1, z1],
+      ],
+      color
     );
-  }
-  for (let row = 2; row >= 0; row--) {
-    const from = 1.55 + (2 - row) * 0.11;
-    const height = 10 - row * 3;
-    box(
+    quad(
       ctx,
       ox,
       oy,
-      0.45,
-      from,
-      1.88,
-      from + 0.11,
-      0,
-      height,
-      concrete,
-      seats[row]
+      [
+        [d0, d0, z0],
+        [d0, end, z0],
+        [d1, end, z1],
+        [d1, d1, z1],
+      ],
+      shade(color, 0.86)
     );
   }
-  floodlight(ctx, ox, oy, 1.9, 1.9);
+  // Stairs between the seats
+  for (const at of [0.74, 1.0, 1.26, 1.52]) {
+    const stairs = 0.022;
+    quad(
+      ctx,
+      ox,
+      oy,
+      [
+        [at, top, high],
+        [at + stairs, top, high],
+        [at + stairs, foot, low],
+        [at, foot, low],
+      ],
+      concrete
+    );
+    quad(
+      ctx,
+      ox,
+      oy,
+      [
+        [top, at, high],
+        [top, at + stairs, high],
+        [foot, at + stairs, low],
+        [foot, at, low],
+      ],
+      shade(concrete, 0.86)
+    );
+  }
+  // The ends of them, which the seats slope down along
+  quad(
+    ctx,
+    ox,
+    oy,
+    [
+      [end, top, 0],
+      [end, top, high],
+      [end, foot, low],
+      [end, foot, 0],
+    ],
+    shade(concrete, 0.75)
+  );
+  quad(
+    ctx,
+    ox,
+    oy,
+    [
+      [top, end, 0],
+      [top, end, high],
+      [foot, end, low],
+      [foot, end, 0],
+    ],
+    shade(concrete, 0.9)
+  );
+  // The scoreboard, over the top row
+  box(ctx, ox, oy, 0.8, edge, 1.2, top, high + 2, high + 10, "#3b4047");
+  for (const digits of [0.84, 1.04]) {
+    windowBand(
+      ctx,
+      ox,
+      oy,
+      "left",
+      digits,
+      digits + 0.12,
+      top,
+      high + 4,
+      high + 8,
+      "#f1c84b"
+    );
+  }
+  floodlight(ctx, ox, oy, 1.93, 0.07, true, true);
+  floodlight(ctx, ox, oy, 0.07, 1.93, false, true);
+
+  // A running track around the pitch
+  flat(ctx, ox, oy, foot, foot, 2 - foot, 2 - foot, "#c98a6b");
+  const [near, far] = [0.56, 1.44];
+  const stripe = (far - near) / 5;
+  flat(ctx, ox, oy, near, near, far, far, "#58a84a");
+  for (const index of [0, 2, 4]) {
+    const from = near + index * stripe;
+    flat(ctx, ox, oy, from, near, from + stripe, far, "#62b453");
+  }
+  const line = 0.018;
+  pool(ctx, ox, oy, 1, 1, 0.13, chalk, ROUND);
+  pool(ctx, ox, oy, 1, 1, 0.13 - line, "#62b453", ROUND);
+  flat(ctx, ox, oy, 1 - line / 2, near, 1 + line / 2, far, chalk);
+  flat(ctx, ox, oy, near, near, far, near + line, chalk);
+  flat(ctx, ox, oy, near, far - line, far, far, chalk);
+  flat(ctx, ox, oy, near, near, near + line, far, chalk);
+  flat(ctx, ox, oy, far - line, near, far, far, chalk);
+  // The penalty area and the goal at each end
+  for (const [goal, area] of [
+    [near, near + 0.14],
+    [far, far - 0.14],
+  ]) {
+    const [x0, x1] = [Math.min(goal, area), Math.max(goal, area)];
+    flat(ctx, ox, oy, x0, 0.82, x1, 0.82 + line, chalk);
+    flat(ctx, ox, oy, x0, 1.18 - line, x1, 1.18, chalk);
+    flat(ctx, ox, oy, area - line / 2, 0.82, area + line / 2, 1.18, chalk);
+    box(ctx, ox, oy, goal - 0.012, 0.94, goal + 0.012, 1.06, 0, 2.5, "#f7f7f2");
+  }
+
+  // The two stands at the front: two low steps of seats, seen from behind
+  const steps = [
+    { from: 2 - foot, to: 1.7, height: 3, color: white },
+    { from: 1.7, to: end, height: 7, color: red },
+  ];
+  for (const { from, to, height, color } of steps) {
+    box(ctx, ox, oy, from, foot, to, to, 0, height, concrete, color);
+    box(ctx, ox, oy, foot, from, from, to, 0, height, concrete, color);
+  }
+  // The way in, on both sides of the front corner
+  windowBand(ctx, ox, oy, "left", 0.93, 1.07, end, 0, 5.5, "#4a4f57");
+  windowBand(ctx, ox, oy, "right", 0.93, 1.07, end, 0, 5.5, "#3f444b");
+  floodlight(ctx, ox, oy, 1.93, 1.93, true, false);
 }
 
 function ground(ctx: Ctx, ox: number, oy: number, color: string) {
@@ -3375,7 +3508,7 @@ export function createSprites(
     [0, 1, 2].map((variant) =>
       make(1, 30, (ctx, ox, oy) => drawPark(ctx, ox, oy, variant))
     ),
-    [make(2, 44, drawStadium)],
+    [make(2, 46, drawStadium)],
     [make(1, 34, drawChapel)],
     [make(1, 72, drawCathedral)],
     [0, 1, 2].map((variant) =>
