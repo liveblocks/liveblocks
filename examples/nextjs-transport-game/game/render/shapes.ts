@@ -164,6 +164,26 @@ function shadowOf(ox: number, oy: number, [x, y, z]: Point3): Spot {
 const turn = (a: Spot, b: Spot, c: Spot) =>
   (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 
+// The smallest outline that has all of these points in it
+function around(points: Spot[]) {
+  points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const hull: Spot[] = [];
+  for (const half of [points, [...points].reverse()]) {
+    const start = hull.length;
+    for (const point of half) {
+      while (
+        hull.length >= start + 2 &&
+        turn(hull[hull.length - 2], hull[hull.length - 1], point) <= 0
+      ) {
+        hull.pop();
+      }
+      hull.push(point);
+    }
+    hull.pop();
+  }
+  return hull;
+}
+
 // The shadow of a shape with these corners. A flat shape casts the shadow
 // of its outline. A solid one casts that of everything between its
 // corners: the smallest outline that has all of their shadows in it.
@@ -179,22 +199,7 @@ export function cast(
   }
   let points = corners.map((corner) => shadowOf(ox, oy, corner));
   if (solid) {
-    points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const hull: Spot[] = [];
-    for (const half of [points, [...points].reverse()]) {
-      const start = hull.length;
-      for (const point of half) {
-        while (
-          hull.length >= start + 2 &&
-          turn(hull[hull.length - 2], hull[hull.length - 1], point) <= 0
-        ) {
-          hull.pop();
-        }
-        hull.push(point);
-      }
-      hull.pop();
-    }
-    points = hull;
+    points = around(points);
   }
   onto.beginPath();
   points.forEach(([x, y], index) =>
@@ -833,6 +838,195 @@ export function orientedProfile(
         : shade(color, up > 0 ? wall + (1 - wall) * up : wall)
     );
   });
+}
+
+// One ring of a tube: how far ahead of the middle it is, in tiles, how high
+// its own middle is, in pixels, and half of how wide and how tall it is, in
+// tiles and in pixels
+export type Ring = readonly [
+  along: number,
+  z: number,
+  width: number,
+  height: number,
+];
+
+// A body that is round all the way along, like the fuselage of a plane: a
+// tube that goes from one ring to the next, from the front to the back. A
+// ring with no width is a point, which makes a rounded nose of the rings
+// behind it. `paint` gives the color of each band between two rings, by
+// how much that side of it looks up: 1 on top, 0 on the sides, -1 below.
+// Only the sides that the camera sees are drawn, each as light as the way
+// it faces. `caps` are the colors of the two ends, where they are open.
+export function orientedTube(
+  ctx: Ctx,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+  rings: readonly Ring[],
+  paint: (band: number, up: number) => string,
+  sides = 8,
+  caps: readonly [front: string | null, back: string | null] = [null, null]
+) {
+  const turns = turnsOf(sides);
+  const point = (ring: Ring, side: number) => {
+    const across = turns[side * 2] * ring[2];
+    return tilted(
+      cx + dx * ring[0] - dy * across,
+      cy + dy * ring[0] + dx * across,
+      ring[1] + turns[side * 2 + 1] * ring[3]
+    );
+  };
+  if (casting) {
+    cast(
+      0,
+      0,
+      rings.flatMap((ring) =>
+        Array.from({ length: sides }, (_, side) => point(ring, side))
+      ),
+      true
+    );
+    return;
+  }
+
+  // Where every corner is on the screen
+  const spots: Spot[][] = rings.map((ring) => {
+    const row: Spot[] = [];
+    for (let side = 0; side < sides; side++) {
+      const [x, y, z] = point(ring, side);
+      row.push([(x - y) * HALF_W, (x + y) * HALF_H - z]);
+    }
+    return row;
+  });
+  // Sides of one color are filled in one go
+  const fills = new Map<string, Spot[][]>();
+  const fill = (corners: Spot[], color: string) => {
+    const shapes = fills.get(color);
+    if (shapes) {
+      shapes.push(corners);
+    } else {
+      fills.set(color, [corners]);
+    }
+  };
+
+  // Along the tube, across it and up, with a tile as long as it is on the
+  // ground: what the camera looks along, from where x and y are highest
+  const ahead = (dx + dy) * TILE_RISE;
+  const beside = (dx - dy) * TILE_RISE;
+  for (let band = 0; band < rings.length - 1; band++) {
+    const front = rings[band];
+    const back = rings[band + 1];
+    const run = (back[0] - front[0]) * TILE_RISE;
+    for (let side = 0; side < sides; side++) {
+      const next = (side + 1) % sides;
+      // Which way this side faces: across its two diagonals, from the
+      // front of the one corner to the back of the other
+      const py =
+        (turns[next * 2] * back[2] - turns[side * 2] * front[2]) * TILE_RISE;
+      const pz =
+        back[1] -
+        front[1] +
+        turns[next * 2 + 1] * back[3] -
+        turns[side * 2 + 1] * front[3];
+      const qy =
+        (turns[side * 2] * back[2] - turns[next * 2] * front[2]) * TILE_RISE;
+      const qz =
+        back[1] -
+        front[1] +
+        turns[side * 2 + 1] * back[3] -
+        turns[next * 2 + 1] * front[3];
+      let nx = py * qz - pz * qy;
+      let ny = run * (pz - qz);
+      let nz = run * (qy - py);
+      const length = Math.hypot(nx, ny, nz);
+      if (length === 0) {
+        continue;
+      }
+      // Away from the middle of the tube
+      const middle = ((side + 0.5) / sides) * Math.PI * 2;
+      const up = Math.sin(middle);
+      const out =
+        ny * Math.cos(middle) * (front[2] + back[2]) * TILE_RISE +
+        nz * up * (front[3] + back[3]);
+      const sign = (out < 0 ? -1 : 1) / length;
+      nx *= sign;
+      ny *= sign;
+      nz *= sign;
+      if (nx * ahead + ny * beside + nz * TILE_H <= 0) {
+        continue;
+      }
+      const wx = dx * nx - dy * ny;
+      const wy = dy * nx + dx * ny;
+      const flat = Math.hypot(wx, wy);
+      const wall = flat > 0.001 ? 0.75 + (0.09 * (wy - wx)) / flat : 0.75;
+      fill(
+        [
+          spots[band][side],
+          spots[band][next],
+          spots[band + 1][next],
+          spots[band + 1][side],
+        ],
+        // In a few steps of light, so that there are fewer colors to fill
+        shade(
+          paint(band, up),
+          Math.round(
+            (nz > 0 ? wall + (1 - wall) * nz : wall * (1 + 0.3 * nz)) * LIGHTS
+          ) / LIGHTS
+        )
+      );
+    }
+  }
+  const [front, back] = caps;
+  if (front !== null && dx + dy > 0.001) {
+    fill(spots[0], shade(front, 0.75 + 0.09 * (dy - dx)));
+  }
+  if (back !== null && dx + dy < -0.001) {
+    fill(spots[spots.length - 1], shade(back, 0.75 + 0.09 * (dx - dy)));
+  }
+
+  const trace = (corners: readonly Spot[]) => {
+    ctx.moveTo(corners[0][0], corners[0][1]);
+    for (let index = 1; index < corners.length; index++) {
+      ctx.lineTo(corners[index][0], corners[index][1]);
+    }
+    ctx.closePath();
+  };
+  // The whole of it first, so that nothing shows between its sides
+  const edge = around(spots.flat());
+  ctx.beginPath();
+  trace(edge);
+  ctx.fillStyle = ink(shade(paint((rings.length - 1) >> 1, 0), 0.8));
+  ctx.fill();
+  for (const [color, shapes] of fills) {
+    ctx.beginPath();
+    shapes.forEach(trace);
+    ctx.fillStyle = ink(color);
+    ctx.fill();
+  }
+  if (currentTheme().outline) {
+    ctx.beginPath();
+    trace(edge);
+    outline(ctx);
+  }
+}
+
+// How many steps of light there are on a tube between dark and its color
+const LIGHTS = 20;
+
+// How far across and how far up each corner of a ring with that many sides
+// is, one after the other
+const turnTables = new Map<number, number[]>();
+function turnsOf(sides: number) {
+  let turns = turnTables.get(sides);
+  if (!turns) {
+    turns = [];
+    for (let side = 0; side < sides; side++) {
+      const angle = (side / sides) * Math.PI * 2;
+      turns.push(Math.cos(angle), Math.sin(angle));
+    }
+    turnTables.set(sides, turns);
+  }
+  return turns;
 }
 
 // The shadow of what holds something up whose bottom is drawn `height`

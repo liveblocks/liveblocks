@@ -1,11 +1,12 @@
-import type { Ctx, Point3 } from "./shapes";
+import type { Ctx, Point3, Ring } from "./shapes";
 import {
   GLASS,
   TILE_RISE,
   box,
   castUnder,
   gableRoof,
-  orientedBox,
+  orientedProfile,
+  orientedTube,
   quad,
   shade,
   windowBand,
@@ -29,289 +30,238 @@ const APRON = "#d8d4cc";
 const RUNWAY_MARK = "#f5f5f0";
 const TAXI = "#e8c84a";
 
-function planePart(
+const WING = "#cdd2d8";
+const ENGINE = "#7c838c";
+
+// A shape seen from above, as [along, across] in tiles
+type Outline = readonly (readonly [along: number, across: number])[];
+
+// What every model of plane is made of. Lengths are in tiles and heights
+// in pixels.
+type Airframe = {
+  // How wide and how tall its body is
+  width: number;
+  height: number;
+  // Its wings, and the smaller ones at its tail: where along the plane
+  // the middle of each is, how long it is there and at its tip, how far
+  // out the tip is, and how far behind
+  wing: Wing;
+  tail: Wing;
+  // How tall its fin is
+  fin: number;
+  // How far out along each wing its jet engines hang
+  jets?: readonly number[];
+  // The same for engines with a propeller, and how long its blades are
+  props?: readonly number[];
+  blades?: number;
+  // A plane with one propeller has it on its nose
+  nose?: number;
+  // The biggest one has a second deck behind its cockpit
+  deck?: boolean;
+};
+type Wing = {
+  at: number;
+  root: number;
+  tip: number;
+  span: number;
+  sweep: number;
+};
+
+const AIRFRAMES: Record<string, Airframe> = {
+  puffin: {
+    width: 0.12,
+    height: 5.4,
+    wing: { at: 0.04, root: 0.11, tip: 0.07, span: 0.29, sweep: 0.012 },
+    tail: { at: -0.2, root: 0.07, tip: 0.045, span: 0.11, sweep: 0.015 },
+    fin: 4.2,
+    nose: 4.6,
+  },
+  condor: {
+    width: 0.125,
+    height: 5.8,
+    wing: { at: 0.04, root: 0.125, tip: 0.07, span: 0.38, sweep: 0.02 },
+    tail: { at: -0.275, root: 0.08, tip: 0.05, span: 0.13, sweep: 0.02 },
+    fin: 4.8,
+    props: [0.14, 0.29],
+    blades: 3.1,
+  },
+  comet: {
+    width: 0.13,
+    height: 6,
+    wing: { at: 0.05, root: 0.21, tip: 0.07, span: 0.4, sweep: 0.15 },
+    tail: { at: -0.33, root: 0.1, tip: 0.045, span: 0.15, sweep: 0.06 },
+    fin: 5.5,
+    jets: [0.2],
+  },
+  albatross: {
+    width: 0.165,
+    height: 7.2,
+    wing: { at: 0.06, root: 0.27, tip: 0.08, span: 0.5, sweep: 0.19 },
+    tail: { at: -0.39, root: 0.12, tip: 0.05, span: 0.19, sweep: 0.07 },
+    fin: 6.5,
+    jets: [0.2, 0.36],
+    deck: true,
+  },
+};
+
+// The body of a plane, as the rings of a tube from its nose to its tail:
+// a rounded nose that droops a little, as wide all the way to behind the
+// wings, and from there a tail that gets thinner and sweeps up
+const NOSE = 0.17;
+const TAIL = 0.4;
+function bodyRings(frame: Airframe, length: number, z: number): Ring[] {
+  const { width, height } = frame;
+  return [
+    0,
+    0.025,
+    0.07,
+    NOSE,
+    1 - TAIL,
+    1 - TAIL * 0.6,
+    1 - TAIL * 0.25,
+    1,
+  ].map((part) => {
+    const round =
+      part < NOSE
+        ? Math.sqrt(1 - (1 - part / NOSE) ** 2)
+        : part > 1 - TAIL
+          ? 1 - 0.76 * ((part - (1 - TAIL)) / TAIL) ** 1.4
+          : 1;
+    const lean = part < NOSE ? -0.3 : 0.8;
+    return [
+      length / 2 - part * length,
+      z + height / 2 + (1 - round) * (height / 2) * lean,
+      (width / 2) * round,
+      (height / 2) * round,
+    ];
+  });
+}
+// The band of the body that the windows of the cockpit are in
+const COCKPIT = 2;
+
+// One wing seen from above, from the middle of the plane to its tip, which
+// is rounded
+function wingShape({ at, root, tip, span, sweep }: Wing): Outline {
+  const end = at - sweep;
+  return [
+    [at + root / 2, 0],
+    [end + tip / 2, span * 0.9],
+    [end + tip * 0.3, span * 0.975],
+    [end, span],
+    [end - tip * 0.3, span * 0.975],
+    [end - tip / 2, span * 0.9],
+    [at - root / 2, 0],
+  ];
+}
+
+// How far along the plane the front of a wing is, `out` tiles from the
+// middle
+function frontOf({ at, root, tip, span, sweep }: Wing, out: number) {
+  const from = at + root / 2;
+  return from + (at - sweep + tip / 2 - from) * (out / span);
+}
+
+// A wing on one side of a plane: 1 for its right, -1 for its left. It is
+// `lift` pixels higher for every tile out from the middle.
+function drawWing(
   ctx: Ctx,
   x: number,
   y: number,
   dx: number,
   dy: number,
-  along: number,
-  length: number,
-  width: number,
-  z0: number,
-  z1: number,
-  side: string,
-  top = side
+  shape: Outline,
+  side: number,
+  z: number,
+  lift: number,
+  color: string
 ) {
-  orientedBox(
-    ctx,
-    x + dx * along,
-    y + dy * along,
-    dx,
-    dy,
-    length,
-    width,
-    z0,
-    z1,
-    side,
-    top
-  );
+  const at = (rise: number) =>
+    shape.map(
+      ([along, across]): Point3 => [
+        x + dx * along - dy * across * side,
+        y + dy * along + dx * across * side,
+        z + rise + across * lift,
+      ]
+    );
+  quad(ctx, 0, 0, at(0), shade(color, 0.72));
+  quad(ctx, 0, 0, at(1), color);
 }
 
-function drawPuffin(
+// A jet engine: a short tube, open at both ends
+function drawJet(
   ctx: Ctx,
   x: number,
   y: number,
   dx: number,
   dy: number,
   z: number,
-  color: string,
-  seconds: number,
-  spin: number,
-  toward: boolean
+  size: number
 ) {
-  const len = PLANE_LENGTHS.puffin;
-  const span = 0.55;
-  const wingW = 0.07;
-  const roof = shade(color, 0.9);
+  orientedTube(
+    ctx,
+    x,
+    y,
+    dx,
+    dy,
+    [
+      [0.06 * size, z, 0.03 * size, 1.3 * size],
+      [0.035 * size, z, 0.036 * size, 1.55 * size],
+      [-0.03 * size, z, 0.034 * size, 1.45 * size],
+      [-0.06 * size, z, 0.021 * size, 0.9 * size],
+    ],
+    () => ENGINE,
+    6,
+    ["#22262c", "#34393f"]
+  );
+}
 
-  const wings = () => {
-    orientedBox(ctx, x, y, -dy, dx, span, wingW, z + 1.5, z + 2.5, "#d0d5db");
-  };
-  const fuselage = () => {
-    planePart(ctx, x, y, dx, dy, 0, len, 0.11, z, z + 5, BODY, color);
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      0,
-      len - 0.04,
-      0.1,
-      z + 5,
-      z + 6.5,
-      BODY,
-      roof
-    );
-  };
-  const tail = () => {
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      -len / 2 + 0.06,
-      0.14,
-      0.05,
-      z + 4,
-      z + 5.5,
-      BODY
-    );
-    orientedBox(
-      ctx,
-      x - dx * (len / 2 - 0.05),
-      y - dy * (len / 2 - 0.05),
-      -dy,
-      dx,
-      0.18,
-      0.04,
-      z + 4,
-      z + 5.5,
-      BODY
-    );
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      -len / 2 + 0.04,
-      0.05,
-      0.09,
-      z + 5.5,
-      z + 9,
-      color
-    );
-  };
-  const nose = () => {
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      len / 2 - 0.06,
-      0.08,
-      0.08,
-      z + 5,
-      z + 6.2,
-      DARK,
-      GLASS
-    );
+// An engine with a propeller on the front of it, `blades` pixels long
+function drawPropEngine(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  z: number,
+  blades: number,
+  seconds: number,
+  spin: number
+) {
+  const propeller = () =>
     drawPropeller(
       ctx,
-      x + dx * (len / 2 + 0.012),
-      y + dy * (len / 2 + 0.012),
-      z + 3,
+      x + dx * 0.062,
+      y + dy * 0.062,
+      z,
       dx,
       dy,
-      4.6,
+      blades,
       seconds,
       spin
     );
-  };
-
-  const parts = toward
-    ? [wings, tail, fuselage, nose]
-    : [wings, nose, fuselage, tail];
-  for (const draw of parts) {
-    draw();
+  // The propeller of a plane that flies away from the camera is behind
+  // its engine
+  const toward = dx + dy > 0;
+  if (!toward) {
+    propeller();
   }
-}
-
-function sweptWing(
-  ctx: Ctx,
-  x: number,
-  y: number,
-  dx: number,
-  dy: number,
-  sign: number,
-  root: number,
-  tip: number,
-  z: number,
-  color: string
-) {
-  const px = -dy * sign;
-  const py = dx * sign;
-  const rootA = root / 2;
-  const tipA = tip / 2;
-  const sweep = 0.06;
-  quad(
+  orientedTube(
     ctx,
-    0,
-    0,
+    x,
+    y,
+    dx,
+    dy,
     [
-      [x + dx * rootA + px * 0.02, y + dy * rootA + py * 0.02, z + 2],
-      [x + dx * rootA + px * root, y + dy * rootA + py * root, z + 2],
-      [
-        x + dx * (rootA - sweep) + px * tip,
-        y + dy * (rootA - sweep) + py * tip,
-        z + 1.5,
-      ],
-      [
-        x + dx * (rootA - sweep) + px * 0.02,
-        y + dy * (rootA - sweep) + py * 0.02,
-        z + 1.5,
-      ],
+      [0.07, z, 0, 0],
+      [0.052, z, 0.019, 0.85],
+      [0.01, z, 0.026, 1.2],
+      [-0.05, z, 0.016, 0.7],
     ],
-    color
+    () => ENGINE,
+    6
   );
-}
-
-function drawComet(
-  ctx: Ctx,
-  x: number,
-  y: number,
-  dx: number,
-  dy: number,
-  z: number,
-  color: string,
-  toward: boolean
-) {
-  const len = PLANE_LENGTHS.comet;
-  const roof = shade(color, 0.88);
-  const wingColor = "#c8cdd4";
-
-  const wings = () => {
-    sweptWing(ctx, x, y, dx, dy, 1, len * 0.35, 0.38, z, wingColor);
-    sweptWing(ctx, x, y, dx, dy, -1, len * 0.35, 0.38, z, wingColor);
-    const engZ = z + 1;
-    for (const side of [-1, 1] as const) {
-      const ex = x + -dy * side * 0.22;
-      const ey = y + dx * side * 0.22;
-      orientedBox(
-        ctx,
-        ex,
-        ey,
-        dx,
-        dy,
-        0.1,
-        0.06,
-        engZ,
-        engZ + 3.5,
-        "#5a6068",
-        "#707780"
-      );
-    }
-  };
-  const fuselage = () => {
-    planePart(ctx, x, y, dx, dy, 0, len, 0.12, z, z + 5, BODY, color);
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      0.02,
-      len - 0.08,
-      0.11,
-      z + 5,
-      z + 7,
-      BODY,
-      roof
-    );
-  };
-  const tail = () => {
-    orientedBox(
-      ctx,
-      x - dx * (len / 2 - 0.08),
-      y - dy * (len / 2 - 0.08),
-      -dy,
-      dx,
-      0.22,
-      0.05,
-      z + 5,
-      z + 6.5,
-      BODY
-    );
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      -len / 2 + 0.05,
-      0.06,
-      0.1,
-      z + 6.5,
-      z + 11,
-      color
-    );
-  };
-  const nose = () => {
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      len / 2 - 0.1,
-      0.12,
-      0.1,
-      z + 5,
-      z + 7,
-      DARK,
-      GLASS
-    );
-  };
-
-  const parts = toward
-    ? [wings, tail, fuselage, nose]
-    : [wings, nose, fuselage, tail];
-  for (const draw of parts) {
-    draw();
+  if (toward) {
+    propeller();
   }
 }
 
@@ -400,7 +350,10 @@ function drawPropeller(
   ctx.fill();
 }
 
-function drawCondor(
+// A plane that flies the way of (dx, dy), with its wheels `z` pixels up.
+// What is on the far side of its body is drawn before it, and what is on
+// the near side after.
+function drawAirframe(
   ctx: Ctx,
   x: number,
   y: number,
@@ -408,245 +361,138 @@ function drawCondor(
   dy: number,
   z: number,
   color: string,
+  model: string,
   seconds: number,
-  spin: number,
-  toward: boolean
+  spin: number
 ) {
-  const len = PLANE_LENGTHS.condor;
-  const span = 0.55 * 1.35;
-  const wingW = 0.07;
+  const frame = AIRFRAMES[model] ?? AIRFRAMES.puffin;
+  const length = PLANE_LENGTHS[model] ?? PLANE_LENGTHS.puffin;
+  const { width, height, wing, tail } = frame;
   const roof = shade(color, 0.9);
-  const stripeAt = -0.02;
+  const toward = dx + dy > 0;
+  // Which side of the plane the camera sees: 1 for its right, -1 for its
+  // left
+  const near = dx - dy > -1e-6 ? 1 : -1;
+  const wingZ = z + height * 0.28;
+  const lift = 4;
+  const size = width / 0.13;
 
-  const wings = () => {
-    orientedBox(ctx, x, y, -dy, dx, span, wingW, z + 1.5, z + 2.5, "#d0d5db");
-    const nacelleOffsets = [0.14, 0.3] as const;
-    for (const side of [-1, 1] as const) {
-      for (const off of nacelleOffsets) {
-        const ex = x + -dy * side * off;
-        const ey = y + dx * side * off;
-        orientedBox(
-          ctx,
-          ex,
-          ey,
-          dx,
-          dy,
-          0.08,
-          0.05,
-          z + 1.2,
-          z + 2.8,
-          "#5a6068",
-          "#707880"
-        );
-        const px = ex + dx * 0.05;
-        const py = ey + dy * 0.05;
-        drawPropeller(ctx, px, py, z + 2, dx, dy, 3.1, seconds, spin);
-      }
+  const half = (side: number) => {
+    const engine = (out: number, ahead: number, below: number) =>
+      [
+        x + dx * (frontOf(wing, out) + ahead) - dy * out * side,
+        y + dy * (frontOf(wing, out) + ahead) + dx * out * side,
+        wingZ + out * lift + below,
+      ] as const;
+    for (const out of frame.jets ?? []) {
+      const [ex, ey, ez] = engine(out, 0.005, -1.2 * size);
+      drawJet(ctx, ex, ey, dx, dy, ez, size);
+    }
+    drawWing(ctx, x, y, dx, dy, wingShape(wing), side, wingZ, lift, WING);
+    for (const out of frame.props ?? []) {
+      const [ex, ey, ez] = engine(out, -0.01, 0.5);
+      drawPropEngine(ctx, ex, ey, dx, dy, ez, frame.blades ?? 3, seconds, spin);
     }
   };
-  const fuselage = () => {
-    planePart(ctx, x, y, dx, dy, 0, len, 0.11, z, z + 5, BODY, color);
-    planePart(
+  const tailplane = (side: number) =>
+    drawWing(
       ctx,
       x,
       y,
       dx,
       dy,
-      stripeAt,
-      len - 0.06,
-      0.1,
-      z + 5,
-      z + 6.5,
-      BODY,
-      roof
-    );
-  };
-  const tail = () => {
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      -len / 2 + 0.06,
-      0.14,
-      0.05,
-      z + 4,
-      z + 5.5,
+      wingShape(tail),
+      side,
+      z + height * 0.66,
+      0,
       BODY
     );
-    orientedBox(
-      ctx,
-      x - dx * (len / 2 - 0.05),
-      y - dy * (len / 2 - 0.05),
-      -dy,
-      dx,
-      0.2,
-      0.04,
-      z + 4,
-      z + 5.5,
-      BODY
-    );
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      -len / 2 + 0.04,
-      0.05,
-      0.09,
-      z + 5.5,
-      z + 9.5,
-      color
-    );
-  };
-  const nose = () => {
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      len / 2 - 0.06,
-      0.08,
-      0.08,
-      z + 5,
-      z + 6.2,
-      DARK,
-      GLASS
-    );
+  const propeller = () => {
+    if (frame.nose !== undefined) {
+      drawPropeller(
+        ctx,
+        x + dx * (length / 2 + 0.005),
+        y + dy * (length / 2 + 0.005),
+        z + height * 0.35,
+        dx,
+        dy,
+        frame.nose,
+        seconds,
+        spin
+      );
+    }
   };
 
-  const parts = toward
-    ? [wings, tail, fuselage, nose]
-    : [wings, nose, fuselage, tail];
-  for (const draw of parts) {
-    draw();
+  tailplane(-near);
+  half(-near);
+  if (!toward) {
+    propeller();
   }
-}
-
-function drawAlbatross(
-  ctx: Ctx,
-  x: number,
-  y: number,
-  dx: number,
-  dy: number,
-  z: number,
-  color: string,
-  toward: boolean
-) {
-  const len = PLANE_LENGTHS.albatross;
-  const roof = shade(color, 0.88);
-  const wingColor = "#c8cdd4";
-  const bodyW = 0.12 * 1.3;
-  const root = len * 0.35 * 1.3;
-  const tip = 0.38 * 1.3;
-
-  const wings = () => {
-    sweptWing(ctx, x, y, dx, dy, 1, root, tip, z, wingColor);
-    sweptWing(ctx, x, y, dx, dy, -1, root, tip, z, wingColor);
-    const engAlong = [0.06, -0.1] as const;
-    for (const side of [-1, 1] as const) {
-      for (const along of engAlong) {
-        const ex = x + dx * along + -dy * side * 0.28;
-        const ey = y + dy * along + dx * side * 0.28;
-        orientedBox(
-          ctx,
-          ex,
-          ey,
-          dx,
-          dy,
-          0.11,
-          0.065,
-          z + 1,
-          z + 3.8,
-          "#5a6068",
-          "#707780"
-        );
-      }
-    }
-  };
-  const fuselage = () => {
-    planePart(ctx, x, y, dx, dy, 0, len, bodyW, z, z + 5, BODY, color);
-    planePart(
+  // White, with a roof in the color of the company and dark glass around
+  // the cockpit
+  orientedTube(
+    ctx,
+    x,
+    y,
+    dx,
+    dy,
+    bodyRings(frame, length, z),
+    (band, up) =>
+      band === COCKPIT && up > 0
+        ? up > 0.9
+          ? GLASS
+          : DARK
+        : up > 0.9 && band > COCKPIT
+          ? roof
+          : BODY,
+    8,
+    [null, BODY]
+  );
+  if (frame.deck) {
+    // It sits on the roof, with windows of its own at the front
+    const middle = z + height * 0.94;
+    const tall = height * 0.17;
+    const wide = width * 0.27;
+    orientedTube(
       ctx,
       x,
       y,
       dx,
       dy,
-      0.02,
-      len - 0.08,
-      bodyW - 0.01,
-      z + 5,
-      z + 7.5,
-      BODY,
-      roof
+      [
+        [length * 0.36, middle - tall * 0.5, 0, 0],
+        [length * 0.335, middle - tall * 0.15, wide * 0.7, tall * 0.7],
+        [length * 0.29, middle, wide, tall],
+        [length * 0.13, middle, wide, tall],
+        [length * 0.03, middle - tall * 0.6, 0, 0],
+      ],
+      (band, up) => (band === 1 && up > 0 ? DARK : up > 0.9 ? roof : BODY)
     );
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      0.1,
-      0.12,
-      bodyW + 0.02,
-      z + 5.5,
-      z + 8.5,
-      BODY,
-      "#e4e8ed"
-    );
-  };
-  const tail = () => {
-    orientedBox(
-      ctx,
-      x - dx * (len / 2 - 0.08),
-      y - dy * (len / 2 - 0.08),
-      -dy,
-      dx,
-      0.24,
-      0.055,
-      z + 5,
-      z + 6.5,
-      BODY
-    );
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      -len / 2 + 0.05,
-      0.06,
-      bodyW - 0.02,
-      z + 6.5,
-      z + 11.5,
-      color
-    );
-  };
-  const nose = () => {
-    planePart(
-      ctx,
-      x,
-      y,
-      dx,
-      dy,
-      len / 2 - 0.1,
-      0.12,
-      bodyW - 0.02,
-      z + 5,
-      z + 7,
-      DARK,
-      GLASS
-    );
-  };
-
-  const parts = toward
-    ? [wings, tail, fuselage, nose]
-    : [wings, nose, fuselage, tail];
-  for (const draw of parts) {
-    draw();
+  }
+  half(near);
+  tailplane(near);
+  // The fin stands on the tail, swept back
+  const back = -length / 2;
+  const chord = tail.root * 1.5;
+  const foot = z + height * 0.9;
+  orientedProfile(
+    ctx,
+    x,
+    y,
+    dx,
+    dy,
+    0.02,
+    [
+      [back + chord + 0.03, foot],
+      [back + chord * 0.4 + 0.02, foot + frame.fin - 1],
+      [back + chord * 0.25 + 0.015, foot + frame.fin],
+      [back + 0.012, foot + frame.fin],
+      [back + 0.03, foot],
+    ],
+    color
+  );
+  if (toward) {
+    propeller();
   }
 }
 
@@ -669,21 +515,11 @@ export function drawPlane(
 ): void {
   // On the ground it stands on its wheels
   const z = height === 0 ? WHEELS : height;
-  const toward = dx + dy > 0;
   if (height === 0) {
     const length = PLANE_LENGTHS[model] ?? PLANE_LENGTHS.puffin;
     castUnder(x, y, dx, dy, length * 0.8, 0.1, WHEELS);
   }
-
-  if (model === "comet") {
-    drawComet(ctx, x, y, dx, dy, z, color, toward);
-  } else if (model === "condor") {
-    drawCondor(ctx, x, y, dx, dy, z, color, seconds, spin, toward);
-  } else if (model === "albatross") {
-    drawAlbatross(ctx, x, y, dx, dy, z, color, toward);
-  } else {
-    drawPuffin(ctx, x, y, dx, dy, z, color, seconds, spin, toward);
-  }
+  drawAirframe(ctx, x, y, dx, dy, z, color, model, seconds, spin);
 }
 
 // The shadow of a plane on the ground under it. It gets smaller and fainter
