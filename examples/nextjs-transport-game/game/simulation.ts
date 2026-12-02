@@ -30,12 +30,15 @@ import {
 } from "./economy";
 import {
   along,
+  brakesAt,
   capacityOf,
+  carryOn,
   groundBetween,
   headDistance,
   modelOf,
   reachOf,
   runningCostOf,
+  stoppingGround,
   tilesUnder,
   timeAt,
 } from "./motion";
@@ -377,7 +380,10 @@ export function advance(
     // A ship gets through more tiles of its path in the same time where
     // it cuts their corners
     const head = headDistance(vehicle, time);
-    const ahead = (modelOf(vehicle).speed * LOOKAHEAD_MS) / 1000;
+    // As far as it gets before it asks again, and as far as it needs from
+    // there to come to a stop
+    const ahead =
+      (modelOf(vehicle).speed * LOOKAHEAD_MS) / 1000 + stoppingGround(vehicle);
     const reach = Math.min(
       last,
       Math.floor(head) +
@@ -506,11 +512,12 @@ export function advance(
   };
 
   // A vehicle that stood still sets off a moment later, so that everyone
-  // sees it leave from where it stood
+  // sees it leave from where it stood. One that was slowing down gathers
+  // speed again from the speed that it has left.
   const setOff = (vehicle: Vehicle, time: number, limit: number) =>
     headDistance(vehicle, time) >= vehicle.limit - EPSILON
       ? { from: vehicle.limit, departAt: time + START_MS, limit }
-      : { limit };
+      : { ...carryOn(vehicle, time), limit };
 
   // Whether another plane has been going around for the same runway for
   // longer than this one, which only now asks for it if `since` is not
@@ -1028,10 +1035,13 @@ export function advance(
       }
       const running = vehicle.status === "run";
       const since = running ? timeAt(vehicle, vehicle.limit) : vehicle.departAt;
-      // A vehicle asks for more of its way a little before it runs out
-      const early =
-        running && vehicle.limit < vehicle.path.length - 1 ? LOOKAHEAD_MS : 0;
-      if (since - early <= time) {
+      // A vehicle asks for more of its way a little before it would have
+      // to slow down for the end of what it has
+      const asks =
+        running && vehicle.limit < vehicle.path.length - 1
+          ? brakesAt(vehicle) - LOOKAHEAD_MS
+          : since;
+      if (asks <= time) {
         waiting.push({ id, since });
       }
     }

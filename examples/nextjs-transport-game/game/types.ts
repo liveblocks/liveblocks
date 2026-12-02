@@ -146,10 +146,14 @@ export type VehicleData = {
   // is its depot while it is on leg -1.
   path: number[];
   status: VehicleStatus;
-  // Everyone derives the vehicle's position from these three: it was `from`
-  // tiles along `path` at `departAt`, and has been moving since, as far as
-  // `limit`. The tiles from where it is up to `limit` are its own: no other
-  // vehicle may be given them, which is what keeps vehicles apart.
+  // Everyone derives the vehicle's position from these three: it set off
+  // from standing still `from` tiles along `path` at `departAt`, and has
+  // been moving since, as far as `limit`, where it comes to a stop. The
+  // tiles from where it is up to `limit` are its own: no other vehicle may
+  // be given them, which is what keeps vehicles apart. A vehicle that is
+  // given more of its way while it slows down gets the `from` and
+  // `departAt` that it would have set off with to be where it is, as fast
+  // as it is.
   from: number;
   departAt: number;
   limit: number;

@@ -570,6 +570,12 @@ export const PULL_AWAY_MS = 3000;
 // A train gathers this much speed every second, in tiles a second, so the
 // faster an engine is, the longer it takes to get up to its speed
 export const TRAIN_ACCELERATION = 1.2;
+// A ship takes this long to get up to its speed, whichever ship it is
+export const SHIP_PULL_AWAY_MS = 5000;
+// A road vehicle, a train or a ship slows down before it has to stop, at a
+// steady rate as well. Losing its speed takes this much of the time that
+// gathering it does.
+export const BRAKING = 0.7;
 // How long the wreck of a crashed train stays on the track
 export const WRECK_MS = 12_000;
 

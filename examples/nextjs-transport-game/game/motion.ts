@@ -6,6 +6,7 @@ import {
   AIR_STACK,
   AIR_TURN,
   AIRPORT_WIDTH,
+  BRAKING,
   CAR_COST,
   CAR_GAP,
   CAR_RUNNING_COST,
@@ -18,6 +19,7 @@ import {
   PULL_AWAY_MS,
   RENAMED_MODELS,
   SHIP_HEAD,
+  SHIP_PULL_AWAY_MS,
   SHIP_TURN,
   TAKE_OFF_MS,
   TAXI_SPEED,
@@ -221,27 +223,64 @@ function flightOf(vehicle: Moving) {
   return { push, top, brake, end, total, upTo, upAt, downFrom, downAt, endAt };
 }
 
-// How many seconds a road vehicle or a train takes to get up to its speed.
-// It sets off from standing still and gathers speed at a steady rate: a
-// road vehicle of any model in the same time, a train at the same rate
-// whichever engine pulls it. A ship is at its speed at once.
-function pullAwayOf(vehicle: Moving, speed: number) {
+// How many seconds a vehicle takes to get up to its speed from standing
+// still. It gathers speed at a steady rate: a road vehicle of any model in
+// the same time, and so does a ship, and a train at the same rate whichever
+// engine pulls it.
+function pullAwayOf(vehicle: Pick<Vehicle, "kind">, speed: number) {
   return vehicle.kind === "road"
     ? PULL_AWAY_MS / 1000
-    : vehicle.kind === "rail"
-      ? speed / TRAIN_ACCELERATION
-      : 0;
+    : vehicle.kind === "water"
+      ? SHIP_PULL_AWAY_MS / 1000
+      : speed / TRAIN_ACCELERATION;
+}
+
+// How far a road vehicle, a train or a ship goes while it slows down from
+// its full speed to a stop, in tiles on the ground
+export function stoppingGround(vehicle: Pick<Vehicle, "kind" | "model">) {
+  const { speed } = modelOf(vehicle);
+  return (speed * pullAwayOf(vehicle, speed) * BRAKING) / 2;
+}
+
+// A road vehicle, a train or a ship doesn't go at one speed either. From
+// standing at `from` it gathers speed at a steady rate, up to the speed of
+// its model. It stops at `limit`, so it slows down before it gets there, at
+// a steady rate as well, and if the two are close it never gets up to its
+// speed in between. All in tiles on the ground from where it set off, and
+// seconds since then.
+function runOf(vehicle: Moving) {
+  const { speed } = modelOf(vehicle);
+  const push = speed / pullAwayOf(vehicle, speed);
+  const brake = push / BRAKING;
+  const total = Math.max(
+    0,
+    groundBetween(vehicle, vehicle.from, vehicle.limit)
+  );
+  const top = Math.min(speed, Math.sqrt((2 * total) / (1 / push + 1 / brake)));
+  const upTo = (top * top) / (2 * push);
+  const upAt = top / push;
+  const downFrom = total - (top * top) / (2 * brake);
+  const downAt = upAt + (top > 0 ? (downFrom - upTo) / top : 0);
+  const endAt = downAt + top / brake;
+  return { push, top, brake, total, upTo, upAt, downFrom, downAt, endAt };
 }
 
 // How far a vehicle gets in `seconds` from where it set off, in tiles on
-// the ground, if nothing stops it
+// the ground, if it is given no more of its way than it has
 function groundAfter(vehicle: Moving, seconds: number) {
   if (vehicle.kind !== "air") {
-    const { speed } = modelOf(vehicle);
-    const pullAway = pullAwayOf(vehicle, speed);
-    return seconds < pullAway
-      ? (speed * seconds * seconds) / (2 * pullAway)
-      : speed * (seconds - pullAway / 2);
+    const run = runOf(vehicle);
+    if (seconds < run.upAt) {
+      return (run.push * seconds * seconds) / 2;
+    }
+    if (seconds < run.downAt) {
+      return run.upTo + run.top * (seconds - run.upAt);
+    }
+    if (seconds < run.endAt) {
+      const since = seconds - run.downAt;
+      return run.downFrom + run.top * since - (run.brake * since * since) / 2;
+    }
+    return run.total;
   }
   const flight = flightOf(vehicle);
   if (seconds < flight.upAt) {
@@ -262,11 +301,18 @@ function groundAfter(vehicle: Moving, seconds: number) {
 // And how many seconds it takes to get that far
 function secondsOver(vehicle: Moving, ground: number) {
   if (vehicle.kind !== "air") {
-    const { speed } = modelOf(vehicle);
-    const pullAway = pullAwayOf(vehicle, speed);
-    return ground < (speed * pullAway) / 2
-      ? Math.sqrt((2 * ground * pullAway) / speed)
-      : ground / speed + pullAway / 2;
+    const run = runOf(vehicle);
+    if (ground < run.upTo) {
+      return Math.sqrt((2 * ground) / run.push);
+    }
+    if (ground < run.downFrom) {
+      return run.upAt + (ground - run.upTo) / run.top;
+    }
+    if (ground < run.total) {
+      const left = run.top * run.top - 2 * run.brake * (ground - run.downFrom);
+      return run.downAt + (run.top - Math.sqrt(Math.max(0, left))) / run.brake;
+    }
+    return run.endAt;
   }
   const flight = flightOf(vehicle);
   if (ground < flight.upTo) {
@@ -288,8 +334,8 @@ function secondsOver(vehicle: Moving, ground: number) {
 }
 
 // How far along its path the front of a vehicle is at a given time, in
-// tiles. It set off from `from` at `departAt`, and stops at `limit` until
-// it is given more. Its speed is in tiles on the ground.
+// tiles. It set off from `from` at `departAt`, and comes to a stop at
+// `limit` until it is given more. Its speed is in tiles on the ground.
 export function headDistance(vehicle: Moving, time: number) {
   if (vehicle.status !== "run") {
     return vehicle.limit;
@@ -301,7 +347,8 @@ export function headDistance(vehicle: Moving, time: number) {
   );
 }
 
-// When a vehicle gets to `distance` along its path, if nothing stops it
+// When a vehicle gets to `distance` along its path, which is no further
+// than its `limit`
 export function timeAt(vehicle: Moving, distance: number) {
   return (
     vehicle.departAt +
@@ -311,6 +358,44 @@ export function timeAt(vehicle: Moving, distance: number) {
     ) *
       1000
   );
+}
+
+// When a vehicle starts to slow down for the end of what it may drive on.
+// Given more of its way before then, it never slows down at all. A plane
+// only slows down to land.
+export function brakesAt(vehicle: Moving) {
+  return vehicle.kind === "air"
+    ? timeAt(vehicle, vehicle.limit)
+    : vehicle.departAt + runOf(vehicle).downAt * 1000;
+}
+
+// For a vehicle that is given more of its way while it is slowing down:
+// where and when it would have set off from standing still to be where it
+// is at `time`, at the speed that it has left. It gathers speed again from
+// there. Nothing for a vehicle that hasn't started to slow down, which just
+// goes on.
+export function carryOn(
+  vehicle: Moving,
+  time: number
+): Pick<Vehicle, "from" | "departAt"> | null {
+  if (vehicle.kind === "air" || vehicle.status !== "run") {
+    return null;
+  }
+  const run = runOf(vehicle);
+  const since = (time - vehicle.departAt) / 1000 - run.downAt;
+  if (since <= 0 || run.top <= 0) {
+    return null;
+  }
+  const speed = Math.max(0, run.top - run.brake * since);
+  const gone = groundAfter(vehicle, (time - vehicle.departAt) / 1000);
+  return {
+    from: along(
+      vehicle,
+      vehicle.from,
+      Math.max(0, gone - (speed * speed) / (2 * run.push))
+    ),
+    departAt: time - (speed / run.push) * 1000,
+  };
 }
 
 // How far a vehicle reaches in front of and behind the point it is at. The
