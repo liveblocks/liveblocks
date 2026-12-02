@@ -4,7 +4,7 @@ import { Copy, LocateFixed, Trash2 } from "lucide-react";
 import { type RefObject, useEffect, useRef } from "react";
 import { Window } from "@/components/window";
 import { gameTime } from "@/game/clock";
-import { CARGO } from "@/game/constants";
+import { CARGO, TRANSPORT } from "@/game/constants";
 import { cargoBetween, formatMoney, loadOf } from "@/game/economy";
 import {
   capacityOf,
@@ -188,6 +188,7 @@ export function VehicleWindow({
   owner,
   mine,
   following,
+  copying,
   view,
   onFollow,
   onClone,
@@ -204,6 +205,9 @@ export function VehicleWindow({
   mine: boolean;
   // Whether the map itself is following this vehicle around
   following: boolean;
+  // Whether a copy of it is being bought: the depot to buy it at is clicked
+  // next
+  copying: boolean;
   view: RefObject<MapView | null>;
   onFollow: (follow: boolean) => void;
   onClone: () => void;
@@ -223,6 +227,7 @@ export function VehicleWindow({
   const capacity = capacityOf(model, vehicle.cars);
   const price = priceOf(model, vehicle.cars);
   const wrecked = vehicle.status === "wreck";
+  const { depotLabel } = TRANSPORT[vehicle.kind];
   const onBoard = loadOf(vehicle);
   const carried = onBoard.reduce((sum, { amount }) => sum + amount, 0);
   const state = vehicleState(vehicle, now, nameOf(to));
@@ -326,7 +331,8 @@ export function VehicleWindow({
               <button
                 type="button"
                 className="win-button flex items-center gap-1"
-                title={`Buy another one for ${formatMoney(price)}`}
+                title={`Buy another one for ${formatMoney(price)}: click the ${depotLabel.toLowerCase()} to buy it at next`}
+                aria-pressed={copying}
                 onClick={onClone}
               >
                 <Copy className="size-3.5" />

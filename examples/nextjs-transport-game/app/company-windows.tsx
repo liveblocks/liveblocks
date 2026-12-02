@@ -16,7 +16,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Window } from "@/components/window";
-import { CARGO, MAX_VEHICLES_PER_COMPANY } from "@/game/constants";
+import { CARGO, MAX_VEHICLES_PER_COMPANY, TRANSPORT } from "@/game/constants";
 import { companyBalance, formatMoney, loadOf } from "@/game/economy";
 import { modelOf, priceOf } from "@/game/motion";
 import type { Stations } from "@/game/stations";
@@ -103,6 +103,7 @@ export function VehiclesWindow({
   myCompany,
   stations,
   vehicles,
+  copying,
   onHighlight,
   onSelect,
   onClone,
@@ -113,6 +114,9 @@ export function VehiclesWindow({
   myCompany: string;
   stations: Stations;
   vehicles: ReadonlyMap<string, Vehicle>;
+  // The vehicle that is being copied: the depot to buy its copy at is
+  // clicked next
+  copying: string | null;
   onHighlight: (vehicleId: string | null) => void;
   // Opens the vehicle's own window
   onSelect: (vehicleId: string) => void;
@@ -157,6 +161,7 @@ export function VehiclesWindow({
               world={world}
               vehicle={vehicle}
               stations={stations}
+              copying={copying === id}
               onHighlight={() => onHighlight(id)}
               onSelect={() => onSelect(id)}
               onClone={() => onClone(id)}
@@ -173,6 +178,7 @@ function VehicleRow({
   world,
   vehicle,
   stations,
+  copying,
   onHighlight,
   onSelect,
   onClone,
@@ -181,6 +187,7 @@ function VehicleRow({
   world: World;
   vehicle: Vehicle;
   stations: Stations;
+  copying: boolean;
   onHighlight: () => void;
   onSelect: () => void;
   onClone: () => void;
@@ -199,6 +206,7 @@ function VehicleRow({
   const model = modelOf(vehicle);
   const price = priceOf(model, vehicle.cars);
   const wrecked = vehicle.status === "wreck";
+  const { depotLabel } = TRANSPORT[vehicle.kind];
   const state = vehicleState(vehicle, now, "its next station");
   const stalled = state.bad;
   const onBoard = loadOf(vehicle);
@@ -251,21 +259,24 @@ function VehicleRow({
         {formatMoney(vehicle.earned)}
       </span>
       <span
-        className={`hidden shrink-0 gap-px text-ui-text ${wrecked ? "" : "group-hover:flex"}`}
+        className={`shrink-0 gap-px text-ui-text ${copying ? "flex" : "hidden"} ${wrecked ? "" : "group-hover:flex"}`}
       >
         <Tooltip>
           <TooltipTrigger asChild>
             <button
               type="button"
               className="win-button size-[23px] p-0"
-              aria-label="Buy another one"
+              aria-label="Copy"
+              aria-pressed={copying}
               onClick={onClone}
             >
               <Copy className="size-3" />
             </button>
           </TooltipTrigger>
           <TooltipContent sideOffset={4}>
-            Buy another one · {formatMoney(price)}
+            {copying
+              ? `Now click the ${depotLabel.toLowerCase()} to buy the copy at`
+              : `Copy · ${formatMoney(price)} · Then click the ${depotLabel.toLowerCase()} to buy it at`}
           </TooltipContent>
         </Tooltip>
         <Tooltip>

@@ -81,8 +81,9 @@ import {
   getStationInfo,
   nothingToCarry,
 } from "@/game/economy";
+import { modelOf, priceOf } from "@/game/motion";
 import { buildNetwork, neighbor, type Network } from "@/game/network";
-import { hangarOf } from "@/game/air";
+import { airportOf, hangarOf } from "@/game/air";
 import { isHost, newMemory } from "@/game/simulation";
 import { groupStations, type Stations } from "@/game/stations";
 import {
@@ -100,6 +101,7 @@ import type {
   SignalKind,
   Tool,
   Transport,
+  Vehicle,
 } from "@/game/types";
 import {
   generateWorld,
@@ -387,6 +389,9 @@ function Board() {
   // stations that were picked for it
   const [order, setOrder] = useState<Order | null>(null);
   const [routeFrom, setRouteFrom] = useState<number | null>(null);
+  // The vehicle that is being copied, until the depot to buy the copy at is
+  // clicked
+  const [copying, setCopying] = useState<string | null>(null);
   const [selectedStation, setSelectedStation] = useState<number | null>(null);
   const [selectedDepot, setSelectedDepot] = useState<number | null>(null);
   const [selectedTown, setSelectedTown] = useState<number | null>(null);
@@ -445,6 +450,7 @@ function Board() {
     setTool(next);
     setOrder(null);
     setRouteFrom(null);
+    setCopying(null);
     setDragPlan(null);
   }, []);
   // The stations of a vehicle that is being bought are picked with the
@@ -473,6 +479,7 @@ function Board() {
   useEffect(() => {
     setOrder(null);
     setRouteFrom(null);
+    setCopying(null);
     setSelectedStation(null);
     setSelectedDepot(null);
     setSelectedTown(null);
@@ -637,7 +644,7 @@ function Board() {
   );
 
   const clone = useMutation(
-    ({ storage, self }, vehicleId: string) => {
+    ({ storage, self }, vehicleId: string, depot: number) => {
       const { company: id } = self.presence;
       return id === null
         ? NO_COMPANY
@@ -647,6 +654,7 @@ function Board() {
             network,
             id,
             vehicleId,
+            depot,
             timeOf(storage, Date.now())
           );
     },
@@ -811,6 +819,12 @@ function Board() {
       setRouteFrom(null);
     }
   }, [selectedDepot, orderDepot, network]);
+  // So can the vehicle that is being copied, e.g. when it is sold
+  useEffect(() => {
+    if (copying !== null && vehicles.get(copying)?.owner !== myCompany) {
+      setCopying(null);
+    }
+  }, [copying, vehicles, myCompany]);
 
   // What a pinned window shows can disappear too
   useEffect(() => {
@@ -881,13 +895,41 @@ function Board() {
     }
   };
 
+  // With a vehicle that is being copied, the next depot that is clicked is
+  // where the copy is bought. Any tile of an airport stands for its hangar.
+  const copyAt = (vehicleId: string, tile: number) => {
+    const vehicle = vehicles.get(vehicleId);
+    if (!vehicle) {
+      return;
+    }
+    const depot = depotAt(world.size, network, grouped, tile);
+    if (depot === null) {
+      const { depotLabel } = TRANSPORT[vehicle.kind];
+      notify(
+        `Click one of your ${depotLabel.toLowerCase()}s to buy the copy there, or press Esc`,
+        null
+      );
+      return;
+    }
+    const result = settle(clone(vehicleId, depot));
+    if (result.ok) {
+      setCopying(null);
+      if (company) {
+        const label = describeVehicle(vehicle, vehicle.stops);
+        announce(`${company.name} bought ${label}: ${result.message}`);
+      }
+    }
+  };
+
   const onTileClick = (tile: number) => {
     const station = grouped.at(tile);
     const stationKind = STATION_TOOLS[tool];
     const depotKind = DEPOT_TOOLS[tool];
     const signalKind = SIGNAL_TOOLS[tool];
 
-    if (order) {
+    if (copying !== null) {
+      copyAt(copying, tile);
+    } else if (order) {
       pickStop(order, tile);
     } else if (tool === "select") {
       const depot = !station && network.depots.has(tile);
@@ -957,13 +999,12 @@ function Board() {
     }
   };
 
+  // Copying a vehicle takes two clicks: its Copy button, and then the depot
+  // to buy the copy at, with the select tool. The button again calls it off.
   const onClone = (vehicleId: string) => {
-    const vehicle = vehicles.get(vehicleId);
-    const result = settle(clone(vehicleId));
-    if (result.ok && company && vehicle) {
-      const label = describeVehicle(vehicle, vehicle.stops);
-      announce(`${company.name} bought ${label}: ${result.message}`);
-    }
+    const next = copying === vehicleId ? null : vehicleId;
+    selectTool("select");
+    setCopying(next);
   };
 
   const onNewMap = (newSize: number, options: MapOptions) => {
@@ -1012,6 +1053,7 @@ function Board() {
           dragPlan,
           order,
           routeFrom,
+          copying: copying !== null ? (vehicles.get(copying) ?? null) : null,
           balance,
           turns,
           flipKey: isMac ? "Option (⌥)" : "Alt",
@@ -1043,7 +1085,7 @@ function Board() {
           balance={balance}
           tool={tool}
           routeFrom={routeFrom}
-          picking={order !== null}
+          picking={order !== null || copying !== null}
           selectedStation={selectedStation}
           selectedDepot={selectedDepot}
           highlightedVehicle={highlightedVehicle ?? selectedVehicle}
@@ -1138,6 +1180,7 @@ function Board() {
                 }
                 clock={clock}
                 vehicles={vehicles}
+                stations={grouped}
                 onOrder={startOrder}
                 onShowVehicle={showVehicle}
                 pinned={pins.depot.includes(tile)}
@@ -1180,6 +1223,7 @@ function Board() {
                 owner={companies.get(vehicle.owner)}
                 mine={vehicle.owner === myCompany}
                 following={following && selectedVehicle === vehicleId}
+                copying={copying === vehicleId}
                 view={mapView}
                 onFollow={(follow) => {
                   setSelectedVehicle(vehicleId);
@@ -1308,6 +1352,7 @@ function Board() {
               myCompany={myCompany}
               stations={grouped}
               vehicles={vehicles}
+              copying={copying}
               onHighlight={setHighlightedVehicle}
               onSelect={showVehicle}
               onClone={onClone}
@@ -1682,6 +1727,23 @@ function useAway() {
   }, [updateMyPresence]);
 }
 
+// The depot that a click on a tile is for: the one that stands there, or
+// the hangar of the airport that the tile is part of
+function depotAt(
+  size: number,
+  network: Network,
+  stations: Stations,
+  tile: number
+) {
+  if (network.depots.has(tile)) {
+    return tile;
+  }
+  const station = stations.at(tile);
+  const airport =
+    station?.kind === "air" ? airportOf(size, station.tiles) : null;
+  return airport ? hangarOf(airport.tiles) : null;
+}
+
 // Vehicles have to keep out of each other's way, so one client moves all
 // of them, a few steps at a time: see `game/simulation.ts`. Everyone else
 // only draws them where Storage says they are.
@@ -1783,6 +1845,7 @@ function describe({
   dragPlan,
   order,
   routeFrom,
+  copying,
   balance,
   turns,
   flipKey,
@@ -1799,6 +1862,8 @@ function describe({
   dragPlan: DragPlan;
   order: Order | null;
   routeFrom: number | null;
+  // The vehicle that is being copied
+  copying: Vehicle | null;
   balance: number;
   // How many quarter turns what is being placed is turned
   turns: number;
@@ -1946,6 +2011,31 @@ function describe({
       : `${label} · ${formatMoney(cost)} · Trains stop in front of it until it lets them through · ${signalKind === "block" ? "It faces both ways: click it again for one way only" : "Click it again to turn it around"}`;
   }
 
+  if (copying) {
+    const { depotLabel, vehicleLabel } = TRANSPORT[copying.kind];
+    const model = modelOf(copying);
+    const price = priceOf(model, copying.cars);
+    const [from, to] = copying.stops.map(
+      (stop) => stations.at(stop)?.name ?? "?"
+    );
+    const what = `Copy of the ${model.name} · ${from} ↔ ${to}`;
+    const tile =
+      hover !== null ? depotAt(world.size, network, stations, hover) : null;
+    const depot = tile !== null ? network.depots.get(tile) : undefined;
+    if (!depot) {
+      return `${what} · Click the ${depotLabel.toLowerCase()} to buy it at · ${formatMoney(price)} · Esc to cancel`;
+    }
+    if (depot.kind !== copying.kind) {
+      return `${what} · A ${vehicleLabel.toLowerCase()} is bought at one of your ${depotLabel.toLowerCase()}s`;
+    }
+    if (depot.owner !== myCompany) {
+      return `${what} · This ${depotLabel.toLowerCase()} belongs to another company`;
+    }
+    return price > balance
+      ? "Not enough money"
+      : `${what} · Click to buy it at this ${depotLabel.toLowerCase()} · ${formatMoney(price)}`;
+  }
+
   if (order) {
     const model = MODELS.find((each) => each.id === order.model);
     const kindOf = network.depots.get(order.depot)?.kind ?? "road";
@@ -2035,4 +2125,3 @@ function describe({
   }
   return world.trees[hover] > 0 ? "Woodland" : "Open land";
 }
-                stations={grouped}

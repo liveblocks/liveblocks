@@ -1794,14 +1794,15 @@ export function buyVehicle(
   };
 }
 
-// Buys another vehicle like this one, for the same route, at the closest of
-// the company's depots that it can get there from
+// Buys another vehicle like this one, for the same route, at the depot that
+// the player picked for it
 export function cloneVehicle(
   root: Root,
   world: World,
   network: Network,
   companyId: string,
   vehicleId: string,
+  depotTile: number,
   now: number
 ): ActionResult {
   const vehicle = root.get("vehicles").get(vehicleId);
@@ -1815,22 +1816,15 @@ export function cloneVehicle(
     return fail("One of its stations is gone");
   }
 
-  const depots = [...root.get("depots").entries()]
-    .filter(([, depot]) => depot.owner === companyId && depot.kind === kind)
-    .map(([key, depot]) => ({ tile: Number(key), depot }))
-    .sort(
-      (a, b) =>
-        tileDistance(world, a.tile, from.tile) -
-        tileDistance(world, b.tile, from.tile)
-    );
-  const nearest =
-    depots.find(
-      ({ tile, depot }) => routeProblem(network, tile, depot, from, to) === null
-    ) ?? depots[0];
-  if (!nearest) {
+  const { depotLabel, vehicleLabel } = TRANSPORT[kind];
+  const depot = root.get("depots").get(String(depotTile));
+  if (!depot || depot.kind !== kind) {
     return fail(
-      `Build a ${TRANSPORT[kind].depotLabel.toLowerCase()} first: that is where vehicles are bought`
+      `A ${vehicleLabel.toLowerCase()} is bought at one of your ${depotLabel.toLowerCase()}s`
     );
+  }
+  if (depot.owner !== companyId) {
+    return fail(`That ${depotLabel.toLowerCase()} belongs to another company`);
   }
   return buyVehicle(
     root,
@@ -1838,7 +1832,7 @@ export function cloneVehicle(
     network,
     companyId,
     {
-      depot: nearest.tile,
+      depot: depotTile,
       model: vehicle.get("model"),
       cars: vehicle.get("cars"),
     },
