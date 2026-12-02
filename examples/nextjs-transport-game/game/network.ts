@@ -481,6 +481,36 @@ export function hasShipLanes(network: Network, tile: number) {
   );
 }
 
+// Whether a tile is out on open water: nothing but water on it and all
+// around it, with no canal, bridge or dock. A ship has room to leave its
+// lane there, to go round another one.
+export function isOpenWater(
+  network: Network,
+  tile: number,
+  isDock: (tile: number) => boolean
+) {
+  const { size } = network;
+  const x = tile % size;
+  const y = Math.floor(tile / size);
+  if (x < 1 || y < 1 || x > size - 2 || y > size - 2) {
+    return false;
+  }
+  for (let down = -1; down <= 1; down++) {
+    for (let across = -1; across <= 1; across++) {
+      const at = tile + down * size + across;
+      if (
+        network.water[at] !== 1 ||
+        network.canal[at] === 1 ||
+        network.bridges.has(at) ||
+        isDock(at)
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 // What a tile of a ship's path costs: one that the path goes straight across,
 // one where it turns, and the first or the last. The same lengths as in
 // `groundTable` in motion.ts, as whole numbers, so that two ways that are

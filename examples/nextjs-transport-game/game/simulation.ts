@@ -51,6 +51,7 @@ import {
   findRoadPath,
   gridOf,
   hasShipLanes,
+  isOpenWater,
   isOnBridge,
   neighbor,
   type Network,
@@ -194,6 +195,8 @@ export function advance(
   // Which vehicle has each piece of road, railway or water right now.
   // Worked out again whenever a vehicle changes.
   let claims: { [kind in Transport]?: Map<number, string> } = {};
+  // And which two, where two of them have the same piece
+  const shared = new WeakMap<Map<number, string>, Map<number, string[]>>();
 
   const update = (id: string, patch: Partial<Vehicle>) => {
     const next = { ...fleet.get(id)!, ...patch };
@@ -231,6 +234,21 @@ export function advance(
       narrows.set(tile, narrow);
     }
     return narrow;
+  };
+
+  // Where a ship has room to go round another one
+  const opens = new Map<number, boolean>();
+  const isOpen = (tile: number) => {
+    let open = opens.get(tile);
+    if (open === undefined) {
+      open = isOpenWater(
+        network,
+        tile,
+        (at) => stations.at(at)?.kind === "water"
+      );
+      opens.set(tile, open);
+    }
+    return open;
   };
 
   // What a vehicle holds while it is on the tile at `index` of its path. A
@@ -301,12 +319,28 @@ export function advance(
     );
   };
 
+  // The last tile of its path that a vehicle holds: as far as it may go,
+  // and for a ship the tile that its bow is over once it is there, on a
+  // diagonal line. Another ship could otherwise go round it and stop
+  // there.
+  const heldUpTo = (vehicle: Vehicle) =>
+    vehicle.kind === "water"
+      ? Math.max(
+          Math.ceil(vehicle.limit),
+          Math.floor(
+            along(vehicle, vehicle.limit, reachOf(vehicle).front) + 0.5
+          )
+        )
+      : Math.ceil(vehicle.limit);
+
   const claimsOf = (kind: Transport, time: number) => {
     let map = claims[kind];
     if (map) {
       return map;
     }
     map = new Map<number, string>();
+    const pairs = new Map<number, string[]>();
+    shared.set(map, pairs);
     for (const [id, vehicle] of fleet) {
       if (vehicle.kind !== kind) {
         continue;
@@ -314,18 +348,71 @@ export function advance(
       const under = tilesUnder(vehicle, time);
       const last = Math.min(
         vehicle.path.length - 1,
-        Math.max(under.last, Math.ceil(vehicle.limit))
+        Math.max(under.last, heldUpTo(vehicle))
       );
       for (let index = under.first; index <= last; index++) {
         const slot = slotOf(vehicle, index);
         if (slot >= 0) {
           const holder = map.get(slot);
-          map.set(slot, holder === undefined || holder === id ? id : SEVERAL);
+          if (holder === undefined || holder === id) {
+            map.set(slot, id);
+          } else {
+            map.set(slot, SEVERAL);
+            if (holder !== SEVERAL) {
+              pairs.set(slot, [holder, id]);
+            } else {
+              pairs.delete(slot);
+            }
+          }
         }
       }
     }
     claims[kind] = map;
     return map;
+  };
+
+  // On open water, a ship in the lane of `ship` isn't in its way if one of
+  // the two is quicker: the quicker one goes round the other. There is
+  // room for two side by side, not for three.
+  const goesRound = (
+    ship: Vehicle,
+    index: number,
+    slot: number,
+    holder: string,
+    time: number
+  ) => {
+    const other = fleet.get(holder);
+    if (!other || !isOpen(ship.path[index])) {
+      return false;
+    }
+    const speed = modelOf(ship).speed;
+    const theirs = modelOf(other).speed;
+    if (speed >= theirs) {
+      return speed > theirs;
+    }
+    // The slower one of the two. Where the other one is on that tile:
+    const under = tilesUnder(other, time);
+    const end = Math.min(
+      other.path.length - 1,
+      Math.max(under.last, heldUpTo(other))
+    );
+    let theirIndex = under.first;
+    while (theirIndex <= end && slotOf(other, theirIndex) !== slot) {
+      theirIndex++;
+    }
+    if (theirIndex > end) {
+      return false;
+    }
+    // While the other one is still behind, this one just sails on. Once
+    // it is ahead, this one stays behind where the other one could come
+    // to a stop: it follows it on the water that it is sure to leave.
+    const isAhead =
+      theirIndex - headDistance(other, time) < index - headDistance(ship, time);
+    return (
+      !isAhead ||
+      theirIndex <
+        Math.floor(along(other, other.limit, -reachOf(other).back) + 0.5)
+    );
   };
 
   // The vehicle that is in the way of `vehicle` at `index` of its path, if
@@ -338,8 +425,22 @@ export function advance(
     ignore?: ReadonlySet<string>
   ) => {
     const slot = slotOf(vehicle, index);
-    const holder = slot >= 0 ? claimsOf(vehicle.kind, time).get(slot) : id;
-    return holder === undefined || holder === id || ignore?.has(holder)
+    const map = claimsOf(vehicle.kind, time);
+    let holder = slot >= 0 ? map.get(slot) : id;
+    if (holder === SEVERAL) {
+      // This vehicle and one other: a ship holds the water that its bow
+      // will be over before it is given it
+      const pair = shared.get(map)?.get(slot);
+      if (pair?.includes(id)) {
+        holder = pair[0] === id ? pair[1] : pair[0];
+      }
+    }
+    return holder === undefined ||
+      holder === id ||
+      ignore?.has(holder) ||
+      (vehicle.kind === "water" &&
+        holder !== SEVERAL &&
+        goesRound(vehicle, index, slot, holder, time))
       ? null
       : holder;
   };

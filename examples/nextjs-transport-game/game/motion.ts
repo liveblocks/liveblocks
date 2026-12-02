@@ -18,7 +18,10 @@ import {
   MODELS,
   PULL_AWAY_MS,
   RENAMED_MODELS,
+  SHIP_CLEAR,
+  SHIP_CLOSE,
   SHIP_HEAD,
+  SHIP_PASS,
   SHIP_PULL_AWAY_MS,
   SHIP_TURN,
   TAKE_OFF_MS,
@@ -752,6 +755,102 @@ export function planeLifts(
     }
   }
   return lifts;
+}
+
+// A ship that goes round a slower one on open water leaves its lane to do
+// it, the way a plane climbs over another. How far to the right of its lane
+// each ship that has to sails at a given time, in tiles. Everyone works
+// this out from where the ships are too. `isOpen` tells where there is open
+// water: closer to anything else a ship is back in its lane. And it doesn't
+// leave it for a ship at a dock, which is about to turn around.
+export function shipSwerves(
+  vehicles: ReadonlyMap<string, Vehicle>,
+  size: number,
+  time: number,
+  isOpen: (tile: number) => boolean
+) {
+  const swerves = new Map<string, number>();
+  const ships: {
+    id: string;
+    speed: number;
+    open: number;
+    away: number;
+    x: number;
+    y: number;
+    dx: number;
+    dy: number;
+    swerve: number;
+  }[] = [];
+  const point: PathPoint = { x: 0, y: 0, dx: 1, dy: 0 };
+  for (const [id, vehicle] of vehicles) {
+    if (vehicle.kind !== "water" || vehicle.status === "wreck") {
+      continue;
+    }
+    const head = headDistance(vehicle, time);
+    if (isInside(vehicle, head)) {
+      continue;
+    }
+    const { path } = vehicle;
+    const at = Math.min(path.length - 1, Math.floor(head));
+    const next = Math.min(path.length - 1, at + 1);
+    const part = head - at;
+    const open = smooth(
+      (isOpen(path[at]) ? 1 - part : 0) + (isOpen(path[next]) ? part : 0)
+    );
+    // How far it is from where its path starts and ends, up to a tile
+    const away = smooth(
+      Math.min(head - (vehicle.leg < 0 ? 0.5 : 0), path.length - 1 - head)
+    );
+    shipPoint(path, size, head, point);
+    const { speed } = modelOf(vehicle);
+    ships.push({ id, speed, open, away, ...point, swerve: 0 });
+  }
+  if (ships.length < 2) {
+    return swerves;
+  }
+
+  // It is always the quicker one of two ships that makes room, and one that
+  // goes round a ship that is going round another itself goes wider still
+  ships.sort((a, b) => a.speed - b.speed || (a.id < b.id ? -1 : 1));
+  for (let index = 1; index < ships.length; index++) {
+    const ship = ships[index];
+    if (ship.open <= 0) {
+      continue;
+    }
+    for (let slower = 0; slower < index; slower++) {
+      const other = ships[slower];
+      if (other.speed >= ship.speed) {
+        continue;
+      }
+      const x = other.x - ship.x;
+      const y = other.y - ship.y;
+      // How far the two are from being in line. Seen from the one that
+      // hasn't turned yet where their course bends, the other is off to
+      // the side, so it is whichever of the two says the least.
+      const beside = Math.min(
+        Math.abs(y * ship.dx - x * ship.dy),
+        Math.abs(y * other.dx - x * other.dy)
+      );
+      const ahead = Math.sqrt(Math.max(0, x * x + y * y - beside * beside));
+      if (ahead >= SHIP_CLEAR || beside >= 0.8) {
+        continue;
+      }
+      // Ships that meet are in their own lanes, and so are ships on two
+      // courses side by side
+      const sameWay = ship.dx * other.dx + ship.dy * other.dy;
+      const close =
+        smooth((SHIP_CLEAR - ahead) / (SHIP_CLEAR - SHIP_CLOSE)) *
+        smooth((0.8 - beside) / 0.4) *
+        smooth(sameWay / 0.6) *
+        ship.open *
+        other.away;
+      ship.swerve = Math.max(ship.swerve, close * (other.swerve + SHIP_PASS));
+    }
+    if (ship.swerve > 0) {
+      swerves.set(ship.id, ship.swerve);
+    }
+  }
+  return swerves;
 }
 
 // Where a vehicle is at a given time, in tile coordinates. For a plane in

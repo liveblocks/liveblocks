@@ -16,6 +16,7 @@ import { cargoBetween, catchmentOf, formatMoney, loadOf } from "../economy";
 import {
   along,
   altitudeAt,
+  groundBetween,
   headDistance,
   isInside,
   modelOf,
@@ -24,12 +25,14 @@ import {
   planePoint,
   pointOnPath,
   shipPoint,
+  shipSwerves,
   vehiclePoint,
 } from "../motion";
 import {
   countSides,
   EAST,
   hasShipLanes,
+  isOpenWater,
   neighbor,
   type Network,
   NORTH,
@@ -2002,8 +2005,22 @@ export class Renderer {
       !hasShipLanes(scene.network, tile) ||
       scene.stations.get(String(tile))?.kind === "water";
 
+    const isOpen = (tile: number) =>
+      isOpenWater(
+        scene.network,
+        tile,
+        (at) => scene.stations.get(String(at))?.kind === "water"
+      );
+
     const point: PathPoint = { x: 0, y: 0, dx: 1, dy: 0 };
     const lifts = planeLifts(scene.vehicles, size, now);
+    // Where each ship that goes round another one is, and a moment later,
+    // which tells how far it has turned out of its course
+    const swerves = shipSwerves(scene.vehicles, size, now, isOpen);
+    const swervesSoon =
+      swerves.size > 0
+        ? shipSwerves(scene.vehicles, size, now + SWERVE_MS, isOpen)
+        : swerves;
     const { sunlight } = currentTheme();
     for (const [id, vehicle] of scene.vehicles) {
       const wreck = vehicle.status === "wreck";
@@ -2081,7 +2098,7 @@ export class Renderer {
         } else {
           pointOnPath(vehicle.path, size, head, point);
         }
-        const { dx, dy } = point;
+        let { dx, dy } = point;
 
         if (vehicle.kind === "water") {
           // Ships keep to the right, like road vehicles do, on open water
@@ -2092,9 +2109,27 @@ export class Renderer {
           const lane = (at: number) =>
             isNarrow(vehicle.path[Math.min(last, at)]) ? 0 : SHIP_LANE;
           const along = head - index;
-          const offset = lane(index) * (1 - along) + lane(index + 1) * along;
+          // Further to the right still while it goes round another ship
+          const swerve = swerves.get(id) ?? 0;
+          const offset =
+            lane(index) * (1 - along) + lane(index + 1) * along + swerve;
           const x = point.x - dy * offset;
           const y = point.y + dx * offset;
+          const soon = swervesSoon.get(id) ?? 0;
+          if (soon !== swerve) {
+            // It points the way it is going: out of its lane, or back in
+            const ahead = groundBetween(
+              vehicle,
+              head,
+              headDistance(vehicle, now + SWERVE_MS)
+            );
+            const turn = Math.max(
+              -0.6,
+              Math.min(0.6, (soon - swerve) / Math.max(ahead, SWERVE_MS / 4000))
+            );
+            const length = Math.hypot(1, turn);
+            [dx, dy] = [(dx - dy * turn) / length, (dy + dx * turn) / length];
+          }
           const half = SHIP_LENGTH * 0.5 * (SHIP_SIZES[model] ?? 1);
           const under =
             isBridge(x, y) ||
@@ -3164,6 +3199,9 @@ function drawDock(ctx: Ctx, x: number, y: number, side: number, color: string) {
 }
 
 const SHIP_LENGTH = 0.74;
+// How far ahead a ship that leaves its lane is looked up, to tell which
+// way it points
+const SWERVE_MS = 200;
 // How far from the middle of a tile ships sail on open water
 const SHIP_LANE = 0.2;
 // How big each kind of ship is next to the others

@@ -301,6 +301,13 @@ export const AIR_HEAD = 1.2;
 // The same for a ship, which comes about a lot quicker
 export const SHIP_TURN = 0.4;
 export const SHIP_HEAD = 0.3;
+// On open water, a ship that comes up behind a slower one goes round it.
+// It starts to leave its lane when the two are `SHIP_CLEAR` tiles apart
+// along their course, and is `SHIP_PASS` tiles further to the right by the
+// time they are `SHIP_CLOSE` tiles apart.
+export const SHIP_CLEAR = 3;
+export const SHIP_CLOSE = 1;
+export const SHIP_PASS = 0.36;
 // Two planes closer than `AIR_CLEAR` tiles start to make room for each
 // other: by the time they are `AIR_CLOSE` tiles apart, one of them flies
 // `AIR_STACK` pixels above the other
