@@ -6409,15 +6409,10 @@ const INDUSTRY_ARTISTS: Record<
         );
       }
     });
-    cylinder(ctx, ox, oy, 1.4, 1.42, 0.19, 0, 24, "#dcdcd6", "#b9bcc0");
-    // The silo: rings around it, a ladder up it, and a roof like a cap
-    hoops(ctx, ox, oy, 1.4, 1.42, 0.19, [4, 8, 12, 16, 20], "#b0b3b0", 0.35);
-    staves(ctx, ox, oy, 1.4, 1.42, 0.19, 0, 24, "#c6c8c2", 7, 0.25);
-    coneCap(ctx, ox, oy, 1.4, 1.42, 0.2, 24, 6, "#a9adb2");
-    ladder(ctx, ox, oy, 1.4, 1.61, 0, 24);
-    machine(ctx, ox, oy, 0.62, 0.9, "#3f8a3a");
+    // The trough and the hens are behind the silo, and the tractor stands
+    // beside it
+    machine(ctx, ox, oy, 0.95, 1.5, "#3f8a3a");
     extra(() => {
-      // A trough, and hens in the yard
       box(ctx, ox, oy, 1.0, 0.6, 1.05, 0.8, 0, 1.4, "#8a6642", "#74b6e6");
       for (const [x, y] of [
         [1.02, 0.94],
@@ -6429,6 +6424,12 @@ const INDUSTRY_ARTISTS: Record<
         oval(ctx, px + 0.8, py - 1.5, 0.4, 0.4, "#c8553d");
       }
     });
+    cylinder(ctx, ox, oy, 1.4, 1.42, 0.19, 0, 24, "#dcdcd6", "#b9bcc0");
+    // The silo: rings around it, a ladder up it, and a roof like a cap
+    hoops(ctx, ox, oy, 1.4, 1.42, 0.19, [4, 8, 12, 16, 20], "#b0b3b0", 0.35);
+    staves(ctx, ox, oy, 1.4, 1.42, 0.19, 0, 24, "#c6c8c2", 7, 0.25);
+    coneCap(ctx, ox, oy, 1.4, 1.42, 0.2, 24, 6, "#a9adb2");
+    ladder(ctx, ox, oy, 1.4, 1.61, 0, 24);
   },
 
   factory(ctx, ox, oy) {
