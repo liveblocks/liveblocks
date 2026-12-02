@@ -284,6 +284,35 @@ export function quad(
   }
 }
 
+// A thin bar from one point to another, like a pipe, a rope or a leg of a
+// pylon. Its shadow is as thin.
+export function strut(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  from: Point3,
+  to: Point3,
+  width: number,
+  color: string
+) {
+  const onto = casting ?? ctx;
+  const [a, b] = [from, to].map(
+    (point): Spot =>
+      casting
+        ? shadowOf(ox, oy, point)
+        : [
+            ox + (point[0] - point[1]) * HALF_W,
+            oy + (point[0] + point[1]) * HALF_H - point[2],
+          ]
+  );
+  onto.beginPath();
+  onto.moveTo(a[0], a[1]);
+  onto.lineTo(b[0], b[1]);
+  onto.strokeStyle = casting ? SHADOW : ink(color);
+  onto.lineWidth = width;
+  onto.stroke();
+}
+
 // An axis-aligned block, lit from the left
 export function box(
   ctx: Ctx,

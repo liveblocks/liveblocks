@@ -5,6 +5,7 @@ import type { IndustryType } from "../world";
 import { grainPicture } from "./effects";
 import {
   box,
+  cast,
   castShadows,
   type Ctx,
   cylinder,
@@ -14,6 +15,7 @@ import {
   HALF_H,
   HALF_W,
   hipRoof,
+  type Point3,
   quad,
   shade,
   SHADOW_ALPHA,
@@ -21,6 +23,8 @@ import {
   SHADOW_X,
   SHADOW_Y,
   soften,
+  strut,
+  TILE_RISE,
   upright,
   windowBand,
 } from "./shapes";
@@ -2907,6 +2911,8 @@ function flat(
   );
 }
 
+// A heap of something loose, like coal or sand: a cone, lit from the left.
+// `bulge` rounds it, from the straight sides of a heap at 0 to a hill at 1.
 function mound(
   ctx: Ctx,
   ox: number,
@@ -2915,47 +2921,188 @@ function mound(
   cy: number,
   radius: number,
   height: number,
-  color: string
+  color: string,
+  bulge = 0.25
 ) {
+  const around: Point3[] = [[cx, cy, height]];
+  for (let step = 0; step < 12; step++) {
+    const angle = (step * Math.PI) / 6;
+    around.push([
+      cx + radius * Math.cos(angle),
+      cy + radius * Math.sin(angle),
+      0,
+    ]);
+  }
+  cast(ox, oy, around, true);
+
   const px = ox + (cx - cy) * HALF_W;
   const py = oy + (cx + cy) * HALF_H;
   const rx = radius * Math.SQRT2 * HALF_W;
   const ry = radius * Math.SQRT2 * HALF_H;
-  upright(ctx, px, py, (ctx) => {
-    ctx.beginPath();
-    ctx.moveTo(px - rx, py);
-    ctx.quadraticCurveTo(
-      px - rx * 0.3,
-      py - height * 1.6,
-      px + rx * 0.1,
-      py - height
-    );
-    ctx.quadraticCurveTo(px + rx * 0.6, py - height * 0.7, px + rx, py);
-    ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI);
-    ctx.closePath();
-    ctx.fillStyle = ink(color);
-    ctx.fill();
-  });
+  const top = py - height;
+  // How far out and up a side of the heap is pulled, halfway up
+  const out = 0.5 - 0.25 * bulge;
+  const up = height * (0.5 + 0.45 * bulge);
+  ctx.beginPath();
+  ctx.moveTo(px - rx, py);
+  ctx.quadraticCurveTo(px - rx * out, py - up, px, top);
+  ctx.quadraticCurveTo(px + rx * out, py - up, px + rx, py);
+  ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI);
+  ctx.closePath();
+  ctx.fillStyle = ink(color);
+  ctx.fill();
+  outline(ctx);
+
+  // The side away from the light, from the top down to the front of the foot
+  const front = Math.PI * 0.36;
+  const footX = px + rx * Math.cos(front);
+  const footY = py + ry * Math.sin(front);
+  ctx.beginPath();
+  ctx.moveTo(px, top);
+  ctx.quadraticCurveTo(px + rx * out, py - up, px + rx, py);
+  ctx.ellipse(px, py, rx, ry, 0, 0, front);
+  ctx.quadraticCurveTo(
+    px + (footX - px) * (1 - out),
+    footY - up * 0.94,
+    px,
+    top
+  );
+  ctx.closePath();
+  ctx.fillStyle = ink(shade(color, 0.72));
+  ctx.fill();
+
+  // And where it catches the most of it
+  ctx.beginPath();
+  ctx.moveTo(px - rx * 0.06, top + height * 0.12);
+  ctx.quadraticCurveTo(
+    px - rx * (out + 0.12),
+    py - up * 0.86,
+    px - rx * 0.8,
+    py + ry * 0.36
+  );
+  ctx.lineTo(px - rx * 0.44, py + ry * 0.7);
+  ctx.quadraticCurveTo(
+    px - rx * (out - 0.14),
+    py - up * 0.8,
+    px - rx * 0.06,
+    top + height * 0.12
+  );
+  ctx.closePath();
+  ctx.fillStyle = ink(shade(color, 1.16));
+  ctx.fill();
 }
 
-function derrick(ctx: Ctx, x: number, y: number, height: number) {
-  groundShadow(ctx, x, y, 9);
-  upright(ctx, x, y, (ctx) => {
-    ctx.strokeStyle = ink("#3a3d42");
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(x - 7, y);
-    ctx.lineTo(x, y - height);
-    ctx.lineTo(x + 7, y);
-    for (const t of [0.3, 0.55, 0.78]) {
-      const half = 7 * (1 - t);
-      ctx.moveTo(x - half, y - height * t);
-      ctx.lineTo(x + half, y - height * t);
+// A tower of bars, like an oil derrick or the headframe of a mine: four
+// legs that lean in from a square of `base` tiles from its middle to its
+// corners' sides, at `z0`, to one of `top` at `z1`
+function lattice(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  cx: number,
+  cy: number,
+  base: number,
+  top: number,
+  z0: number,
+  z1: number,
+  color: string
+) {
+  if (z0 === 0) {
+    const { px, py } = spot(ox, oy, cx, cy);
+    groundShadow(ctx, px, py, base * 3 * HALF_W);
+  }
+  const SIGNS = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ];
+  // A corner of the tower, `level` of the way up: the one at the back
+  // first, and on around
+  const corner = (index: number, level: number): Point3 => {
+    const half = base + (top - base) * level;
+    const [x, y] = SIGNS[index];
+    return [cx + x * half, cy + y * half, z0 + (z1 - z0) * level];
+  };
+  const levels = [0, 0.3, 0.55, 0.76, 0.92];
+  const back = shade(color, 1.45);
+  // The two sides at the back, then the two that face the camera
+  for (const [from, to, tone] of [
+    [0, 1, back],
+    [3, 0, back],
+    [1, 2, color],
+    [2, 3, color],
+  ] as const) {
+    for (let step = 1; step < levels.length; step++) {
+      const [low, high] = [levels[step - 1], levels[step]];
+      strut(ctx, ox, oy, corner(from, high), corner(to, high), 0.8, tone);
+      // The braces lean one way, then the other
+      const [foot, head] = step % 2 === 1 ? [from, to] : [to, from];
+      strut(ctx, ox, oy, corner(foot, low), corner(head, high), 0.7, tone);
     }
-    ctx.stroke();
-    ctx.fillStyle = ink("#3a3d42");
-    ctx.fillRect(x - 2, y - height - 2, 4, 3);
+  }
+  for (const index of [0, 1, 3, 2]) {
+    strut(
+      ctx,
+      ox,
+      oy,
+      corner(index, 0),
+      corner(index, 1),
+      1.3,
+      index === 0 ? back : color
+    );
+  }
+  const cap = top + 0.015;
+  box(ctx, ox, oy, cx - cap, cy - cap, cx + cap, cy + cap, z1, z1 + 2.5, color);
+}
+
+// A wheel that stands upright with its middle `z` pixels above (x, y),
+// `radius` pixels across, and turns on an axle along y, or along x
+function wheel(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  axleAlongX: boolean,
+  fill: string | null,
+  rim: string | null
+) {
+  const reach = radius / TILE_RISE;
+  const around: Point3[] = [];
+  for (let step = 0; step < 24; step++) {
+    const angle = (step * Math.PI) / 12;
+    const out = reach * Math.cos(angle);
+    around.push([
+      x + (axleAlongX ? 0 : out),
+      y + (axleAlongX ? out : 0),
+      z + radius * Math.sin(angle),
+    ]);
+  }
+  cast(ox, oy, around);
+  ctx.beginPath();
+  around.forEach(([ax, ay, az], index) => {
+    const px = ox + (ax - ay) * HALF_W;
+    const py = oy + (ax + ay) * HALF_H - az;
+    if (index === 0) {
+      ctx.moveTo(px, py);
+    } else {
+      ctx.lineTo(px, py);
+    }
   });
+  ctx.closePath();
+  if (fill) {
+    ctx.fillStyle = ink(fill);
+    ctx.fill();
+    outline(ctx);
+  }
+  if (rim) {
+    ctx.strokeStyle = ink(rim);
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
 }
 
 // Where a point on the ground of a sprite is in its picture
@@ -3140,13 +3287,38 @@ const INDUSTRY_ARTISTS: Record<
 > = {
   coal_mine(ctx, ox, oy) {
     ground(ctx, ox, oy, "#7a7163");
-    box(ctx, ox, oy, 0.3, 0.3, 0.8, 0.8, 0, 12, "#9a9a9f");
-    box(ctx, ox, oy, 0.44, 0.44, 0.66, 0.66, 12, 38, "#5a5e66");
-    box(ctx, ox, oy, 0.36, 0.47, 0.74, 0.63, 38, 41, "#33363b");
-    mound(ctx, ox, oy, 1.4, 0.6, 0.36, 15, "#2b2b2e");
+    // The winding house, and on its roof the headframe over the shaft, with
+    // the wheel that the rope runs over
+    box(ctx, ox, oy, 0.26, 0.3, 0.86, 0.76, 0, 11, "#a59e93", "#80848a");
+    windowBand(ctx, ox, oy, "left", 0.33, 0.5, 0.76, 4, 8, GLASS);
+    windowBand(ctx, ox, oy, "left", 0.6, 0.74, 0.76, 0, 7, DOOR);
+    windowBand(ctx, ox, oy, "right", 0.38, 0.68, 0.86, 4, 8, GLASS);
+    lattice(ctx, ox, oy, 0.5, 0.53, 0.16, 0.07, 11, 34, "#3f4349");
+    wheel(ctx, ox, oy, 0.5, 0.53, 40.5, 4, false, null, "#2b2d31");
+    // A belt carries the coal from the shaft up onto the heap
+    strut(ctx, ox, oy, [1, 0.56, 0], [1, 0.56, 8.5], 1.2, "#55595f");
+    mound(ctx, ox, oy, 1.46, 0.6, 0.36, 15, "#2e2e32");
+    quad(
+      ctx,
+      ox,
+      oy,
+      [
+        [0.86, 0.5, 6],
+        [1.42, 0.5, 16.5],
+        [1.42, 0.62, 16.5],
+        [0.86, 0.62, 6],
+      ],
+      "#55595f"
+    );
     box(ctx, ox, oy, 0.3, 1.15, 1, 1.7, 0, 9, "#a8744c");
+    windowBand(ctx, ox, oy, "left", 0.4, 0.62, 1.7, 0, 6.5, "#5d3f28");
+    windowBand(ctx, ox, oy, "left", 0.74, 0.9, 1.7, 3.5, 6.5, GLASS);
+    windowBand(ctx, ox, oy, "right", 1.3, 1.52, 1, 3.5, 6.5, GLASS);
     gableRoof(ctx, ox, oy, 0.26, 1.11, 1.04, 1.74, 9, 6, "#5c5f66", "#a8744c");
-    mound(ctx, ox, oy, 1.45, 1.45, 0.3, 11, "#39393d");
+    // A tub of coal on its way out
+    flat(ctx, ox, oy, 1.12, 1.02, 1.18, 1.9, "#5f584d");
+    box(ctx, ox, oy, 1.07, 1.2, 1.23, 1.42, 1, 5, "#7d8187", "#2e2e32");
+    mound(ctx, ox, oy, 1.56, 1.5, 0.28, 11, "#2e2e32");
   },
 
   power_station(ctx, ox, oy) {
@@ -3156,29 +3328,64 @@ const INDUSTRY_ARTISTS: Record<
       cylinder(ctx, ox, oy, x, 0.42, 0.12, 40, 44, "#c8553d");
       cylinder(ctx, ox, oy, x, 0.42, 0.12, 44, 48, "#c2b9ae", "#4a4a4a");
     }
-    cylinder(ctx, ox, oy, 1.52, 0.52, 0.3, 0, 26, "#dcd8cf", "#8f8b84");
+    cone(ctx, ox, oy, 1.52, 0.52, 0.32, 30, "#dcd8cf");
+    // The turbine hall
     box(ctx, ox, oy, 0.2, 0.9, 1.2, 1.8, 0, 22, "#cdc8be", "#aeb3b8");
-    windowBand(ctx, ox, oy, "left", 0.3, 1.1, 1.8, 12, 17, GLASS);
-    windowBand(ctx, ox, oy, "right", 1, 1.7, 1.2, 12, 17, GLASS);
+    for (const z of [5, 13]) {
+      windowBand(ctx, ox, oy, "left", 0.3, 1.1, 1.8, z, z + 4.5, GLASS);
+      windowBand(ctx, ox, oy, "right", 1, 1.7, 1.2, z, z + 4.5, GLASS);
+    }
+    for (const x of [0.38, 0.68, 0.98]) {
+      box(ctx, ox, oy, x, 1.24, x + 0.14, 1.46, 22, 25, "#8f959b", "#6f757c");
+    }
     box(ctx, ox, oy, 1.2, 1.1, 1.8, 1.8, 0, 13, "#b8b2a8", "#9da2a7");
+    windowBand(ctx, ox, oy, "left", 1.3, 1.46, 1.8, 0, 7, "#55595f");
+    windowBand(ctx, ox, oy, "left", 1.54, 1.72, 1.8, 5, 9, GLASS);
+    windowBand(ctx, ox, oy, "right", 1.2, 1.7, 1.8, 5, 9, GLASS);
+    // Where the power leaves
+    box(ctx, ox, oy, 1.3, 0.92, 1.44, 1.04, 0, 5, "#6f757c", "#8d9399");
+    box(ctx, ox, oy, 1.56, 0.92, 1.7, 1.04, 0, 5, "#6f757c", "#8d9399");
   },
 
   forest(ctx, ox, oy, rng) {
     ground(ctx, ox, oy, shade(look.wooded, 0.9));
     drawTrees(ctx, ox, oy, rng, 16, 2, (x, y) => x < 1.1 || y < 1.1);
-    box(ctx, ox, oy, 1.3, 1.35, 1.78, 1.75, 0, 7, "#9a6a3e");
-    gableRoof(ctx, ox, oy, 1.26, 1.31, 1.82, 1.79, 7, 6, "#5b3d24", "#9a6a3e");
+    // Trunks that were felled, stacked by the forester's hut
+    box(ctx, ox, oy, 1.2, 1.5, 1.28, 1.86, 0, 2.2, "#7a5230", "#b98a58");
+    box(ctx, ox, oy, 1.12, 1.5, 1.2, 1.86, 0, 2.2, "#6f4a2b", "#ad7f4f");
+    box(ctx, ox, oy, 1.16, 1.5, 1.24, 1.86, 2.2, 4.4, "#7a5230", "#b98a58");
+    box(ctx, ox, oy, 1.36, 1.3, 1.82, 1.72, 0, 7, "#9a6a3e");
+    windowBand(ctx, ox, oy, "left", 1.44, 1.56, 1.72, 0, 5.5, "#4f331d");
+    windowBand(ctx, ox, oy, "left", 1.64, 1.76, 1.72, 2.5, 5, GLASS);
+    gableRoof(ctx, ox, oy, 1.32, 1.26, 1.86, 1.76, 7, 6, "#5b3d24", "#9a6a3e");
   },
 
   sawmill(ctx, ox, oy) {
     ground(ctx, ox, oy, "#b9a27c");
     box(ctx, ox, oy, 0.25, 0.3, 1.75, 1, 0, 12, "#bb8754");
-    windowBand(ctx, ox, oy, "left", 0.5, 1.5, 1, 0, 8, "#6b4a2b");
+    // Open at the front, where the trunks go in
+    windowBand(ctx, ox, oy, "left", 0.4, 1.0, 1, 0, 8, "#5d3f28");
+    windowBand(ctx, ox, oy, "left", 1.16, 1.36, 1, 4, 8, GLASS);
+    windowBand(ctx, ox, oy, "left", 1.46, 1.66, 1, 4, 8, GLASS);
+    windowBand(ctx, ox, oy, "right", 0.42, 0.62, 1.75, 4, 8, GLASS);
+    windowBand(ctx, ox, oy, "right", 0.72, 0.92, 1.75, 4, 8, GLASS);
     gableRoof(ctx, ox, oy, 0.2, 0.25, 1.8, 1.05, 12, 9, "#7a4b2a", "#bb8754");
-    box(ctx, ox, oy, 0.25, 1.3, 1.05, 1.48, 0, 4, "#8a5a33", "#a87446");
-    box(ctx, ox, oy, 0.25, 1.56, 1.05, 1.74, 0, 4, "#7a4f2c", "#9b693e");
-    cylinder(ctx, ox, oy, 1.28, 1.3, 0.07, 0, 24, "#6f6f73", "#3c3c3f");
-    box(ctx, ox, oy, 1.36, 1.3, 1.82, 1.76, 0, 9, "#dccdaa", "#8a6a4c");
+    cylinder(ctx, ox, oy, 1.5, 0.48, 0.06, 14, 26, "#6f6f73", "#3c3c3f");
+    // Trunks, and the planks that were sawn from them
+    for (const [y, tone] of [
+      [1.22, "#8a5a33"],
+      [1.34, "#7a4f2c"],
+      [1.46, "#8a5a33"],
+    ] as const) {
+      box(ctx, ox, oy, 0.22, y, 0.98, y + 0.1, 0, 3, tone, "#b98a58");
+    }
+    box(ctx, ox, oy, 0.22, 1.28, 0.98, 1.38, 3, 6, "#7a4f2c", "#ad7f4f");
+    box(ctx, ox, oy, 0.22, 1.4, 0.98, 1.5, 3, 6, "#8a5a33", "#b98a58");
+    box(ctx, ox, oy, 0.3, 1.66, 0.9, 1.84, 0, 4, "#d9b77c", "#ecd09a");
+    mound(ctx, ox, oy, 1.22, 1.3, 0.15, 6, "#d9bd8a");
+    box(ctx, ox, oy, 1.4, 1.34, 1.82, 1.76, 0, 9, "#dccdaa", "#8a6a4c");
+    windowBand(ctx, ox, oy, "left", 1.48, 1.6, 1.76, 0, 6, DOOR);
+    windowBand(ctx, ox, oy, "left", 1.66, 1.78, 1.76, 3, 6.5, GLASS);
   },
 
   farm(ctx, ox, oy) {
@@ -3208,52 +3415,135 @@ const INDUSTRY_ARTISTS: Record<
         "#ad8d38"
       );
     }
+    // The barn, with its doors and the hatch of the hayloft over them
     box(ctx, ox, oy, 0.25, 0.25, 0.95, 0.8, 0, 11, "#b5412f");
-    windowBand(ctx, ox, oy, "left", 0.5, 0.7, 0.8, 0, 7, "#f1e7d6");
+    windowBand(ctx, ox, oy, "left", 0.46, 0.74, 0.8, 0, 7, "#f1e7d6");
+    windowBand(ctx, ox, oy, "left", 0.5, 0.7, 0.8, 0, 6, "#7a2c20");
+    windowBand(ctx, ox, oy, "left", 0.54, 0.66, 0.8, 8, 10.5, "#f1e7d6");
+    windowBand(ctx, ox, oy, "right", 0.36, 0.48, 0.95, 4, 7.5, "#f1e7d6");
+    windowBand(ctx, ox, oy, "right", 0.58, 0.7, 0.95, 4, 7.5, "#f1e7d6");
     gableRoof(ctx, ox, oy, 0.2, 0.2, 1, 0.85, 11, 8, "#544c49", "#b5412f");
-    cylinder(ctx, ox, oy, 1.4, 1.42, 0.19, 0, 24, "#dcdcd6", "#b9bcc0");
+    // Bales of hay
+    for (const [x, y] of [
+      [0.36, 0.98],
+      [0.56, 0.98],
+      [0.76, 0.98],
+    ]) {
+      cylinder(ctx, ox, oy, x, y, 0.07, 0, 4, "#d9b84e", "#ecd272");
+    }
+    // The silo, under a round cap
+    cylinder(ctx, ox, oy, 1.36, 1.3, 0.19, 0, 24, "#dcdcd6", "#b9bcc0");
+    cylinder(ctx, ox, oy, 1.36, 1.3, 0.19, 12, 13.2, "#b9bcc0", "#b9bcc0");
+    cylinder(ctx, ox, oy, 1.36, 1.3, 0.13, 24, 26.5, "#b9bcc0", "#cdd0d3");
+    // And the house
+    box(ctx, ox, oy, 1.34, 1.52, 1.82, 1.84, 0, 7, "#efe6d2");
+    windowBand(ctx, ox, oy, "left", 1.42, 1.52, 1.84, 0, 5.5, DOOR);
+    windowBand(ctx, ox, oy, "left", 1.6, 1.74, 1.84, 2.5, 5.5, GLASS);
+    windowBand(ctx, ox, oy, "right", 1.6, 1.76, 1.82, 2.5, 5.5, GLASS);
+    gableRoof(ctx, ox, oy, 1.3, 1.48, 1.86, 1.88, 7, 5, "#8c5a44", "#efe6d2");
   },
 
   factory(ctx, ox, oy) {
     ground(ctx, ox, oy, "#a8a49c");
     cylinder(ctx, ox, oy, 0.45, 0.35, 0.1, 0, 44, "#a4614a", "#4a3a35");
+    cylinder(ctx, ox, oy, 0.45, 0.35, 0.1, 36, 39, "#e6dccb");
     cylinder(ctx, ox, oy, 1.5, 0.45, 0.22, 0, 14, "#d2d6d9");
-    box(ctx, ox, oy, 0.2, 0.6, 1.3, 1.8, 0, 18, "#b56b4d", "#8e9296");
-    for (const z of [4, 11]) {
+    cylinder(ctx, ox, oy, 1.5, 0.45, 0.22, 10, 11.2, "#9da2a7", "#9da2a7");
+    box(ctx, ox, oy, 0.2, 0.6, 1.3, 1.8, 0, 16, "#b56b4d");
+    for (const z of [3.5, 10]) {
       windowBand(ctx, ox, oy, "left", 0.3, 1.2, 1.8, z, z + 4, GLASS);
       windowBand(ctx, ox, oy, "right", 0.7, 1.7, 1.3, z, z + 4, GLASS);
     }
+    windowBand(ctx, ox, oy, "left", 0.62, 0.86, 1.8, 0, 8, "#55595f");
+    // A roof of ridges side by side, as over every factory floor
+    for (let bay = 0; bay < 3; bay++) {
+      const x = 0.2 + (bay * 1.1) / 3;
+      gableRoof(
+        ctx,
+        ox,
+        oy,
+        x,
+        0.6,
+        x + 1.1 / 3,
+        1.8,
+        16,
+        5,
+        "#8e9296",
+        "#b56b4d",
+        false
+      );
+    }
     box(ctx, ox, oy, 1.3, 0.95, 1.82, 1.8, 0, 11, "#c79274", "#9a9ea2");
+    windowBand(ctx, ox, oy, "left", 1.38, 1.74, 1.8, 0, 7, "#55595f");
+    windowBand(ctx, ox, oy, "right", 1.05, 1.7, 1.82, 5, 8.5, GLASS);
+    box(ctx, ox, oy, 1.42, 1.2, 1.6, 1.4, 11, 13.5, "#8f959b", "#6f757c");
   },
 
   oil_wells(ctx, ox, oy) {
     ground(ctx, ox, oy, "#a0957a");
-    const spots: [number, number][] = [
+    const wells: [number, number][] = [
       [0.5, 0.5],
-      [1.45, 0.7],
-      [0.8, 1.45],
+      [1.45, 0.62],
+      [0.62, 1.42],
     ];
-    for (const [x, y] of spots) {
-      const px = ox + (x - y) * HALF_W;
-      const py = oy + (x + y) * HALF_H;
-      ctx.beginPath();
-      ctx.ellipse(px + 6, py + 3, 9, 4, 0, 0, Math.PI * 2);
-      ctx.fillStyle = ink("rgba(20, 20, 24, 0.55)");
-      ctx.fill();
-      derrick(ctx, px, py, 30);
+    // What was spilled, and the pipes from the wells to the tank
+    for (const [x, y] of wells) {
+      const { px, py } = spot(ox, oy, x + 0.08, y + 0.08);
+      oval(ctx, px, py, 11, 5.5, "#8f8468");
+      oval(ctx, px + 1.5, py + 0.5, 5, 2.5, "#6f6753");
     }
-    box(ctx, ox, oy, 1.35, 1.35, 1.75, 1.7, 0, 7, "#c9c2b2", "#7d8187");
+    for (const [x, y] of wells) {
+      strut(ctx, ox, oy, [x, y, 1], [x, 1.2, 1], 1.4, "#6f757c");
+      strut(ctx, ox, oy, [x, 1.2, 1], [1.3, 1.2, 1], 1.4, "#6f757c");
+    }
+    for (const [x, y] of wells) {
+      lattice(ctx, ox, oy, x, y, 0.13, 0.03, 0, 30, "#3a3d42");
+    }
+    cylinder(ctx, ox, oy, 1.36, 1.22, 0.17, 0, 11, "#d9d4c6", "#b9b4a6");
+    cylinder(ctx, ox, oy, 1.36, 1.22, 0.17, 7.5, 8.7, "#c8553d", "#c8553d");
+    box(ctx, ox, oy, 1.36, 1.5, 1.8, 1.82, 0, 7, "#c9c2b2", "#7d8187");
+    windowBand(ctx, ox, oy, "left", 1.44, 1.54, 1.82, 0, 5.5, DOOR);
+    windowBand(ctx, ox, oy, "left", 1.62, 1.74, 1.82, 2.5, 5.5, GLASS);
+    for (const x of [1.0, 1.12]) {
+      cylinder(ctx, ox, oy, x, 1.68, 0.045, 0, 5, "#b5412f", "#8f3325");
+    }
   },
 
   refinery(ctx, ox, oy) {
     ground(ctx, ox, oy, "#a2a29d");
-    cylinder(ctx, ox, oy, 0.5, 0.5, 0.32, 0, 16, "#e6e6e1");
-    cylinder(ctx, ox, oy, 1.38, 0.45, 0.27, 0, 20, "#d2d6d9");
-    cylinder(ctx, ox, oy, 0.5, 1.4, 0.3, 0, 14, "#ebe6d8");
+    // Tanks, each with a walkway around its rim
+    const tanks: [number, number, number, number, string][] = [
+      [0.5, 0.5, 0.32, 16, "#e6e6e1"],
+      [1.38, 0.45, 0.27, 20, "#d2d6d9"],
+      [0.5, 1.4, 0.3, 14, "#ebe6d8"],
+    ];
+    strut(ctx, ox, oy, [0.5, 0.5, 2], [0.5, 1.4, 2], 1.6, "#8d9399");
+    strut(ctx, ox, oy, [0.5, 0.98, 2], [1.36, 0.98, 2], 1.6, "#8d9399");
+    strut(ctx, ox, oy, [1.38, 0.45, 2], [1.38, 1.3, 2], 1.6, "#8d9399");
+    for (const [x, y, radius, height, color] of tanks) {
+      const rim = height - 4;
+      cylinder(ctx, ox, oy, x, y, radius, 0, height, color);
+      cylinder(ctx, ox, oy, x, y, radius, rim, rim + 1.2, "#9da2a7", "#9da2a7");
+      cylinder(ctx, ox, oy, x, y, radius, rim + 1.2, height, color);
+      cylinder(ctx, ox, oy, x, y, radius / 4, height, height + 1.5, "#9da2a7");
+    }
     box(ctx, ox, oy, 0.86, 0.9, 1.2, 1.08, 0, 5, "#7d8187");
-    cylinder(ctx, ox, oy, 1.36, 1.3, 0.11, 0, 44, "#b9bec4");
-    cylinder(ctx, ox, oy, 1.36, 1.3, 0.11, 30, 33, "#c8553d");
-    cylinder(ctx, ox, oy, 1.68, 1.52, 0.08, 0, 34, "#a7adb4");
+    // The column where the oil is boiled apart, with a platform at each
+    // level that something is drawn off at
+    let foot = 0;
+    for (const z of [12, 22, 32, 44]) {
+      cylinder(ctx, ox, oy, 1.36, 1.3, 0.11, foot, z, "#b9bec4");
+      if (z < 44) {
+        cylinder(ctx, ox, oy, 1.36, 1.3, 0.15, z, z + 1, "#6f757c", "#8d9399");
+      }
+      foot = z + 1;
+    }
+    cylinder(ctx, ox, oy, 1.36, 1.3, 0.11, 38, 41, "#c8553d");
+    cylinder(ctx, ox, oy, 1.36, 1.3, 0.11, 41, 44, "#b9bec4");
+    box(ctx, ox, oy, 0.96, 1.5, 1.3, 1.82, 0, 7, "#d9d4c6", "#8d9399");
+    windowBand(ctx, ox, oy, "left", 1.02, 1.12, 1.82, 0, 5.5, "#55595f");
+    windowBand(ctx, ox, oy, "left", 1.16, 1.26, 1.82, 2.5, 5.5, GLASS);
+    cylinder(ctx, ox, oy, 1.68, 1.52, 0.06, 0, 34, "#a7adb4");
     const flameX = ox + (1.68 - 1.52) * HALF_W;
     const flameY = oy + (1.68 + 1.52) * HALF_H - 34;
     ctx.beginPath();
@@ -3267,18 +3557,36 @@ const INDUSTRY_ARTISTS: Record<
 
   gold_mine(ctx, ox, oy) {
     ground(ctx, ox, oy, "#9c8f7a");
-    mound(ctx, ox, oy, 0.55, 0.55, 0.42, 22, "#8a7c66");
-    // The way into the hill
+    mound(ctx, ox, oy, 0.55, 0.55, 0.42, 22, "#8a7c66", 1);
+    // The way into the hill, and the rails out of it
+    flat(ctx, ox, oy, 0.72, 0.96, 0.8, 1.9, "#7d725f");
     box(ctx, ox, oy, 0.62, 0.86, 0.9, 0.96, 0, 9, "#6b4a2b", "#4a3a2c");
     windowBand(ctx, ox, oy, "left", 0.68, 0.84, 0.96, 0, 7, "#1f1c1a");
-    // The winding tower over the shaft
-    box(ctx, ox, oy, 1.3, 0.4, 1.62, 0.72, 0, 14, "#a58a66");
-    box(ctx, ox, oy, 1.38, 0.48, 1.54, 0.64, 14, 40, "#55595f");
-    cylinder(ctx, ox, oy, 1.46, 0.56, 0.12, 40, 43, "#3a3d42");
-    box(ctx, ox, oy, 0.3, 1.25, 0.95, 1.7, 0, 9, "#b08a5e");
-    gableRoof(ctx, ox, oy, 0.26, 1.21, 0.99, 1.74, 9, 6, "#6a5a4a", "#b08a5e");
+    // The headframe over the shaft
+    box(ctx, ox, oy, 1.28, 0.38, 1.66, 0.76, 0, 9, "#a58a66", "#80848a");
+    windowBand(ctx, ox, oy, "left", 1.4, 1.54, 0.76, 0, 6, "#4a3a2c");
+    lattice(ctx, ox, oy, 1.47, 0.57, 0.14, 0.06, 9, 34, "#55595f");
+    wheel(ctx, ox, oy, 1.47, 0.57, 40.5, 4, false, null, "#3a3d42");
+    box(ctx, ox, oy, 0.3, 1.25, 0.62, 1.7, 0, 9, "#b08a5e");
+    windowBand(ctx, ox, oy, "left", 0.36, 0.46, 1.7, 0, 6, DOOR);
+    windowBand(ctx, ox, oy, "right", 1.36, 1.56, 0.62, 3.5, 6.5, GLASS);
+    gableRoof(
+      ctx,
+      ox,
+      oy,
+      0.26,
+      1.21,
+      0.66,
+      1.74,
+      9,
+      5,
+      "#6a5a4a",
+      "#b08a5e",
+      false
+    );
+    box(ctx, ox, oy, 0.68, 1.36, 0.84, 1.58, 1, 5, "#7d8187", "#e2b93b");
     mound(ctx, ox, oy, 1.45, 1.45, 0.26, 9, "#e2b93b");
-    mound(ctx, ox, oy, 1.6, 1.2, 0.16, 6, "#f0cf5a");
+    mound(ctx, ox, oy, 1.66, 1.14, 0.16, 6, "#f0cf5a");
   },
 
   bank(ctx, ox, oy) {
@@ -3314,16 +3622,36 @@ const INDUSTRY_ARTISTS: Record<
 
   copper_mine(ctx, ox, oy) {
     ground(ctx, ox, oy, "#b89468");
-    // An open pit, dug down in steps
+    // An open pit, dug down in steps, with the road down into it
     flat(ctx, ox, oy, 0.15, 0.15, 1.2, 1.2, "#a67c52");
     flat(ctx, ox, oy, 0.3, 0.3, 1.05, 1.05, "#8f6541");
     flat(ctx, ox, oy, 0.45, 0.45, 0.9, 0.9, "#754f33");
     flat(ctx, ox, oy, 0.58, 0.58, 0.78, 0.78, "#5c3d28");
+    flat(ctx, ox, oy, 0.62, 0.78, 0.72, 1.2, "#c9a377");
+    // The crusher, and the belt that feeds it
     box(ctx, ox, oy, 1.35, 0.3, 1.75, 0.8, 0, 16, "#8d9197", "#6f7379");
-    box(ctx, ox, oy, 1.42, 0.8, 1.62, 1.35, 6, 9, "#55595f");
-    mound(ctx, ox, oy, 1.5, 1.5, 0.3, 12, "#b5673c");
-    mound(ctx, ox, oy, 0.6, 1.6, 0.22, 8, "#9a5a36");
-    box(ctx, ox, oy, 0.95, 1.5, 1.2, 1.8, 0, 6, "#d9c9a6", "#8a6a4c");
+    windowBand(ctx, ox, oy, "left", 1.42, 1.54, 0.8, 0, 6, "#3f4349");
+    windowBand(ctx, ox, oy, "left", 1.58, 1.7, 0.8, 9, 12.5, GLASS);
+    windowBand(ctx, ox, oy, "right", 0.38, 0.72, 1.75, 9, 12.5, GLASS);
+    box(ctx, ox, oy, 1.45, 0.42, 1.65, 0.62, 16, 19, "#6f7379", "#55595f");
+    strut(ctx, ox, oy, [1.52, 1.1, 0], [1.52, 1.1, 5.5], 1.2, "#55595f");
+    quad(
+      ctx,
+      ox,
+      oy,
+      [
+        [1.44, 0.8, 9],
+        [1.6, 0.8, 9],
+        [1.6, 1.36, 2.5],
+        [1.44, 1.36, 2.5],
+      ],
+      "#55595f"
+    );
+    mound(ctx, ox, oy, 1.52, 1.56, 0.3, 12, "#b5673c");
+    mound(ctx, ox, oy, 0.5, 1.6, 0.22, 8, "#9a5a36");
+    // A truck for the ore
+    box(ctx, ox, oy, 0.86, 1.52, 1.14, 1.72, 1, 5, "#e2a52b", "#9a5a36");
+    box(ctx, ox, oy, 0.86, 1.72, 1.14, 1.84, 1, 6.5, "#f0c040", "#d99a25");
   },
 
   smelter(ctx, ox, oy) {
@@ -3336,10 +3664,22 @@ const INDUSTRY_ARTISTS: Record<
     // Light of the furnaces inside
     windowBand(ctx, ox, oy, "left", 0.35, 0.65, 1.75, 0, 9, "#f59e0b");
     windowBand(ctx, ox, oy, "left", 0.85, 1.25, 1.75, 11, 16, GLASS);
+    windowBand(ctx, ox, oy, "left", 0.85, 1.25, 1.75, 3, 8, GLASS);
     windowBand(ctx, ox, oy, "right", 0.85, 1.6, 1.4, 11, 16, GLASS);
+    windowBand(ctx, ox, oy, "right", 0.85, 1.6, 1.4, 3, 8, GLASS);
     gableRoof(ctx, ox, oy, 0.2, 0.7, 1.4, 1.75, 20, 5, "#5d6167", "#8a5f4c");
+    // Vents along the ridge of the roof
+    for (const x of [0.4, 0.74, 1.08]) {
+      box(ctx, ox, oy, x, 1.17, x + 0.16, 1.28, 23.5, 26.5, "#7d8187");
+    }
     cylinder(ctx, ox, oy, 1.6, 0.5, 0.2, 0, 18, "#b9bec4");
-    mound(ctx, ox, oy, 1.65, 1.5, 0.2, 8, "#b5673c");
+    cylinder(ctx, ox, oy, 1.6, 0.5, 0.2, 13, 14.2, "#8d9399", "#8d9399");
+    cylinder(ctx, ox, oy, 1.6, 0.5, 0.2, 14.2, 18, "#b9bec4");
+    // Ore that came in, and the copper that goes out
+    mound(ctx, ox, oy, 1.66, 1.1, 0.2, 8, "#b5673c");
+    box(ctx, ox, oy, 1.5, 1.48, 1.82, 1.62, 0, 3, "#c9743f", "#e0935a");
+    box(ctx, ox, oy, 1.5, 1.66, 1.82, 1.8, 0, 3, "#c9743f", "#e0935a");
+    box(ctx, ox, oy, 1.5, 1.57, 1.82, 1.71, 3, 6, "#c9743f", "#e0935a");
   },
 
   water_supply(ctx, ox, oy) {
@@ -3357,33 +3697,60 @@ const INDUSTRY_ARTISTS: Record<
     ctx.fill();
     drawTree(ctx, px - 22, py - 2, look.leafy.kind, look.leafy.color, 0.9);
     drawTree(ctx, px + 4, py - 11, look.leafy.kind, look.leafy.color, 0.75);
-    // A wind pump
-    const wx = ox + (1.5 - 0.5) * HALF_W;
-    const wy = oy + (1.5 + 0.5) * HALF_H;
-    derrick(ctx, wx, wy, 34);
-    circle(ctx, wx, wy - 35, 7, "#c9ced4");
-    circle(ctx, wx, wy - 35, 1.8, "#3a3d42");
-    box(ctx, ox, oy, 1.25, 1.3, 1.75, 1.72, 0, 9, "#eadfc6", "#a7adb4");
+    // A wind pump: its wheel faces the wind, on a tail that turns it there
+    lattice(ctx, ox, oy, 1.5, 0.5, 0.11, 0.03, 0, 32, "#3a3d42");
+    strut(ctx, ox, oy, [1.5, 0.3, 34], [1.5, 0.5, 34], 1.2, "#3a3d42");
+    quad(
+      ctx,
+      ox,
+      oy,
+      [
+        [1.5, 0.22, 37],
+        [1.5, 0.34, 36],
+        [1.5, 0.34, 32],
+        [1.5, 0.22, 31],
+      ],
+      "#c8553d"
+    );
+    wheel(ctx, ox, oy, 1.5, 0.56, 34, 7.5, false, "#c9ced4", "#8d9399");
+    wheel(ctx, ox, oy, 1.5, 0.565, 34, 1.8, false, "#3a3d42", null);
+    // The pipe from the pump to the tank, and the pump house
+    strut(ctx, ox, oy, [1.5, 0.5, 1], [1.5, 1.0, 1], 1.4, "#8d9399");
+    strut(ctx, ox, oy, [1.5, 1.0, 1], [1.02, 1.55, 1], 1.4, "#8d9399");
     cylinder(ctx, ox, oy, 1.02, 1.55, 0.13, 0, 9, "#b9bec4", "#8fbfe0");
+    box(ctx, ox, oy, 1.25, 1.3, 1.75, 1.72, 0, 9, "#eadfc6", "#a7adb4");
+    windowBand(ctx, ox, oy, "left", 1.34, 1.46, 1.72, 0, 6, DOOR);
+    windowBand(ctx, ox, oy, "left", 1.54, 1.68, 1.72, 3, 6.5, GLASS);
+    windowBand(ctx, ox, oy, "right", 1.4, 1.62, 1.75, 3, 6.5, GLASS);
   },
 
   water_tower(ctx, ox, oy) {
     ground(ctx, ox, oy, "#cdbb8c");
-    for (const [x, y] of [
+    const legs: [number, number][] = [
       [0.62, 0.62],
       [1.02, 0.62],
-      [0.62, 1.02],
       [1.02, 1.02],
-    ]) {
+      [0.62, 1.02],
+    ];
+    // Bars between the legs hold them together
+    legs.forEach(([x, y], index) => {
+      const [nextX, nextY] = legs[(index + 1) % 4];
+      strut(ctx, ox, oy, [x, y, 3], [nextX, nextY, 15], 0.9, "#6f757c");
+      strut(ctx, ox, oy, [x, y, 15], [nextX, nextY, 27], 0.9, "#6f757c");
+    });
+    for (const [x, y] of legs) {
       cylinder(ctx, ox, oy, x, y, 0.035, 0, 30, "#6f757c");
     }
     cylinder(ctx, ox, oy, 0.82, 0.82, 0.07, 0, 30, "#8d9399");
     cylinder(ctx, ox, oy, 0.82, 0.82, 0.38, 30, 46, "#dfe6ea", "#c2ccd2");
     cylinder(ctx, ox, oy, 0.82, 0.82, 0.38, 36, 39, "#5aa7d8");
     cylinder(ctx, ox, oy, 0.82, 0.82, 0.1, 46, 49, "#a7adb4");
+    strut(ctx, ox, oy, [0.82, 1.02, 1], [0.82, 1.5, 1], 1.4, "#8d9399");
     box(ctx, ox, oy, 1.3, 1.25, 1.75, 1.7, 0, 9, "#eadfc6", "#b98a62");
     windowBand(ctx, ox, oy, "left", 1.45, 1.6, 1.7, 0, 6, DOOR);
+    windowBand(ctx, ox, oy, "right", 1.36, 1.58, 1.75, 3, 6.5, GLASS);
     cylinder(ctx, ox, oy, 0.45, 1.55, 0.16, 0, 8, "#b9bec4", "#8fbfe0");
+    strut(ctx, ox, oy, [0.61, 1.55, 1], [0.82, 1.5, 1], 1.4, "#8d9399");
   },
 
   plantation(ctx, ox, oy) {
@@ -3420,16 +3787,29 @@ const INDUSTRY_ARTISTS: Record<
 
   food_plant(ctx, ox, oy) {
     ground(ctx, ox, oy, "#aaa69d");
+    // Silos, with a walkway across their tops
     for (const x of [0.38, 0.72, 1.06]) {
       cylinder(ctx, ox, oy, x, 0.4, 0.15, 0, 30, "#e3e6e8", "#bfc5ca");
     }
+    box(ctx, ox, oy, 0.3, 0.36, 1.14, 0.44, 30, 31.5, "#8d9399");
     box(ctx, ox, oy, 0.2, 0.75, 1.45, 1.8, 0, 16, "#f0ede4", "#b9bec4");
     box(ctx, ox, oy, 0.2, 0.75, 1.45, 1.8, 16, 18, "#3f8fbf", "#b9bec4");
     windowBand(ctx, ox, oy, "left", 0.3, 1.35, 1.8, 7, 11, GLASS);
     windowBand(ctx, ox, oy, "right", 0.85, 1.7, 1.45, 7, 11, GLASS);
-    windowBand(ctx, ox, oy, "left", 0.5, 0.8, 1.8, 0, 5, "#55595f");
+    // The doors that the lorries back up to
+    for (const x of [0.36, 0.66, 0.96]) {
+      windowBand(ctx, ox, oy, "left", x, x + 0.22, 1.8, 0, 5, "#55595f");
+    }
+    for (const x of [0.4, 0.84]) {
+      box(ctx, ox, oy, x, 1.1, x + 0.22, 1.36, 18, 20.5, "#8f959b", "#6f757c");
+    }
     box(ctx, ox, oy, 1.45, 1.15, 1.85, 1.8, 0, 9, "#d9d4c6", "#9da2a7");
+    windowBand(ctx, ox, oy, "left", 1.52, 1.62, 1.8, 0, 6, DOOR);
+    windowBand(ctx, ox, oy, "left", 1.68, 1.8, 1.8, 3, 6.5, GLASS);
+    windowBand(ctx, ox, oy, "right", 1.24, 1.7, 1.85, 3, 6.5, GLASS);
     cylinder(ctx, ox, oy, 1.6, 0.5, 0.07, 0, 36, "#b9bec4", "#4a4a4a");
+    cylinder(ctx, ox, oy, 1.6, 0.5, 0.07, 28, 31, "#3f8fbf");
+    cylinder(ctx, ox, oy, 1.6, 0.5, 0.07, 31, 36, "#b9bec4", "#4a4a4a");
   },
 
   fishing_camp(ctx, ox, oy) {
@@ -3491,8 +3871,7 @@ const INDUSTRY_ARTISTS: Record<
     ]) {
       box(ctx, ox, oy, x, y, x + 0.22, y + 0.22, z, z + 6, ICE, ICE_TOP);
     }
-    const crane = spot(ox, oy, 1.02, 1.5);
-    derrick(ctx, crane.px, crane.py, 26);
+    lattice(ctx, ox, oy, 1.02, 1.5, 0.11, 0.03, 0, 26, "#3a3d42");
     box(ctx, ox, oy, 1.3, 1.3, 1.78, 1.72, 0, 9, "#b9543f");
     windowBand(ctx, ox, oy, "left", 1.46, 1.6, 1.72, 0, 6, DOOR);
     gableRoof(ctx, ox, oy, 1.26, 1.26, 1.82, 1.76, 9, 6, SNOW, "#b9543f");
@@ -3695,7 +4074,7 @@ const INDUSTRY_ARTISTS: Record<
 
   gem_mine(ctx, ox, oy) {
     ground(ctx, ox, oy, "#8a9a6a");
-    mound(ctx, ox, oy, 0.6, 0.58, 0.46, 26, "#6f7a66");
+    mound(ctx, ox, oy, 0.6, 0.58, 0.46, 26, "#6f7a66", 1);
     // The way into the hill, and the rails that come out of it
     box(ctx, ox, oy, 0.64, 0.9, 0.94, 1, 0, 9, "#6b4a2b", "#4a3a2c");
     windowBand(ctx, ox, oy, "left", 0.71, 0.87, 1, 0, 7, "#1f1c1a");
