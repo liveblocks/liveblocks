@@ -69,6 +69,13 @@ export const BUILDINGS: readonly {
   { label: "Museum", residents: 0, visitors: 150, demolishCost: 8000 },
   { label: "Monument", residents: 0, visitors: 60, demolishCost: 4000 },
   { label: "Temple", residents: 0, visitors: 90, demolishCost: 6000 },
+  { label: "Corner shop", residents: 0, visitors: 50, demolishCost: 1200 },
+  {
+    label: "Shopping centre",
+    residents: 0,
+    visitors: 320,
+    demolishCost: 12_000,
+  },
 ];
 // How many of them people live and work in
 export const BUILDING_TIERS = 5;
@@ -84,10 +91,25 @@ export const STATUE = 12;
 export const MUSEUM = 13;
 export const MONUMENT = 14;
 export const TEMPLE = 15;
+export const CORNER_SHOP = 16;
+export const SHOPPING_CENTRE = 17;
 // A town's church, from the smallest to the biggest, and how many people
 // have to live in the town for the second and the third
 export const CHURCHES: readonly number[] = [CHAPEL, CHURCH, CATHEDRAL];
 export const CHURCH_POPULATIONS: readonly number[] = [500, 2500];
+// The same for where people shop, which every town has more than one of.
+// The one nearest the center of town is the first to get bigger, and each
+// of the others takes that many more people than the one before it: a town
+// has a shopping centre in the middle, and corner shops further out.
+export const SHOP_TIERS: readonly number[] = [
+  CORNER_SHOP,
+  SHOPS,
+  SHOPPING_CENTRE,
+];
+export const SHOP_POPULATIONS: readonly { first: number; each: number }[] = [
+  { first: 700, each: 1500 },
+  { first: 3000, each: 9000 },
+];
 // What only a town here and there has, and no town has two of
 export const SIGHTS: readonly number[] = [
   POND,

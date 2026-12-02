@@ -19,7 +19,7 @@ import type { Stations } from "./stations";
 import type { BridgeData, TownGrowth, Vehicle } from "./types";
 import {
   buildingTiles,
-  fitChurches,
+  fitPlaces,
   type House,
   nearestTown,
   populations,
@@ -33,7 +33,7 @@ import {
 // appear along them, and buildings are replaced by bigger ones, up to
 // skyscrapers in the center. Now and then a town gets something else than a
 // house: shops, a park, a stadium, or one of the sights (a pond, a statue,
-// a museum, a monument, a temple). Its church grows with it.
+// a museum, a monument, a temple). Its church and its shops grow with it.
 //
 // None of that is stored. Each town has a fixed list of growth steps that
 // every client works out from the map seed, and how far down that list a
@@ -684,7 +684,7 @@ export function growWorld(
     }
   }
 
-  fitChurches(houses, towns.length);
+  fitPlaces(houses, towns);
 
   return {
     ...world,

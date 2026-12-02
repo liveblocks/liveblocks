@@ -63,6 +63,7 @@ import {
   MAP_SIZES,
   MODELS,
   SIGNALS,
+  SHOPPING_CENTRE,
   SIGHTS,
   STADIUM,
   STEP_MS,
@@ -1610,9 +1611,10 @@ function useTownSteps(
 }
 
 // Tells the player when a town they are watching grow gets its first tower
-// or skyscraper, a stadium, a bigger church, or something to see. Every
-// client notices on its own, so nothing is broadcast.
-const TOWN_NEWS_PLACES = [STADIUM, ...SIGHTS];
+// or skyscraper, a stadium, a shopping centre, a bigger church, or
+// something to see. Every client notices on its own, so nothing is
+// broadcast.
+const TOWN_NEWS_PLACES = [STADIUM, SHOPPING_CENTRE, ...SIGHTS];
 function useTownNews(
   world: World,
   notify: (text: string, color: string | null) => void

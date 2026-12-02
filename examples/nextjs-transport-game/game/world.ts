@@ -13,6 +13,8 @@ import {
   CHURCHES,
   MAP_GENERATOR,
   PARK,
+  SHOP_POPULATIONS,
+  SHOP_TIERS,
   SHOPS,
   SIGHTS,
   STADIUM,
@@ -162,17 +164,37 @@ export function populations(houses: readonly House[], towns: number) {
 }
 
 // A town's church is as big as the town: a chapel in a village, a cathedral
-// in a city. This makes the churches among these buildings the right ones.
-export function fitChurches(houses: House[], towns: number) {
-  const people = populations(houses, towns);
+// in a city. So is where its people shop: a corner shop, a row of shops, a
+// shopping centre, and the nearer to the center of town the sooner. This
+// makes the churches and the shops among these buildings the right ones.
+export function fitPlaces(
+  houses: House[],
+  towns: readonly Pick<Town, "x" | "y">[]
+) {
+  const people = populations(houses, towns.length);
+  const shops: House[][] = towns.map(() => []);
   for (const house of houses) {
     if (CHURCHES.includes(house.variant)) {
       const bigger = CHURCH_POPULATIONS.filter(
         (population) => people[house.town] >= population
       );
       house.variant = CHURCHES[bigger.length];
+    } else if (SHOP_TIERS.includes(house.variant)) {
+      shops[house.town].push(house);
     }
   }
+  shops.forEach((ofTown, town) => {
+    const { x, y } = towns[town];
+    const far = (shop: House) => Math.hypot(shop.x - x, shop.y - y);
+    ofTown
+      .sort((a, b) => far(a) - far(b))
+      .forEach((shop, index) => {
+        const bigger = SHOP_POPULATIONS.filter(
+          ({ first, each }) => people[town] >= first + each * index
+        );
+        shop.variant = SHOP_TIERS[bigger.length];
+      });
+  });
 }
 
 // The tiles a building of this kind covers, from its top corner
@@ -690,7 +712,7 @@ export function generateWorld(
       }
     }
   });
-  fitChurches(houses, towns.length);
+  fitPlaces(houses, towns);
 
   // Industries
   const canPlaceIndustry = (x: number, y: number) => {

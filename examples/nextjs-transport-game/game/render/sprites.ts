@@ -1935,6 +1935,192 @@ function drawShops(ctx: Ctx, ox: number, oy: number, color: number) {
   box(ctx, ox, oy, 0.5, 0.3, 0.74, 0.54, 15.5, 18.5, "#8f98a3");
 }
 
+// A small shop on a corner, with the flat of the shopkeeper over it: where
+// a town's shops start out. `shape` is 0 for that one, and 1 for a kiosk
+// with a sign on its roof.
+function drawCornerShop(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  color: number,
+  shape: number
+) {
+  const wall = look.walls[(color + 1 + shape) % look.walls.length];
+  const roof = look.roofs[(color + 2) % look.roofs.length];
+  const awning = AWNINGS[color % AWNINGS.length];
+  const cloth = "#f4f1ea";
+  // A striped awning over the window in the left side of the shop
+  const shade4 = (from: number, to: number, at: number, z: number) => {
+    const wide = (to - from) / 4;
+    for (let stripe = 0; stripe < 4; stripe++) {
+      const x = from + stripe * wide;
+      quad(
+        ctx,
+        ox,
+        oy,
+        [
+          [x, at, z],
+          [x + wide, at, z],
+          [x + wide, at + 0.11, z - 2.5],
+          [x, at + 0.11, z - 2.5],
+        ],
+        stripe % 2 === 0 ? awning : cloth
+      );
+    }
+  };
+
+  if (shape === 1) {
+    groundShadow(ctx, ox, oy + HALF_H + 2, 15);
+    box(ctx, ox, oy, 0.26, 0.3, 0.76, 0.72, 0, 9, wall, "#b9b4a8");
+    windowBand(ctx, ox, oy, "left", 0.31, 0.52, 0.72, 2, 6.5, GLASS);
+    windowBand(ctx, ox, oy, "left", 0.58, 0.69, 0.72, 0, 6.5, DOOR);
+    windowBand(ctx, ox, oy, "right", 0.36, 0.66, 0.76, 2, 6.5, GLASS);
+    box(ctx, ox, oy, 0.24, 0.28, 0.78, 0.74, 9, 10.5, shade(wall, 0.9));
+    shade4(0.29, 0.54, 0.72, 8.5);
+    // The sign stands on the roof, along the front
+    box(ctx, ox, oy, 0.3, 0.66, 0.72, 0.7, 10.5, 15.5, awning);
+    windowBand(ctx, ox, oy, "left", 0.34, 0.68, 0.7, 11.7, 14.3, cloth);
+    // Crates of fruit by the door
+    box(ctx, ox, oy, 0.72, 0.76, 0.8, 0.84, 0, 2, "#a67c52", "#d9534f");
+    box(ctx, ox, oy, 0.62, 0.78, 0.7, 0.86, 0, 2, "#a67c52", "#e0a030");
+    return;
+  }
+
+  groundShadow(ctx, ox, oy + HALF_H + 3, 17);
+  box(ctx, ox, oy, 0.24, 0.24, 0.78, 0.78, 0, 16, wall);
+  windowBand(ctx, ox, oy, "left", 0.29, 0.5, 0.78, 1.5, 6.5, GLASS);
+  windowBand(ctx, ox, oy, "left", 0.57, 0.69, 0.78, 0, 6.5, DOOR);
+  windowBand(ctx, ox, oy, "right", 0.3, 0.72, 0.78, 1.5, 6.5, GLASS);
+  // Its name, in a band over the windows on both sides
+  windowBand(ctx, ox, oy, "left", 0.24, 0.78, 0.78, 7.5, 9.5, awning);
+  windowBand(ctx, ox, oy, "right", 0.24, 0.78, 0.78, 7.5, 9.5, awning);
+  for (const from of [0.32, 0.58]) {
+    windowBand(ctx, ox, oy, "left", from, from + 0.12, 0.78, 11, 14.5, GLASS);
+    windowBand(ctx, ox, oy, "right", from, from + 0.12, 0.78, 11, 14.5, GLASS);
+  }
+  shade4(0.27, 0.52, 0.78, 7.5);
+  houseHip(ctx, ox, oy, 0.2, 0.2, 0.82, 0.82, 16, 8, roof);
+  chimney(ctx, ox, oy, 0.34, 0.56, 19, 25);
+}
+
+const MALLS = ["#e9e4d8", "#dfe3e6", "#e6d9c6", "#d5dadd"];
+
+// Three floors of shops around a hall of glass at the corner, with the
+// name of the place on the roof: what the shops of a big town turn into
+function drawShoppingCentre(ctx: Ctx, ox: number, oy: number, color: number) {
+  const wall = MALLS[color % MALLS.length];
+  const accent = AWNINGS[color % AWNINGS.length];
+  const frame = "#5f7f97";
+  const [near, far] = [0.08, 0.92];
+  const floor = 8;
+  const top = 3 * floor;
+  groundShadow(ctx, ox, oy + HALF_H + 3, 27);
+
+  box(ctx, ox, oy, near, near, far, far, 0, top, wall, "#b9b4a8");
+  for (let level = 0; level < 3; level++) {
+    const z = level * floor;
+    for (const side of ["left", "right"] as const) {
+      windowBand(ctx, ox, oy, side, 0.13, 0.6, far, z + 1.5, z + 5.8, GLASS);
+      // A band in the colors of the place over every floor
+      windowBand(ctx, ox, oy, side, near, 0.64, far, z + 6.5, z + 7.7, accent);
+    }
+  }
+  // The doors, under a canopy
+  windowBand(ctx, ox, oy, "left", 0.27, 0.45, far, 0, 5.8, "#3c4650");
+  quad(
+    ctx,
+    ox,
+    oy,
+    [
+      [0.23, far, 7],
+      [0.49, far, 7],
+      [0.49, far + 0.1, 6],
+      [0.23, far + 0.1, 6],
+    ],
+    accent
+  );
+
+  // On the roof: a parapet, a skylight over the hall inside, the name of
+  // the place along the back, and what keeps the air cool
+  box(
+    ctx,
+    ox,
+    oy,
+    near,
+    near,
+    far,
+    near + 0.03,
+    top,
+    top + 1.5,
+    shade(wall, 0.9)
+  );
+  box(
+    ctx,
+    ox,
+    oy,
+    near,
+    near,
+    near + 0.03,
+    far,
+    top,
+    top + 1.5,
+    shade(wall, 0.9)
+  );
+  box(ctx, ox, oy, 0.14, 0.13, 0.62, 0.17, top, top + 8, accent);
+  windowBand(
+    ctx,
+    ox,
+    oy,
+    "left",
+    0.18,
+    0.58,
+    0.17,
+    top + 2,
+    top + 6,
+    "#f4f1ea"
+  );
+  gableRoof(ctx, ox, oy, 0.2, 0.3, 0.6, 0.48, top, 4, "#9cc3d8", wall);
+  box(ctx, ox, oy, 0.2, 0.62, 0.34, 0.76, top, top + 3, "#8f98a3");
+  box(ctx, ox, oy, 0.42, 0.62, 0.54, 0.74, top, top + 2.5, "#9aa3ad");
+
+  // The hall at the corner is all glass, and a floor taller than the rest
+  const [from, to] = [0.64, 0.96];
+  const height = top + floor;
+  box(ctx, ox, oy, from, from, to, to, 0, height, "#8db4cd", "#c9d6de");
+  for (const side of ["left", "right"] as const) {
+    for (let z = floor; z < height; z += floor) {
+      windowBand(ctx, ox, oy, side, from, to, to, z - 0.5, z + 0.5, frame);
+    }
+    for (const at of [from + 0.1, from + 0.21]) {
+      windowBand(ctx, ox, oy, side, at, at + 0.012, to, 0, height, frame);
+    }
+  }
+  windowBand(
+    ctx,
+    ox,
+    oy,
+    "right",
+    from + 0.08,
+    from + 0.24,
+    to,
+    0,
+    6,
+    "#3c4650"
+  );
+  box(
+    ctx,
+    ox,
+    oy,
+    from - 0.02,
+    from - 0.02,
+    to + 0.02,
+    to + 0.02,
+    height,
+    height + 1.5,
+    frame
+  );
+}
+
 // What churches are built of, and squares are paved with
 const STONE = "#ddd5c2";
 const SLATE = "#5f6b7a";
@@ -3517,7 +3703,15 @@ export function createSprites(
     [make(1, 38, drawStatue)],
     [make(1, 38, drawMuseum)],
     [make(1, 58, drawMonument)],
-    [make(1, 54, drawTemple)]
+    [make(1, 54, drawTemple)],
+    [0, 1, 2, 3, 4, 5, 6, 7].map((index) =>
+      make(1, 30, (ctx, ox, oy) =>
+        drawCornerShop(ctx, ox, oy, index % 4, index >> 2)
+      )
+    ),
+    [0, 1, 2, 3].map((color) =>
+      make(1, 40, (ctx, ox, oy) => drawShoppingCentre(ctx, ox, oy, color))
+    )
   );
 
   const industry = (type: IndustryType) =>
