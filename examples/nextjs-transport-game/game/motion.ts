@@ -22,6 +22,7 @@ import {
   TAKE_OFF_MS,
   TAXI_SPEED,
   TILE_H,
+  TRAIN_ACCELERATION,
   VEHICLE_LENGTH,
 } from "./constants";
 import type { Transport, Vehicle } from "./types";
@@ -220,19 +221,27 @@ function flightOf(vehicle: Moving) {
   return { push, top, brake, end, total, upTo, upAt, downFrom, downAt, endAt };
 }
 
+// How many seconds a road vehicle or a train takes to get up to its speed.
+// It sets off from standing still and gathers speed at a steady rate: a
+// road vehicle of any model in the same time, a train at the same rate
+// whichever engine pulls it. A ship is at its speed at once.
+function pullAwayOf(vehicle: Moving, speed: number) {
+  return vehicle.kind === "road"
+    ? PULL_AWAY_MS / 1000
+    : vehicle.kind === "rail"
+      ? speed / TRAIN_ACCELERATION
+      : 0;
+}
+
 // How far a vehicle gets in `seconds` from where it set off, in tiles on
-// the ground, if nothing stops it. A road vehicle sets off from standing
-// still, and gathers speed at a steady rate until it is as fast as it goes.
+// the ground, if nothing stops it
 function groundAfter(vehicle: Moving, seconds: number) {
-  if (vehicle.kind === "road") {
+  if (vehicle.kind !== "air") {
     const { speed } = modelOf(vehicle);
-    const pullAway = PULL_AWAY_MS / 1000;
+    const pullAway = pullAwayOf(vehicle, speed);
     return seconds < pullAway
       ? (speed * seconds * seconds) / (2 * pullAway)
       : speed * (seconds - pullAway / 2);
-  }
-  if (vehicle.kind !== "air") {
-    return seconds * modelOf(vehicle).speed;
   }
   const flight = flightOf(vehicle);
   if (seconds < flight.upAt) {
@@ -252,15 +261,12 @@ function groundAfter(vehicle: Moving, seconds: number) {
 
 // And how many seconds it takes to get that far
 function secondsOver(vehicle: Moving, ground: number) {
-  if (vehicle.kind === "road") {
+  if (vehicle.kind !== "air") {
     const { speed } = modelOf(vehicle);
-    const pullAway = PULL_AWAY_MS / 1000;
+    const pullAway = pullAwayOf(vehicle, speed);
     return ground < (speed * pullAway) / 2
       ? Math.sqrt((2 * ground * pullAway) / speed)
       : ground / speed + pullAway / 2;
-  }
-  if (vehicle.kind !== "air") {
-    return ground / modelOf(vehicle).speed;
   }
   const flight = flightOf(vehicle);
   if (ground < flight.upTo) {

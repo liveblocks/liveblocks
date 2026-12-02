@@ -567,6 +567,9 @@ export const START_MS = 300;
 // It gathers speed at a steady rate, so it is half as far by then as it
 // would have been at full speed.
 export const PULL_AWAY_MS = 3000;
+// A train gathers this much speed every second, in tiles a second, so the
+// faster an engine is, the longer it takes to get up to its speed
+export const TRAIN_ACCELERATION = 1.2;
 // How long the wreck of a crashed train stays on the track
 export const WRECK_MS = 12_000;
 
