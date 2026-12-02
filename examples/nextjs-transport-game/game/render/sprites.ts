@@ -4,16 +4,64 @@ import type { Climate } from "../climate";
 import type { IndustryType } from "../world";
 import { grainPicture } from "./effects";
 import {
+  aerial,
+  balcony,
+  barrel,
+  bench,
+  bricks,
+  car,
+  chimneyPot,
+  coneCap,
+  cooler,
+  courses,
+  crate,
+  crown as crownRail,
+  deck,
+  disc,
+  dish,
+  downpipe,
+  extra,
+  fence,
+  flag,
+  hoops,
+  inset,
+  joints,
+  ladder,
+  lamp,
+  lamppost,
+  lay,
+  line,
+  lorry,
+  louvre,
+  // Windows, doors and roofs are drawn in detail
+  opening as windowBand,
+  pallets,
+  panel,
+  patch,
+  railing,
+  seams,
+  shutter,
+  sign as signboard,
+  skylight,
+  solar,
+  stairhead,
+  staves,
+  tiledGable as gableRoof,
+  tiledHip as hipRoof,
+  tiles,
+  track,
+  vent,
+  waterTank,
+} from "./details";
+import {
   box,
   castShadows,
   type Ctx,
   cylinder,
   findGround,
-  gableRoof,
   GLASS,
   HALF_H,
   HALF_W,
-  hipRoof,
   quad,
   shade,
   SHADOW_ALPHA,
@@ -22,7 +70,6 @@ import {
   SHADOW_Y,
   soften,
   upright,
-  windowBand,
 } from "./shapes";
 import { type Look, LOOKS, type TreeKind, type TreeSpec } from "./looks";
 import { currentTheme, ink, outline, type Theme } from "./theme";
@@ -752,6 +799,8 @@ const OFFICES = ["#cfd6de", "#d9cfc3", "#b9c7d6", "#e4dccb"];
 
 const BRICK = "#9a6b55";
 const DOOR = "#7a5236";
+// What grows in window boxes and in tubs by the door
+const FLOWERS = ["#d9534f", "#e0a030", "#f7d9e3", "#c48ad6"];
 
 // How thick the slab of a flat roof is
 const FLAT_ROOF = 2.5;
@@ -774,6 +823,7 @@ function houseGable(
 ) {
   if (look.flatRoofs) {
     box(ctx, ox, oy, x0, y0, x1, y1, z, z + FLAT_ROOF, color);
+    deck(ctx, ox, oy, x0, y0, x1, y1, z + FLAT_ROOF, color);
   } else {
     gableRoof(
       ctx,
@@ -806,8 +856,647 @@ function houseHip(
 ) {
   if (look.flatRoofs) {
     box(ctx, ox, oy, x0, y0, x1, y1, z, z + FLAT_ROOF, color);
+    deck(ctx, ox, oy, x0, y0, x1, y1, z + FLAT_ROOF, color);
   } else {
     hipRoof(ctx, ox, oy, x0, y0, x1, y1, z, rise, color);
+  }
+}
+
+// The walls of a house: a block, with what it is built of showing in the
+// two sides that face the map. Boards, where houses are built of timber,
+// and a darker foot along the ground everywhere else.
+function walls(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  z0: number,
+  z1: number,
+  color: string,
+  topColor = color
+) {
+  box(ctx, ox, oy, x0, y0, x1, y1, z0, z1, color, topColor);
+  const sides = [
+    ["left", x0, x1, y1, shade(color, 0.84)],
+    ["right", y0, y1, x1, shade(color, 0.66)],
+  ] as const;
+  for (const [side, from, to, at, face] of sides) {
+    if (look.timber) {
+      courses(ctx, ox, oy, side, from, to, at, z0, z1, shade(face, 0.86), 1.3);
+    } else if (color === BRICK) {
+      bricks(ctx, ox, oy, side, from, to, at, z0, z1, face);
+    } else if (z0 === 0 && !look.flatRoofs) {
+      panel(ctx, ox, oy, side, from, to, at, 0, 1.1, shade(face, 0.86));
+    }
+    if (look.flatRoofs) {
+      // The ends of the beams that hold up the roof
+      for (let along = from + 0.05; along < to - 0.02; along += 0.09) {
+        panel(
+          ctx,
+          ox,
+          oy,
+          side,
+          along,
+          along + 0.014,
+          at,
+          z1 - 1.5,
+          z1 - 0.9,
+          shade(face, 0.6)
+        );
+      }
+    }
+  }
+}
+
+// A plant that grows against a wall, or in a tub: `x` and `y` are where
+// it stands
+function shrub(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x: number,
+  y: number,
+  size = 1,
+  flowers?: string
+) {
+  extra(() => {
+    const { px, py } = spot(ox, oy, x, y);
+    upright(ctx, px, py, (ctx) => {
+      const green = look.leafy.color;
+      oval(ctx, px, py - 1.6 * size, 2.4 * size, 2 * size, shade(green, 0.86));
+      oval(
+        ctx,
+        px - 0.6 * size,
+        py - 2.2 * size,
+        1.5 * size,
+        1.2 * size,
+        green
+      );
+      if (flowers) {
+        for (const [dx, dy] of [
+          [-1.2, -1.4],
+          [0.6, -2.6],
+          [1.3, -1.1],
+        ]) {
+          oval(ctx, px + dx * size, py + dy * size, 0.5, 0.5, flowers);
+        }
+      }
+    });
+  });
+}
+
+// A box of flowers under a window
+function flowerBox(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  side: "left" | "right",
+  from: number,
+  to: number,
+  at: number,
+  z: number,
+  flowers: string
+) {
+  panel(ctx, ox, oy, side, from, to, at, z - 1.5, z - 0.7, "#8a6642");
+  panel(ctx, ox, oy, side, from, to, at, z - 0.9, z - 0.2, "#4f9a3f");
+  for (let along = from + 0.012; along < to - 0.01; along += 0.03) {
+    panel(
+      ctx,
+      ox,
+      oy,
+      side,
+      along,
+      along + 0.012,
+      at,
+      z - 0.5,
+      z - 0.05,
+      flowers
+    );
+  }
+}
+
+// A band of one color around the two sides of a block that face the map:
+// a cornice, or a line between two floors
+function band(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  z0: number,
+  z1: number,
+  color: string
+) {
+  panel(ctx, ox, oy, "left", x0, x1, y1, z0, z1, shade(color, 0.84));
+  panel(ctx, ox, oy, "right", y0, y1, x1, z0, z1, shade(color, 0.66));
+}
+
+// The way into a big building: glass doors under a canopy
+function entrance(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  side: "left" | "right",
+  from: number,
+  to: number,
+  at: number,
+  height = 5.5,
+  canopy = "#55595f"
+) {
+  extra(() => {
+    const reach = 0.07;
+    const [x0, y0, x1, y1] =
+      side === "left"
+        ? [from - 0.02, at, to + 0.02, at + reach]
+        : [at, from - 0.02, at + reach, to + 0.02];
+    lay(ctx, ox, oy, x0, y0, x1, y1, "#cfc9bb");
+    doors(ctx, ox, oy, side, from, to, at, height);
+    box(ctx, ox, oy, x0, y0, x1, y1, height + 0.2, height + 1, canopy);
+  });
+}
+
+// Doors of glass, side by side in a dark frame
+function doors(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  side: "left" | "right",
+  from: number,
+  to: number,
+  at: number,
+  height: number
+) {
+  const dim = side === "left" ? 1 : 0.8;
+  panel(ctx, ox, oy, side, from, to, at, 0, height, shade("#3a3d42", dim));
+  const leaves = Math.max(2, Math.round((to - from) / 0.05));
+  const wide = (to - from) / leaves;
+  for (let leaf = 0; leaf < leaves; leaf++) {
+    const a = from + leaf * wide;
+    panel(
+      ctx,
+      ox,
+      oy,
+      side,
+      a + wide * 0.1,
+      a + wide * 0.9,
+      at,
+      0.4,
+      height - 0.5,
+      shade("#8fb4cc", dim)
+    );
+    const handle = leaf % 2 ? 0.16 : 0.74;
+    panel(
+      ctx,
+      ox,
+      oy,
+      side,
+      a + wide * handle,
+      a + wide * (handle + 0.1),
+      at,
+      1.8,
+      3.2,
+      "#e9e7df"
+    );
+  }
+}
+
+// Things for sale behind a shop window: a row of them along the bottom
+function wares(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  side: "left" | "right",
+  from: number,
+  to: number,
+  at: number,
+  z: number
+) {
+  let index = Math.round(from * 20 + at * 10);
+  for (let along = from + 0.02; along < to - 0.035; along += 0.045, index++) {
+    panel(
+      ctx,
+      ox,
+      oy,
+      side,
+      along,
+      along + 0.028,
+      at,
+      z,
+      z + 1.1 + (index % 3) * 0.5,
+      shade(FLOWERS[index % FLOWERS.length], side === "left" ? 1 : 0.82)
+    );
+  }
+}
+
+// Blocks of stone in the two sides of a wall that face the map
+function ashlar(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  z0: number,
+  z1: number,
+  color: string,
+  every = 2.4
+) {
+  const sides = [
+    ["left", x0, x1, y1, shade(color, 0.84)],
+    ["right", y0, y1, x1, shade(color, 0.66)],
+  ] as const;
+  for (const [side, from, to, at, face] of sides) {
+    const joint = shade(face, 0.93);
+    courses(ctx, ox, oy, side, from, to, at, z0, z1, joint, every, 0.25);
+    let row = 0;
+    for (let z = z0; z < z1 - 0.2; z += every, row++) {
+      const first = from + (row % 2 ? 0.07 : 0.035);
+      for (let along = first; along < to - 0.01; along += 0.07) {
+        line(
+          ctx,
+          ox,
+          oy,
+          side === "left"
+            ? [
+                [along, at, z],
+                [along, at, Math.min(z1, z + every)],
+              ]
+            : [
+                [at, along, z],
+                [at, along, Math.min(z1, z + every)],
+              ],
+          joint,
+          0.2
+        );
+      }
+    }
+  }
+}
+
+// What stained glass is made of
+const PANES = ["#4f74b3", "#b0483f", "#d9a83f", "#3f8f7a", "#7a4fa8"];
+
+// A tall window with a pointed top, full of stained glass
+function lancet(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  side: "left" | "right",
+  from: number,
+  to: number,
+  at: number,
+  z0: number,
+  z1: number
+) {
+  extra(() => {
+    const dim = side === "left" ? 1 : 0.82;
+    const mid = (from + to) / 2;
+    const rise = Math.min(2.6, (z1 - z0) * 0.35);
+    const point = (along: number, z: number): [number, number, number] =>
+      side === "left" ? [along, at, z] : [at, along, z];
+    const shape = [
+      point(from, z0),
+      point(from, z1),
+      point(mid, z1 + rise),
+      point(to, z1),
+      point(to, z0),
+    ];
+    patch(ctx, ox, oy, shape, shade(STAINED_GLASS, dim));
+    const rows = Math.max(2, Math.round((z1 - z0) / 1.5));
+    const tall = (z1 - z0) / rows;
+    const seed = Math.round(from * 40 + at * 7);
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < 2; column++) {
+        if ((row + column) % 2 === 0) {
+          continue;
+        }
+        const a = column === 0 ? from : mid;
+        patch(
+          ctx,
+          ox,
+          oy,
+          [
+            point(a, z0 + row * tall),
+            point(a, z0 + (row + 1) * tall),
+            point(a + (to - from) / 2, z0 + (row + 1) * tall),
+            point(a + (to - from) / 2, z0 + row * tall),
+          ],
+          shade(PANES[(seed + row * 2 + column) % PANES.length], dim)
+        );
+      }
+    }
+    // The lead between the panes, and the stone around them
+    const lead = shade("#2f3542", dim);
+    line(ctx, ox, oy, [point(mid, z0), point(mid, z1 + rise)], lead, 0.25);
+    for (let row = 1; row <= rows; row++) {
+      line(
+        ctx,
+        ox,
+        oy,
+        [point(from, z0 + row * tall), point(to, z0 + row * tall)],
+        lead,
+        0.2
+      );
+    }
+    line(ctx, ox, oy, [...shape, shape[0]], shade(STONE, 0.56 * dim), 0.4);
+    panel(
+      ctx,
+      ox,
+      oy,
+      side,
+      from - 0.008,
+      to + 0.008,
+      at,
+      z0 - 0.6,
+      z0,
+      shade(STONE, dim)
+    );
+  });
+}
+
+// Something round on a wall: the face of a clock, or a rose window
+function roundel(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  side: "left" | "right",
+  along: number,
+  at: number,
+  z: number,
+  radius: number,
+  rim: string,
+  fill: string,
+  spokes: number,
+  spoke: string
+) {
+  extra(() => {
+    const dim = side === "left" ? 1 : 0.82;
+    // A tile is this long along a wall, in the units that heights are in
+    const LONG = Math.hypot(HALF_W, HALF_H);
+    const point = (angle: number, reach: number): [number, number, number] => {
+      const a = along + (Math.cos(angle) * reach) / LONG;
+      const height = z + Math.sin(angle) * reach;
+      return side === "left" ? [a, at, height] : [at, a, height];
+    };
+    const ring = (reach: number) =>
+      Array.from({ length: 20 }, (_, index) =>
+        point((index / 20) * Math.PI * 2, reach)
+      );
+    patch(ctx, ox, oy, ring(radius), shade(rim, dim));
+    patch(ctx, ox, oy, ring(radius * 0.8), shade(fill, dim));
+    if (spokes > 2) {
+      // A rose window: petals of colored glass between spokes of stone
+      for (let index = 0; index < spokes; index++) {
+        const angle = (index / spokes) * Math.PI * 2;
+        const next = ((index + 1) / spokes) * Math.PI * 2;
+        patch(
+          ctx,
+          ox,
+          oy,
+          [
+            point(angle, radius * 0.36),
+            point(angle, radius * 0.78),
+            point(next, radius * 0.78),
+            point(next, radius * 0.36),
+          ],
+          shade(PANES[index % PANES.length], dim)
+        );
+      }
+      for (let index = 0; index < spokes; index++) {
+        const angle = (index / spokes) * Math.PI * 2;
+        line(
+          ctx,
+          ox,
+          oy,
+          [point(angle, 0), point(angle, radius * 0.8)],
+          spoke,
+          0.3
+        );
+      }
+      patch(ctx, ox, oy, ring(radius * 0.22), shade(PANES[2], dim));
+    } else {
+      // A clock: its two hands, and a mark for every quarter of an hour
+      for (let index = 0; index < 4; index++) {
+        const angle = (index / 4) * Math.PI * 2;
+        line(
+          ctx,
+          ox,
+          oy,
+          [point(angle, radius * 0.6), point(angle, radius * 0.76)],
+          spoke,
+          0.3
+        );
+      }
+      line(
+        ctx,
+        ox,
+        oy,
+        [point(0, 0), point(Math.PI / 2, radius * 0.6)],
+        spoke,
+        0.35
+      );
+      line(ctx, ox, oy, [point(0, 0), point(-0.5, radius * 0.45)], spoke, 0.45);
+    }
+  });
+}
+
+// A cross on top of a spire
+function cross(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x: number,
+  y: number,
+  z: number,
+  height = 4,
+  color = "#d9b44a"
+) {
+  line(
+    ctx,
+    ox,
+    oy,
+    [
+      [x, y, z],
+      [x, y, z + height],
+    ],
+    color,
+    0.5
+  );
+  line(
+    ctx,
+    ox,
+    oy,
+    [
+      [x - 0.022, y + 0.022, z + height * 0.68],
+      [x + 0.022, y - 0.022, z + height * 0.68],
+    ],
+    color,
+    0.5
+  );
+}
+
+// The stones of a churchyard
+function graves(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  places: readonly (readonly [number, number])[]
+) {
+  extra(() => {
+    places.forEach(([x, y], index) => {
+      const stone = index % 2 ? "#b9b4a8" : "#a9a498";
+      box(
+        ctx,
+        ox,
+        oy,
+        x,
+        y,
+        x + 0.035,
+        y + 0.012,
+        0,
+        2.2 + (index % 3) * 0.4,
+        stone
+      );
+      lay(
+        ctx,
+        ox,
+        oy,
+        x,
+        y + 0.012,
+        x + 0.035,
+        y + 0.07,
+        shade(look.lawn, 0.93)
+      );
+    });
+  });
+}
+
+// A thin mark on the ground: a ripple, a crack, a line of paint
+function mark(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  points: readonly (readonly [number, number])[],
+  color: string
+) {
+  extra(() =>
+    quad(
+      ctx,
+      ox,
+      oy,
+      points.map(([x, y]) => [x, y, 0]),
+      color
+    )
+  );
+}
+
+// A room on a roof for the machines of a building, with slats in its walls
+function plantRoom(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  z0: number,
+  z1: number,
+  color = "#9aa3ad"
+) {
+  box(ctx, ox, oy, x0, y0, x1, y1, z0, z1, color);
+  if (z1 - z0 >= 2.4) {
+    louvre(ctx, ox, oy, "left", x0 + 0.02, x1 - 0.02, y1, z0 + 0.7, z1 - 0.7);
+    louvre(ctx, ox, oy, "right", y0 + 0.02, y1 - 0.02, x1, z0 + 0.7, z1 - 0.7);
+  }
+}
+
+// What stands in the corners of a flat roof: one of a few sets, so that
+// roofs next to each other differ
+function rooftop(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  z: number,
+  kit: number
+) {
+  const [wide, deep] = [x1 - x0, y1 - y0];
+  const size = Math.min(0.1, wide * 0.2, deep * 0.2);
+  const at = (u: number, v: number) => [x0 + wide * u, y0 + deep * v] as const;
+  const [lx, ly] = at(0.1, 0.7);
+  const [rx, ry] = at(0.7, 0.1);
+  const [fx, fy] = at(0.68, 0.68);
+  switch (kit % 5) {
+    case 0:
+      cooler(ctx, ox, oy, lx, ly, z, size);
+      cooler(ctx, ox, oy, rx, ry, z, size);
+      vent(ctx, ox, oy, fx + size * 0.4, fy + size * 0.9, z);
+      vent(ctx, ox, oy, fx + size * 0.9, fy + size * 0.4, z);
+      break;
+    case 1:
+      solar(ctx, ox, oy, rx - size, ry, rx + size * 1.4, ry + size * 1.6, z);
+      aerial(ctx, ox, oy, lx + size * 0.5, ly + size * 0.5, z, 7);
+      vent(ctx, ox, oy, fx + size * 0.7, fy + size * 0.7, z);
+      break;
+    case 2:
+      dish(ctx, ox, oy, lx + size * 0.5, ly + size * 0.5, z);
+      cooler(ctx, ox, oy, rx, ry, z, size);
+      skylight(
+        ctx,
+        ox,
+        oy,
+        fx - size,
+        fy + size * 0.3,
+        fx + size,
+        fy + size,
+        z
+      );
+      break;
+    case 3:
+      waterTank(ctx, ox, oy, rx + size * 0.5, ry + size * 0.6, z, size * 0.7);
+      vent(ctx, ox, oy, lx + size * 0.3, ly + size * 0.2, z);
+      vent(ctx, ox, oy, lx + size * 0.9, ly + size * 0.8, z);
+      cooler(ctx, ox, oy, fx, fy, z, size);
+      break;
+    default:
+      stairhead(ctx, ox, oy, lx, ly - size * 0.4, z, "#b9b4a8");
+      aerial(ctx, ox, oy, rx + size, ry + size * 0.5, z, 6);
+      skylight(
+        ctx,
+        ox,
+        oy,
+        fx - size,
+        fy + size * 0.3,
+        fx + size,
+        fy + size,
+        z
+      );
+  }
+}
+
+// Stones to step on, from a door to the edge of the garden
+function steppingStones(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x: number,
+  y: number,
+  alongX: boolean,
+  count: number
+) {
+  for (let stone = 0; stone < count; stone++) {
+    const at = stone * 0.055;
+    const [sx, sy] = alongX ? [x + at, y] : [x, y + at];
+    lay(ctx, ox, oy, sx, sy, sx + 0.04, sy + 0.04, "#cfc9bb");
   }
 }
 
@@ -825,6 +1514,7 @@ function chimney(
     return;
   }
   box(ctx, ox, oy, x, y, x + 0.08, y + 0.08, z0, z1, BRICK, shade(BRICK, 0.7));
+  chimneyPot(ctx, ox, oy, x, y, z1);
 }
 
 // Every kind of building comes in a few shapes, each in a few colors, so
@@ -838,29 +1528,67 @@ function drawCottage(
 ) {
   const wall = look.walls[(color + shape) % look.walls.length];
   const roof = look.roofs[color % look.roofs.length];
+  const flowers = FLOWERS[(color + shape) % FLOWERS.length];
   groundShadow(ctx, ox, oy + HALF_H + 3, 19);
 
   if (shape === 1) {
     // A long bungalow
-    box(ctx, ox, oy, 0.14, 0.3, 0.86, 0.72, 0, 7, wall);
+    walls(ctx, ox, oy, 0.14, 0.3, 0.86, 0.72, 0, 7, wall);
     windowBand(ctx, ox, oy, "left", 0.22, 0.36, 0.72, 2.5, 5.5, GLASS);
     windowBand(ctx, ox, oy, "left", 0.45, 0.55, 0.72, 0, 5, DOOR);
     windowBand(ctx, ox, oy, "left", 0.64, 0.78, 0.72, 2.5, 5.5, GLASS);
     windowBand(ctx, ox, oy, "right", 0.42, 0.6, 0.86, 2.5, 5.5, GLASS);
+    flowerBox(ctx, ox, oy, "left", 0.22, 0.36, 0.72, 2.5, flowers);
+    flowerBox(ctx, ox, oy, "left", 0.64, 0.78, 0.72, 2.5, flowers);
     houseGable(ctx, ox, oy, 0.1, 0.26, 0.9, 0.76, 7, 7, roof, wall);
     chimney(ctx, ox, oy, 0.24, 0.58, 10.5, 16);
+    extra(() => {
+      // A porch over the door, on two posts
+      for (const x of [0.43, 0.57]) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [x, 0.82, 0],
+            [x, 0.82, 5.3],
+          ],
+          "#f3f0e8",
+          0.5
+        );
+      }
+      quad(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.41, 0.72, 6.4],
+          [0.59, 0.72, 6.4],
+          [0.59, 0.84, 5.3],
+          [0.41, 0.84, 5.3],
+        ],
+        shade(roof, 0.92)
+      );
+    });
+    shrub(ctx, ox, oy, 0.93, 0.6, 0.9);
   } else if (shape === 2) {
     // Two wings in an L
-    box(ctx, ox, oy, 0.16, 0.18, 0.84, 0.54, 0, 8, wall);
+    walls(ctx, ox, oy, 0.16, 0.18, 0.84, 0.54, 0, 8, wall);
     windowBand(ctx, ox, oy, "left", 0.22, 0.36, 0.54, 3, 6, GLASS);
+    flowerBox(ctx, ox, oy, "left", 0.22, 0.36, 0.54, 3, flowers);
     if (!look.flatRoofs) {
       gableRoof(ctx, ox, oy, 0.12, 0.14, 0.88, 0.58, 8, 7, roof, wall);
     }
     // Under one flat roof, the walls of both wings line up as well
     const side = look.flatRoofs ? 0.84 : 0.82;
-    box(ctx, ox, oy, 0.46, 0.5, side, 0.86, 0, 8, wall);
+    // A bench in the corner between the wings
+    bench(ctx, ox, oy, 0.2, 0.58);
+    shrub(ctx, ox, oy, 0.38, 0.62, 0.8, flowers);
+    walls(ctx, ox, oy, 0.46, 0.5, side, 0.86, 0, 8, wall);
     windowBand(ctx, ox, oy, "left", 0.56, 0.72, 0.86, 3, 6, GLASS);
     windowBand(ctx, ox, oy, "right", 0.62, 0.72, side, 0, 5, DOOR);
+    lamp(ctx, ox, oy, "right", 0.76, side, 4.6);
+    steppingStones(ctx, ox, oy, side + 0.045, 0.65, true, 2);
     if (look.flatRoofs) {
       // One slab over both wings, in two parts that share their far edge
       box(ctx, ox, oy, 0.12, 0.14, 0.88, 0.58, 8, 8 + FLAT_ROOF, roof);
@@ -870,7 +1598,7 @@ function drawCottage(
     }
   } else if (shape === 3) {
     // A square villa of two floors, under a roof that comes to a point
-    box(ctx, ox, oy, 0.22, 0.22, 0.78, 0.78, 0, 13, wall);
+    walls(ctx, ox, oy, 0.22, 0.22, 0.78, 0.78, 0, 13, wall);
     windowBand(ctx, ox, oy, "left", 0.45, 0.55, 0.78, 0, 5.5, DOOR);
     windowBand(ctx, ox, oy, "left", 0.28, 0.38, 0.78, 2.5, 5.5, GLASS);
     windowBand(ctx, ox, oy, "right", 0.3, 0.44, 0.78, 2.5, 5.5, GLASS);
@@ -879,12 +1607,19 @@ function drawCottage(
       windowBand(ctx, ox, oy, side, 0.3, 0.44, 0.78, 8, 11, GLASS);
       windowBand(ctx, ox, oy, side, 0.56, 0.7, 0.78, 8, 11, GLASS);
     }
+    // A balcony over the door, and a lamp by it
+    balcony(ctx, ox, oy, "left", 0.28, 0.72, 0.78, 7.6);
+    lamp(ctx, ox, oy, "left", 0.42, 0.78, 4.6);
+    downpipe(ctx, ox, oy, "right", 0.75, 0.78, 0, 13, shade(wall, 0.5));
     houseHip(ctx, ox, oy, 0.17, 0.17, 0.83, 0.83, 13, 9, roof);
+    extra(() => chimney(ctx, ox, oy, 0.3, 0.52, 17, 23));
+    shrub(ctx, ox, oy, 0.4, 0.84, 0.7, flowers);
+    shrub(ctx, ox, oy, 0.6, 0.84, 0.7, flowers);
   } else if (shape === 4) {
     // Two small houses that share a wall
     [0.1, 0.52].forEach((from, index) => {
       const own = look.walls[(color + shape + index) % look.walls.length];
-      box(ctx, ox, oy, from, 0.26, from + 0.38, 0.78, 0, 8, own);
+      walls(ctx, ox, oy, from, 0.26, from + 0.38, 0.78, 0, 8, own);
       windowBand(
         ctx,
         ox,
@@ -909,6 +1644,17 @@ function drawCottage(
         5.5,
         GLASS
       );
+      flowerBox(
+        ctx,
+        ox,
+        oy,
+        "left",
+        from + 0.2,
+        from + 0.32,
+        0.78,
+        2.5,
+        FLOWERS[(color + index) % FLOWERS.length]
+      );
       houseGable(
         ctx,
         ox,
@@ -925,11 +1671,19 @@ function drawCottage(
       );
     });
     windowBand(ctx, ox, oy, "right", 0.4, 0.6, 0.9, 2.5, 5.5, GLASS);
+    // A fence between the two front gardens
+    fence(ctx, ox, oy, 0.5, 0.8, 0.5, 0.97, "#f3f0e8", 2.2);
+    shrub(ctx, ox, oy, 0.4, 0.86, 0.7);
+    shrub(ctx, ox, oy, 0.84, 0.86, 0.7, flowers);
   } else if (shape === 5) {
     // A small house at the back of a garden
-    box(ctx, ox, oy, 0.12, 0.12, 0.62, 0.62, 0, 8, wall);
+    walls(ctx, ox, oy, 0.12, 0.12, 0.62, 0.62, 0, 8, wall);
     windowBand(ctx, ox, oy, "left", 0.3, 0.4, 0.62, 0, 5, DOOR);
+    extra(() =>
+      windowBand(ctx, ox, oy, "left", 0.46, 0.56, 0.62, 2.5, 5.5, GLASS)
+    );
     windowBand(ctx, ox, oy, "right", 0.26, 0.46, 0.62, 2.5, 5.5, GLASS);
+    flowerBox(ctx, ox, oy, "right", 0.26, 0.46, 0.62, 2.5, flowers);
     houseGable(
       ctx,
       ox,
@@ -944,6 +1698,11 @@ function drawCottage(
       wall,
       color % 2 === 0
     );
+    // Rows of vegetables
+    lay(ctx, ox, oy, 0.66, 0.6, 0.86, 0.86, "#7a5a3c");
+    for (const x of [0.69, 0.74, 0.79]) {
+      lay(ctx, ox, oy, x, 0.62, x + 0.025, 0.84, "#5aa648");
+    }
     drawTree(
       ctx,
       ox + (0.8 - 0.42) * HALF_W,
@@ -963,9 +1722,13 @@ function drawCottage(
     box(ctx, ox, oy, 0.08, 0.9, 0.94, 0.94, 0, 2.5, "#3f8a3a");
     box(ctx, ox, oy, 0.9, 0.08, 0.94, 0.9, 0, 2.5, "#3f8a3a");
   } else {
-    box(ctx, ox, oy, 0.24, 0.24, 0.76, 0.76, 0, 8, wall);
+    walls(ctx, ox, oy, 0.24, 0.24, 0.76, 0.76, 0, 8, wall);
     windowBand(ctx, ox, oy, "left", 0.44, 0.56, 0.76, 0, 5, DOOR);
+    extra(() => windowBand(ctx, ox, oy, "left", 0.3, 0.39, 0.76, 3, 6, GLASS));
     windowBand(ctx, ox, oy, "right", 0.36, 0.5, 0.76, 3, 6, GLASS);
+    flowerBox(ctx, ox, oy, "right", 0.36, 0.5, 0.76, 3, flowers);
+    lamp(ctx, ox, oy, "left", 0.6, 0.76, 4.6);
+    downpipe(ctx, ox, oy, "right", 0.73, 0.76, 0, 8, shade(wall, 0.5));
     houseGable(
       ctx,
       ox,
@@ -997,7 +1760,8 @@ function drawTownhouse(
 
   if (shape === 1) {
     // A terrace of three floors under a pitched roof, with chimneys
-    box(ctx, ox, oy, 0.14, 0.2, 0.86, 0.8, 0, 15, wall);
+    walls(ctx, ox, oy, 0.14, 0.2, 0.86, 0.8, 0, 15, wall);
+    band(ctx, ox, oy, 0.14, 0.2, 0.86, 0.8, 7.7, 8.3, "#ece7dc");
     for (const z of [3, 9.5]) {
       for (const from of [0.2, 0.43, 0.66]) {
         const isDoor = z === 3 && from === 0.43;
@@ -1017,20 +1781,44 @@ function drawTownhouse(
       windowBand(ctx, ox, oy, "right", 0.28, 0.44, 0.86, z, z + 3.5, GLASS);
       windowBand(ctx, ox, oy, "right", 0.56, 0.72, 0.86, z, z + 3.5, GLASS);
     }
+    flowerBox(ctx, ox, oy, "left", 0.2, 0.34, 0.8, 3, FLOWERS[color % 4]);
+    flowerBox(ctx, ox, oy, "left", 0.66, 0.8, 0.8, 3, FLOWERS[(color + 1) % 4]);
+    lamp(ctx, ox, oy, "left", 0.57, 0.8, 5);
+    for (const along of [0.385, 0.615]) {
+      downpipe(ctx, ox, oy, "left", along, 0.8, 0, 15, shade(wall, 0.5));
+    }
     houseGable(ctx, ox, oy, 0.1, 0.16, 0.9, 0.84, 15, 8, roof, wall);
     chimney(ctx, ox, oy, 0.26, 0.6, 19, 26);
     chimney(ctx, ox, oy, 0.66, 0.6, 19, 26);
+    // Railings along the pavement, with a gap at the door
+    fence(ctx, ox, oy, 0.14, 0.91, 0.4, 0.91, "#3a3d42", 2.2);
+    fence(ctx, ox, oy, 0.58, 0.91, 0.86, 0.91, "#3a3d42", 2.2);
   } else if (shape === 2) {
     // A block of flats with balconies
-    box(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 0, 24, wall);
+    walls(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 0, 24, wall);
     for (const z of [3, 10, 17]) {
       windowBand(ctx, ox, oy, "left", 0.2, 0.8, 0.86, z, z + 4, GLASS);
       windowBand(ctx, ox, oy, "right", 0.22, 0.46, 0.86, z, z + 4, GLASS);
       windowBand(ctx, ox, oy, "right", 0.54, 0.78, 0.86, z, z + 4, GLASS);
       if (z > 3) {
         box(ctx, ox, oy, 0.2, 0.86, 0.8, 0.93, z - 1.5, z + 0.5, "#ece7dc");
+        railing(
+          ctx,
+          ox,
+          oy,
+          [
+            [0.2, 0.93, z + 0.5],
+            [0.8, 0.93, z + 0.5],
+            [0.8, 0.86, z + 0.5],
+          ],
+          "#3a3d42",
+          2,
+          0.04
+        );
       }
     }
+    entrance(ctx, ox, oy, "right", 0.46, 0.54, 0.86, 6.5);
+    downpipe(ctx, ox, oy, "right", 0.83, 0.86, 0, 24, shade(wall, 0.5));
     box(
       ctx,
       ox,
@@ -1044,7 +1832,9 @@ function drawTownhouse(
       shade(wall, 0.92),
       shade(roof, 0.9)
     );
-    box(ctx, ox, oy, 0.3, 0.3, 0.5, 0.5, 25.5, 29, "#9aa3ad");
+    deck(ctx, ox, oy, 0.12, 0.12, 0.88, 0.88, 25.5, shade(roof, 0.9));
+    plantRoom(ctx, ox, oy, 0.3, 0.3, 0.5, 0.5, 25.5, 29);
+    rooftop(ctx, ox, oy, 0.12, 0.12, 0.88, 0.88, 25.5, color + 1);
   } else if (shape === 3) {
     // Two floors at the front, with more flats set back above them
     box(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 0, 11, wall, "#b8b2a4");
@@ -1053,16 +1843,71 @@ function drawTownhouse(
       windowBand(ctx, ox, oy, side, 0.56, 0.8, 0.86, 3, 7.5, GLASS);
     }
     windowBand(ctx, ox, oy, "left", 0.45, 0.53, 0.86, 0, 6, DOOR);
+    lamp(ctx, ox, oy, "left", 0.49, 0.86, 7);
+    band(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 9.6, 10.2, "#ece7dc");
     const upper = look.walls[(color + shape + 2) % look.walls.length];
-    box(ctx, ox, oy, 0.14, 0.14, 0.64, 0.64, 11, 23, upper, shade(roof, 0.9));
+    // The roof of the lower floors is a terrace, paved with slabs
+    extra(() => {
+      for (let at = 0.2; at < 0.86; at += 0.11) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [at, 0.64, 11],
+            [at, 0.86, 11],
+          ],
+          "#a59f91",
+          0.25
+        );
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [0.64, Math.min(at, 0.64), 11],
+            [0.86, Math.min(at, 0.64), 11],
+          ],
+          "#a59f91",
+          0.25
+        );
+      }
+    });
+    walls(ctx, ox, oy, 0.14, 0.14, 0.64, 0.64, 11, 23, upper, shade(roof, 0.9));
     for (const z of [13.5, 18.5]) {
       windowBand(ctx, ox, oy, "left", 0.2, 0.58, 0.64, z, z + 3, GLASS);
       windowBand(ctx, ox, oy, "right", 0.2, 0.58, 0.64, z, z + 3, GLASS);
     }
+    deck(ctx, ox, oy, 0.14, 0.14, 0.64, 0.64, 23, shade(roof, 0.9));
+    rooftop(ctx, ox, oy, 0.14, 0.14, 0.64, 0.64, 23, color + 2);
+    extra(() => {
+      // Tubs of plants on the terrace, and a table under a parasol
+      cylinder(ctx, ox, oy, 0.24, 0.76, 0.035, 11, 13.5, "#4f9a3f");
+      cylinder(ctx, ox, oy, 0.76, 0.26, 0.035, 11, 13.5, "#4f9a3f");
+      cylinder(ctx, ox, oy, 0.5, 0.76, 0.03, 11, 12.6, "#e9e7df");
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.5, 0.76, 12.6],
+          [0.5, 0.76, 15.5],
+        ],
+        "#6f757c",
+        0.3
+      );
+      coneCap(ctx, ox, oy, 0.5, 0.76, 0.07, 15, 2.2, FLOWERS[color % 4]);
+    });
     cylinder(ctx, ox, oy, 0.76, 0.76, 0.045, 11, 14.5, "#4f9a3f");
+    railing(ctx, ox, oy, [
+      [0.14, 0.86, 11],
+      [0.86, 0.86, 11],
+      [0.86, 0.14, 11],
+    ]);
   } else if (shape === 4) {
     // An older block, with rooms under a steep roof
-    box(ctx, ox, oy, 0.16, 0.16, 0.84, 0.84, 0, 14, wall);
+    walls(ctx, ox, oy, 0.16, 0.16, 0.84, 0.84, 0, 14, wall);
+    band(ctx, ox, oy, 0.16, 0.16, 0.84, 0.84, 6.8, 7.4, "#ece7dc");
     for (const z of [2.5, 8.5]) {
       for (const from of [0.22, 0.44, 0.66]) {
         windowBand(
@@ -1127,6 +1972,33 @@ function drawTownhouse(
       ],
       shade(roof, 1.12)
     );
+    tiles(
+      ctx,
+      ox,
+      oy,
+      [0.14, 0.86, 14],
+      [0.86, 0.86, 14],
+      [0.26, 0.74, 21],
+      [0.74, 0.74, 21],
+      roof
+    );
+    tiles(
+      ctx,
+      ox,
+      oy,
+      [0.86, 0.86, 14],
+      [0.86, 0.14, 14],
+      [0.74, 0.74, 21],
+      [0.74, 0.26, 21],
+      shade(roof, 0.75)
+    );
+    deck(ctx, ox, oy, 0.26, 0.26, 0.74, 0.74, 21, shade(roof, 1.12), 0.02);
+    extra(() => {
+      chimney(ctx, ox, oy, 0.34, 0.44, 21, 25.5);
+      chimney(ctx, ox, oy, 0.62, 0.44, 21, 25.5);
+      windowBand(ctx, ox, oy, "left", 0.355, 0.425, 0.84, 0, 5.5, DOOR);
+    });
+    lamp(ctx, ox, oy, "left", 0.39, 0.84, 6.6);
     for (const from of [0.3, 0.6]) {
       windowBand(
         ctx,
@@ -1152,16 +2024,65 @@ function drawTownhouse(
         18.5,
         "#d9cfbd"
       );
+      // The window in each of them
+      panel(
+        ctx,
+        ox,
+        oy,
+        "left",
+        from + 0.02,
+        from + 0.08,
+        0.81,
+        16,
+        18,
+        "#5d7f9c"
+      );
+      panel(
+        ctx,
+        ox,
+        oy,
+        "right",
+        from + 0.02,
+        from + 0.08,
+        0.81,
+        16,
+        18,
+        "#4c6a85"
+      );
+      for (const side of ["left", "right"] as const) {
+        const mid = from + 0.05;
+        line(
+          ctx,
+          ox,
+          oy,
+          side === "left"
+            ? [
+                [mid, 0.81, 16],
+                [mid, 0.81, 18],
+              ]
+            : [
+                [0.81, mid, 16],
+                [0.81, mid, 18],
+              ],
+          "#f3f0e8",
+          0.3
+        );
+      }
     }
   } else {
-    box(ctx, ox, oy, 0.16, 0.16, 0.84, 0.84, 0, 18, wall, shade(roof, 0.9));
+    walls(ctx, ox, oy, 0.16, 0.16, 0.84, 0.84, 0, 18, wall, shade(roof, 0.9));
+    band(ctx, ox, oy, 0.16, 0.16, 0.84, 0.84, 9, 9.6, "#ece7dc");
     for (const z of [4, 11]) {
       for (const side of ["left", "right"] as const) {
         windowBand(ctx, ox, oy, side, 0.24, 0.42, 0.84, z, z + 4, GLASS);
         windowBand(ctx, ox, oy, side, 0.56, 0.74, 0.84, z, z + 4, GLASS);
       }
     }
+    entrance(ctx, ox, oy, "left", 0.44, 0.54, 0.84, 6);
+    downpipe(ctx, ox, oy, "right", 0.81, 0.84, 0, 18, shade(wall, 0.5));
     box(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 18, 19.5, shade(roof, 1.05));
+    deck(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 19.5, shade(roof, 1.05));
+    rooftop(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 19.5, color + 4);
   }
 }
 
@@ -1198,6 +2119,16 @@ function drawOffice(
     }
     windowBand(ctx, ox, oy, "left", 0.2, 0.8, 0.86, 1.5, 6, shade(GLASS, 0.8));
     windowBand(ctx, ox, oy, "right", 0.2, 0.8, 0.86, 1.5, 6, shade(GLASS, 0.8));
+    extra(() => {
+      // Shop windows between the piers, at the foot of it
+      for (const side of ["left", "right"] as const) {
+        for (const from of [0.2, 0.37, 0.54, 0.71]) {
+          windowBand(ctx, ox, oy, side, from, from + 0.09, 0.86, 1.5, 6, GLASS);
+        }
+      }
+    });
+    band(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 6.7, 7.4, shade(stone, 1.12));
+    entrance(ctx, ox, oy, "left", 0.44, 0.56, 0.86, 5.6, shade(stone, 0.6));
     box(
       ctx,
       ox,
@@ -1211,6 +2142,21 @@ function drawOffice(
       shade(stone, 0.9),
       shade(stone, 0.8)
     );
+    band(
+      ctx,
+      ox,
+      oy,
+      0.11,
+      0.11,
+      0.89,
+      0.89,
+      height + 1.9,
+      height + 2.5,
+      "#f3f0e8"
+    );
+    deck(ctx, ox, oy, 0.11, 0.11, 0.89, 0.89, height + 2.5, shade(stone, 0.8));
+    rooftop(ctx, ox, oy, 0.11, 0.11, 0.89, 0.89, height + 2.5, color);
+    flag(ctx, ox, oy, 0.8, 0.8, height + 2.5, 8, "#c0392b");
   } else if (shape === 2) {
     // A slab at the back, behind a low glass hall
     box(
@@ -1232,6 +2178,7 @@ function drawOffice(
     for (let z = 4; z + 4 < height + 6; z += 6.5) {
       windowBand(ctx, ox, oy, "right", 0.19, 0.51, 0.86, z, z + 3.5, GLASS);
     }
+    deck(ctx, ox, oy, 0.14, 0.14, 0.86, 0.56, height + 6, shade(wall, 1.2));
     box(
       ctx,
       ox,
@@ -1247,15 +2194,100 @@ function drawOffice(
     );
     windowBand(ctx, ox, oy, "left", 0.25, 0.81, 0.86, 2, 9, GLASS);
     windowBand(ctx, ox, oy, "right", 0.6, 0.82, 0.86, 2, 9, GLASS);
-    box(ctx, ox, oy, 0.3, 0.24, 0.5, 0.44, height + 6, height + 9, "#9aa3ad");
+    entrance(ctx, ox, oy, "left", 0.46, 0.6, 0.86, 5.6);
+    deck(ctx, ox, oy, 0.2, 0.56, 0.86, 0.86, 11, "#aab3bd");
+    skylight(ctx, ox, oy, 0.3, 0.63, 0.5, 0.78, 11);
+    skylight(ctx, ox, oy, 0.56, 0.63, 0.76, 0.78, 11);
+    plantRoom(ctx, ox, oy, 0.3, 0.24, 0.5, 0.44, height + 6, height + 9);
+    cooler(ctx, ox, oy, 0.62, 0.26, height + 6, 0.09);
+    dish(ctx, ox, oy, 0.24, 0.48, height + 6);
+    aerial(ctx, ox, oy, 0.78, 0.48, height + 6, 6);
   } else {
     box(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 0, height, wall, shade(wall, 1.2));
     for (let z = 4; z + 4 < height; z += 6.5) {
       windowBand(ctx, ox, oy, "left", 0.2, 0.8, 0.86, z, z + 3.5, GLASS);
       windowBand(ctx, ox, oy, "right", 0.2, 0.8, 0.86, z, z + 3.5, GLASS);
     }
-    box(ctx, ox, oy, 0.4, 0.4, 0.62, 0.62, height, height + 4, "#9aa3ad");
+    entrance(ctx, ox, oy, "left", 0.42, 0.58, 0.86, 6.5);
+    band(
+      ctx,
+      ox,
+      oy,
+      0.14,
+      0.14,
+      0.86,
+      0.86,
+      height - 1,
+      height,
+      shade(wall, 1.1)
+    );
+    deck(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, height, shade(wall, 1.2));
+    plantRoom(ctx, ox, oy, 0.4, 0.4, 0.62, 0.62, height, height + 4);
+    rooftop(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, height, color + 2);
   }
+}
+
+// A row of windows from one end of a wall to the other. Glass of the usual
+// color is drawn as windows. Glass of any other color is the wall of a
+// tower, and gets the bars between its panes here, a few blinds that are
+// down, and lights behind some of it when it is dark.
+function ribbon(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  side: "left" | "right",
+  from: number,
+  to: number,
+  at: number,
+  z0: number,
+  z1: number,
+  color: string
+) {
+  windowBand(ctx, ox, oy, side, from, to, at, z0, z1, color);
+  if (color === GLASS) {
+    return;
+  }
+  extra(() => {
+    const { lights } = currentTheme();
+    const count = Math.max(2, Math.round((to - from) / 0.045));
+    const wide = (to - from) / count;
+    for (let pane = 0; pane < count; pane++) {
+      const a = from + pane * wide;
+      const room = Math.floor(pane / 3);
+      const chance = Math.floor(room * 31 + at * 57 + z0 * 13 + from * 97) % 7;
+      if (lights && chance < 3) {
+        panel(ctx, ox, oy, side, a, a + wide, at, z0, z1, lights);
+      } else if (chance === 5 && pane % 3 === 1) {
+        panel(
+          ctx,
+          ox,
+          oy,
+          side,
+          a,
+          a + wide,
+          at,
+          (z0 + z1) / 2,
+          z1,
+          shade(color, 0.86)
+        );
+      }
+    }
+    seams(
+      ctx,
+      ox,
+      oy,
+      side,
+      from,
+      to,
+      at,
+      z0,
+      z1,
+      shade(color, 0.68),
+      wide,
+      0.25
+    );
+    panel(ctx, ox, oy, side, from, to, at, z1 - 0.3, z1, shade(color, 0.6));
+  });
 }
 
 // Rows of windows all the way up both visible sides of a block that isn't
@@ -1273,8 +2305,8 @@ function slabFloors(
   color: string
 ) {
   for (let z = z0 + 3; z + 3 <= z1; z += 5.5) {
-    windowBand(ctx, ox, oy, "left", x0 + 0.04, x1 - 0.04, y1, z, z + 3, color);
-    windowBand(ctx, ox, oy, "right", y0 + 0.04, y1 - 0.04, x1, z, z + 3, color);
+    ribbon(ctx, ox, oy, "left", x0 + 0.04, x1 - 0.04, y1, z, z + 3, color);
+    ribbon(ctx, ox, oy, "right", y0 + 0.04, y1 - 0.04, x1, z, z + 3, color);
   }
 }
 
@@ -1290,31 +2322,41 @@ function floors(
   color: string
 ) {
   for (let z = z0 + 3; z + 3 <= z1; z += 5.5) {
-    windowBand(
-      ctx,
-      ox,
-      oy,
-      "left",
-      from + 0.05,
-      to - 0.05,
-      to,
-      z,
-      z + 3,
-      color
-    );
-    windowBand(
-      ctx,
-      ox,
-      oy,
-      "right",
-      from + 0.05,
-      to - 0.05,
-      to,
-      z,
-      z + 3,
-      color
-    );
+    ribbon(ctx, ox, oy, "left", from + 0.05, to - 0.05, to, z, z + 3, color);
+    ribbon(ctx, ox, oy, "right", from + 0.05, to - 0.05, to, z, z + 3, color);
   }
+}
+
+// The foot of a tower: shop windows all the way around it, and the way in
+function foot(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  from: number,
+  to: number,
+  height: number,
+  windows = true
+) {
+  if (windows) {
+    extra(() => {
+      for (const side of ["left", "right"] as const) {
+        windowBand(
+          ctx,
+          ox,
+          oy,
+          side,
+          from + 0.08,
+          to - 0.08,
+          to,
+          1.5,
+          height - 1.5,
+          GLASS
+        );
+      }
+    });
+  }
+  band(ctx, ox, oy, from, from, to, to, height - 0.8, height, "#f3f0e8");
+  entrance(ctx, ox, oy, "left", 0.42, 0.58, to, height - 1.4);
 }
 
 // A round tower: floors of wall and glass, one on top of the other
@@ -1335,6 +2377,19 @@ function roundFloors(
     cylinder(ctx, ox, oy, 0.5, 0.5, radius, z, glassFrom, wall, wall);
     if (glassTo > glassFrom) {
       cylinder(ctx, ox, oy, 0.5, 0.5, radius, glassFrom, glassTo, glass, glass);
+      staves(
+        ctx,
+        ox,
+        oy,
+        0.5,
+        0.5,
+        radius,
+        glassFrom,
+        glassTo,
+        shade(glass, 0.7),
+        Math.round(radius * 60),
+        0.25
+      );
     }
   }
 }
@@ -1364,9 +2419,16 @@ function drawTower(
     box(ctx, ox, oy, 0.12, 0.12, 0.88, 0.88, 0, 7, shade(wall, 0.8));
     windowBand(ctx, ox, oy, "left", 0.2, 0.8, 0.88, 1.5, 5.5, GLASS);
     windowBand(ctx, ox, oy, "right", 0.2, 0.8, 0.88, 1.5, 5.5, GLASS);
+    foot(ctx, ox, oy, 0.12, 0.88, 7, false);
     roundFloors(ctx, ox, oy, 0.33, 7, height, wall, GLASS);
+    cooler(ctx, ox, oy, 0.14, 0.76, 7, 0.08);
+    cooler(ctx, ox, oy, 0.76, 0.14, 7, 0.08);
+    vent(ctx, ox, oy, 0.82, 0.82, 7);
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.33, height, height + 2, wall);
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.12, height + 2, height + 6, "#8f98a3");
+    hoops(ctx, ox, oy, 0.5, 0.5, 0.12, [height + 3.3, height + 4.6], "#6f757c");
+    crownRail(ctx, ox, oy, 0.5, 0.5, 0.31, height + 2);
+    aerial(ctx, ox, oy, 0.5, 0.5, height + 6, 7);
   } else if (shape === 2) {
     // Two slim towers, the one at the back taller than the other
     box(ctx, ox, oy, 0.1, 0.1, 0.9, 0.9, 0, 6, shade(wall, 0.8));
@@ -1384,7 +2446,8 @@ function drawTower(
       shade(wall, 1.15)
     );
     floors(ctx, ox, oy, 0.14, 0.54, 6, height + 8, GLASS);
-    box(
+    deck(ctx, ox, oy, 0.14, 0.14, 0.54, 0.54, height + 8, shade(wall, 1.15));
+    plantRoom(
       ctx,
       ox,
       oy,
@@ -1396,6 +2459,7 @@ function drawTower(
       height + 12,
       "#8f98a3"
     );
+    rooftop(ctx, ox, oy, 0.14, 0.14, 0.54, 0.54, height + 8, color * 2);
     const other = TOWERS[(color + shape + 1) % TOWERS.length];
     box(
       ctx,
@@ -1411,7 +2475,21 @@ function drawTower(
       shade(other, 1.15)
     );
     floors(ctx, ox, oy, 0.48, 0.86, 6, height - 12, GLASS);
-    box(ctx, ox, oy, 0.6, 0.6, 0.74, 0.74, height - 12, height - 9, "#a9b1ba");
+    deck(ctx, ox, oy, 0.48, 0.48, 0.86, 0.86, height - 12, shade(other, 1.15));
+    plantRoom(
+      ctx,
+      ox,
+      oy,
+      0.6,
+      0.6,
+      0.74,
+      0.74,
+      height - 12,
+      height - 9,
+      "#a9b1ba"
+    );
+    rooftop(ctx, ox, oy, 0.48, 0.48, 0.86, 0.86, height - 12, color * 2 + 2);
+    foot(ctx, ox, oy, 0.1, 0.9, 6);
   } else if (shape === 3) {
     // A wide slab with a low wing in front
     const h = 50 + (color % 3) * 5;
@@ -1421,7 +2499,43 @@ function drawTower(
       windowBand(ctx, ox, oy, "left", 0.2, 0.8, 0.7, z, z + 3, GLASS);
       windowBand(ctx, ox, oy, "right", 0.35, 0.65, 0.86, z, z + 3, GLASS);
     }
+    deck(ctx, ox, oy, 0.14, 0.3, 0.86, 0.7, h, shade(wall, 1.12));
+    rooftop(ctx, ox, oy, 0.14, 0.3, 0.86, 0.7, h, color);
+    cooler(ctx, ox, oy, 0.42, 0.42, h, 0.1);
+    extra(() => {
+      for (const side of ["left", "right"] as const) {
+        windowBand(ctx, ox, oy, side, 0.14, 0.2, 0.9, 1.5, 4.5, GLASS);
+        windowBand(ctx, ox, oy, side, 0.8, 0.86, 0.9, 1.5, 4.5, GLASS);
+      }
+    });
     box(ctx, ox, oy, 0.22, 0.58, 0.78, 0.88, 0, 22, shade(wall, 0.92), GLASS);
+    // The bars of the glass roof over the hall
+    extra(() => {
+      for (let x = 0.29; x < 0.78; x += 0.07) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [x, 0.58, 22],
+            [x, 0.88, 22],
+          ],
+          "#dfe6ec",
+          0.3
+        );
+      }
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.22, 0.73, 22],
+          [0.78, 0.73, 22],
+        ],
+        "#dfe6ec",
+        0.3
+      );
+    });
     windowBand(ctx, ox, oy, "left", 0.3, 0.7, 0.88, 4, 18, shade(GLASS, 0.85));
     windowBand(
       ctx,
@@ -1435,6 +2549,24 @@ function drawTower(
       18,
       shade(GLASS, 0.85)
     );
+    seams(ctx, ox, oy, "left", 0.3, 0.7, 0.88, 4, 18, "#dfe6ec", 0.05, 0.3);
+    seams(ctx, ox, oy, "right", 0.62, 0.84, 0.78, 4, 18, "#b9c2ca", 0.055, 0.3);
+    courses(ctx, ox, oy, "left", 0.3, 0.7, 0.88, 4, 18, "#dfe6ec", 4.67, 0.3);
+    courses(
+      ctx,
+      ox,
+      oy,
+      "right",
+      0.62,
+      0.84,
+      0.78,
+      4,
+      18,
+      "#b9c2ca",
+      4.67,
+      0.3
+    );
+    entrance(ctx, ox, oy, "left", 0.43, 0.57, 0.88, 5);
     box(ctx, ox, oy, 0.3, 0.62, 0.7, 0.84, 22, 24, "#8f98a3");
   } else if (shape === 4) {
     // A tower with three setbacks and a water tank
@@ -1448,9 +2580,25 @@ function drawTower(
     floors(ctx, ox, oy, 0.22, 0.78, h3, h2, GLASS);
     box(ctx, ox, oy, 0.3, 0.3, 0.7, 0.7, h2, h1, wall, shade(wall, 1.15));
     floors(ctx, ox, oy, 0.3, 0.7, h2, h1, GLASS);
+    foot(ctx, ox, oy, 0.1, 0.9, 6);
+    // A rail around every step of it
+    railing(ctx, ox, oy, [
+      [0.14, 0.86, h3],
+      [0.86, 0.86, h3],
+      [0.86, 0.14, h3],
+    ]);
+    railing(ctx, ox, oy, [
+      [0.22, 0.78, h2],
+      [0.78, 0.78, h2],
+      [0.78, 0.22, h2],
+    ]);
     box(ctx, ox, oy, 0.28, 0.28, 0.72, 0.72, h1, h1 + 2, "#8f98a3");
+    cooler(ctx, ox, oy, 0.32, 0.56, h1 + 2, 0.09);
+    aerial(ctx, ox, oy, 0.4, 0.36, h1 + 2, 7);
     box(ctx, ox, oy, 0.58, 0.58, 0.68, 0.68, h1 + 2, h1 + 8, "#6b7a88");
     cylinder(ctx, ox, oy, 0.63, 0.63, 0.07, h1 + 8, h1 + 10, "#6b7a88");
+    ladder(ctx, ox, oy, 0.63, 0.68, h1 + 2, h1 + 8);
+    hoops(ctx, ox, oy, 0.63, 0.63, 0.07, [h1 + 9], "#3a3d42", 0.3);
   } else if (shape === 5) {
     // A tall block with a lower one in front of it, and plants on both roofs
     const tall = 58 + (color % 3) * 6;
@@ -1459,18 +2607,40 @@ function drawTower(
     box(ctx, ox, oy, 0.14, 0.14, 0.52, 0.52, 6, tall, wall, shade(wall, 1.15));
     floors(ctx, ox, oy, 0.14, 0.52, 6, tall, GLASS);
     box(ctx, ox, oy, 0.14, 0.14, 0.48, 0.48, tall, tall + 3, "#8f98a3");
+    deck(ctx, ox, oy, 0.14, 0.14, 0.48, 0.48, tall + 3, "#8f98a3", 0.02);
     cylinder(ctx, ox, oy, 0.31, 0.31, 0.05, tall + 3, tall + 5, "#4f9a3f");
+    extra(() => {
+      cylinder(ctx, ox, oy, 0.2, 0.42, 0.03, tall + 3, tall + 4.6, "#5a9a48");
+      cylinder(ctx, ox, oy, 0.42, 0.2, 0.03, tall + 3, tall + 4.6, "#5a9a48");
+    });
+    cooler(ctx, ox, oy, 0.36, 0.38, tall + 3, 0.07);
     box(ctx, ox, oy, 0.46, 0.46, 0.86, 0.86, 6, low, wall, shade(wall, 1.08));
     windowBand(ctx, ox, oy, "left", 0.52, 0.8, 0.86, 15, low - 2, GLASS);
     windowBand(ctx, ox, oy, "right", 0.52, 0.8, 0.86, 10, low - 2, GLASS);
     windowBand(ctx, ox, oy, "left", 0.58, 0.68, 0.86, 6, 12, DOOR);
     box(ctx, ox, oy, 0.5, 0.5, 0.82, 0.82, low, low + 2.5, "#8f98a3");
+    deck(ctx, ox, oy, 0.5, 0.5, 0.82, 0.82, low + 2.5, "#8f98a3", 0.02);
     cylinder(ctx, ox, oy, 0.66, 0.66, 0.04, low + 2.5, low + 4.5, "#5a9a48");
+    extra(() => {
+      // A garden on the roof: beds, tubs and a bench
+      box(ctx, ox, oy, 0.53, 0.72, 0.62, 0.79, low + 2.5, low + 3.3, "#4f9a3f");
+      box(ctx, ox, oy, 0.72, 0.53, 0.79, 0.62, low + 2.5, low + 3.3, "#4f9a3f");
+      cylinder(ctx, ox, oy, 0.76, 0.76, 0.025, low + 2.5, low + 4, "#5a9a48");
+    });
+    railing(ctx, ox, oy, [
+      [0.5, 0.82, low + 2.5],
+      [0.82, 0.82, low + 2.5],
+      [0.82, 0.5, low + 2.5],
+    ]);
+    foot(ctx, ox, oy, 0.1, 0.9, 6);
   } else if (shape === 6) {
     // A brick apartment tower with balconies
     const h = 52 + (color % 3) * 7;
     box(ctx, ox, oy, 0.12, 0.12, 0.88, 0.88, 0, 7, shade(wall, 0.8));
     box(ctx, ox, oy, 0.16, 0.16, 0.84, 0.84, 7, h, BRICK, shade(BRICK, 1.08));
+    bricks(ctx, ox, oy, "left", 0.16, 0.84, 0.84, 7, h, shade(BRICK, 0.84));
+    bricks(ctx, ox, oy, "right", 0.16, 0.84, 0.84, 7, h, shade(BRICK, 0.8));
+    foot(ctx, ox, oy, 0.12, 0.88, 7);
     for (let z = 10; z + 3 <= h; z += 7) {
       windowBand(ctx, ox, oy, "left", 0.22, 0.78, 0.84, z, z + 2.5, GLASS);
       windowBand(ctx, ox, oy, "right", 0.22, 0.78, 0.84, z, z + 2.5, GLASS);
@@ -1500,6 +2670,19 @@ function drawTower(
       );
       if (z > 10) {
         box(ctx, ox, oy, 0.2, 0.84, 0.8, 0.9, z - 1.5, z, "#ece7dc");
+        railing(
+          ctx,
+          ox,
+          oy,
+          [
+            [0.2, 0.9, z],
+            [0.8, 0.9, z],
+            [0.8, 0.84, z],
+          ],
+          "#3a3d42",
+          1.9,
+          0.04
+        );
       }
     }
     if (color % 2 === 0) {
@@ -1509,6 +2692,13 @@ function drawTower(
       box(ctx, ox, oy, 0.3, 0.3, 0.7, 0.7, h, h + 10, wall, shade(wall, 1.1));
       floors(ctx, ox, oy, 0.3, 0.7, h, h + 10, GLASS);
       box(ctx, ox, oy, 0.36, 0.36, 0.64, 0.64, h + 10, h + 12, "#8f98a3");
+      vent(ctx, ox, oy, 0.44, 0.56, h + 12);
+      vent(ctx, ox, oy, 0.56, 0.44, h + 12);
+      railing(ctx, ox, oy, [
+        [0.16, 0.84, h],
+        [0.84, 0.84, h],
+        [0.84, 0.16, h],
+      ]);
     }
   } else if (shape === 7) {
     // A round shaft with a wide viewing deck on top
@@ -1539,8 +2729,13 @@ function drawTower(
       GLASS,
       shade(wall, 0.9)
     );
+    staves(ctx, ox, oy, 0.5, 0.5, 0.38, h + 2, h + 6, "#dfe6ec", 22, 0.3);
+    hoops(ctx, ox, oy, 0.5, 0.5, 0.38, [h - 1], shade(wall, 0.7), 0.4);
+    crownRail(ctx, ox, oy, 0.5, 0.5, 0.36, h + 6);
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.2, h + 6, h + 8, wall);
-    box(ctx, ox, oy, 0.42, 0.42, 0.58, 0.58, h + 8, h + 12, "#9aa3ad");
+    plantRoom(ctx, ox, oy, 0.42, 0.42, 0.58, 0.58, h + 8, h + 12);
+    aerial(ctx, ox, oy, 0.5, 0.5, h + 12, 6);
+    foot(ctx, ox, oy, 0.12, 0.88, 7);
   } else if (shape === 8) {
     // A block with a stepped roof and a billboard
     const h = 54 + (color % 3) * 5;
@@ -1550,6 +2745,9 @@ function drawTower(
     box(ctx, ox, oy, 0.2, 0.2, 0.8, 0.8, h, h + 3, "#8f98a3");
     box(ctx, ox, oy, 0.26, 0.26, 0.74, 0.74, h + 3, h + 5, shade(wall, 0.95));
     box(ctx, ox, oy, 0.32, 0.38, 0.68, 0.72, h + 5, h + 7, shade(wall, 0.88));
+    foot(ctx, ox, oy, 0.12, 0.88, 7);
+    vent(ctx, ox, oy, 0.24, 0.74, h + 3);
+    vent(ctx, ox, oy, 0.74, 0.24, h + 3);
     // The sign stands on the roof and faces the street
     const sign = color % 2 === 0 ? "#c8553d" : "#3f8fbf";
     box(
@@ -1577,6 +2775,33 @@ function drawTower(
       h + 12,
       "#f4f1ea"
     );
+    // What the sign says, and the lamps that light it
+    signboard(
+      ctx,
+      ox,
+      oy,
+      "left",
+      0.33,
+      0.67,
+      0.54,
+      h + 8.5,
+      h + 13.5,
+      sign,
+      "#f4f1ea"
+    );
+    for (const x of [0.36, 0.5, 0.64]) {
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [x, 0.54, h + 15],
+          [x, 0.6, h + 16],
+        ],
+        "#3a3d42",
+        0.3
+      );
+    }
   } else {
     box(ctx, ox, oy, 0.12, 0.12, 0.88, 0.88, 0, 7, shade(wall, 0.8));
     windowBand(ctx, ox, oy, "left", 0.2, 0.8, 0.88, 1.5, 5.5, GLASS);
@@ -1595,8 +2820,11 @@ function drawTower(
       shade(wall, 1.15)
     );
     floors(ctx, ox, oy, 0.18, 0.82, 7, height, GLASS);
-    box(ctx, ox, oy, 0.34, 0.34, 0.6, 0.6, height, height + 5, "#8f98a3");
-    box(ctx, ox, oy, 0.62, 0.4, 0.72, 0.5, height, height + 3, "#a9b1ba");
+    foot(ctx, ox, oy, 0.12, 0.88, 7, false);
+    deck(ctx, ox, oy, 0.18, 0.18, 0.82, 0.82, height, shade(wall, 1.15));
+    plantRoom(ctx, ox, oy, 0.34, 0.34, 0.6, 0.6, height, height + 5, "#8f98a3");
+    plantRoom(ctx, ox, oy, 0.62, 0.4, 0.72, 0.5, height, height + 3, "#a9b1ba");
+    rooftop(ctx, ox, oy, 0.18, 0.18, 0.82, 0.82, height, color + 1);
   }
 }
 
@@ -1613,6 +2841,21 @@ const SKYSCRAPERS = [
 // A mast with a red light on top, for the tallest buildings
 function mast(ctx: Ctx, ox: number, oy: number, z0: number, z1: number) {
   box(ctx, ox, oy, 0.485, 0.485, 0.515, 0.515, z0, z1, "#c8ced6");
+  // Rings around it, and a dish or two
+  for (let z = z0 + 4; z < z1 - 2; z += 4) {
+    line(
+      ctx,
+      ox,
+      oy,
+      [
+        [0.47, 0.53, z],
+        [0.53, 0.53, z],
+        [0.53, 0.47, z],
+      ],
+      "#8d9399",
+      0.5
+    );
+  }
   ctx.fillStyle = ink("#e5484d");
   ctx.fillRect(ox - 1, oy + HALF_H - z1 - 2, 2, 2);
 }
@@ -1631,8 +2874,10 @@ function drawSkyscraper(
 
   // A wide base that every skyscraper stands on
   box(ctx, ox, oy, 0.1, 0.1, 0.9, 0.9, 0, 10, frame);
-  windowBand(ctx, ox, oy, "left", 0.18, 0.82, 0.9, 2, 8, shade(glass, 0.8));
-  windowBand(ctx, ox, oy, "right", 0.18, 0.82, 0.9, 2, 8, shade(glass, 0.8));
+  ribbon(ctx, ox, oy, "left", 0.18, 0.82, 0.9, 2, 8, shade(glass, 0.8));
+  ribbon(ctx, ox, oy, "right", 0.18, 0.82, 0.9, 2, 8, shade(glass, 0.8));
+  band(ctx, ox, oy, 0.1, 0.1, 0.9, 0.9, 9, 10, shade(frame, 0.86));
+  entrance(ctx, ox, oy, "left", 0.4, 0.6, 0.9, 7.4, shade(glass, 0.6));
 
   if (shape === 1) {
     // Stone steps that get narrower toward the top
@@ -1645,6 +2890,35 @@ function drawSkyscraper(
     for (const [inset, from, to] of steps) {
       box(ctx, ox, oy, inset, inset, 1 - inset, 1 - inset, from, to, frame);
       floors(ctx, ox, oy, inset, 1 - inset, from, to, shade(glass, 0.9));
+      // Piers of stone all the way up every step, and a ledge on top
+      const span = 1 - inset * 2;
+      for (const part of [0.27, 0.5, 0.73]) {
+        const edge = inset + span * part - 0.012;
+        band(
+          ctx,
+          ox,
+          oy,
+          edge,
+          edge,
+          edge + 0.024,
+          edge + 0.024,
+          from,
+          to,
+          frame
+        );
+      }
+      band(
+        ctx,
+        ox,
+        oy,
+        inset,
+        inset,
+        1 - inset,
+        1 - inset,
+        to - 1.2,
+        to,
+        shade(frame, 1.1)
+      );
     }
     mast(ctx, ox, oy, 118, 134);
   } else if (shape === 2) {
@@ -1660,8 +2934,14 @@ function drawSkyscraper(
       shade(glass, 1.45),
       11
     );
+    staves(ctx, ox, oy, 0.5, 0.5, 0.36, 10, crown - 8, shade(glass, 0.82), 20);
+    for (let z = 14; z < crown - 10; z += 11) {
+      hoops(ctx, ox, oy, 0.5, 0.5, 0.36, [z], shade(glass, 0.82), 0.3);
+    }
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.36, crown - 8, crown - 6, frame);
+    crownRail(ctx, ox, oy, 0.5, 0.5, 0.34, crown - 6);
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.2, crown - 6, crown, glass, frame);
+    staves(ctx, ox, oy, 0.5, 0.5, 0.2, crown - 6, crown, shade(glass, 0.7), 10);
     mast(ctx, ox, oy, crown, crown + 14);
   } else if (shape === 3) {
     // Twin towers side by side, with a bridge between them high up
@@ -1671,23 +2951,18 @@ function drawSkyscraper(
     const lit = shade(glass, 1.35);
     box(ctx, ox, oy, 0.14, 0.3, 0.44, 0.7, 10, tall, shade(glass, 0.88), frame);
     slabFloors(ctx, ox, oy, 0.14, 0.3, 0.44, 0.7, 10, tall, lit);
-    box(ctx, ox, oy, 0.22, 0.42, 0.36, 0.58, tall, tall + 3, "#8f98a3");
+    deck(ctx, ox, oy, 0.14, 0.3, 0.44, 0.7, tall, frame);
+    plantRoom(ctx, ox, oy, 0.22, 0.42, 0.36, 0.58, tall, tall + 3, "#8f98a3");
+    vent(ctx, ox, oy, 0.2, 0.64, tall);
+    cooler(ctx, ox, oy, 0.3, 0.6, tall, 0.07);
     box(ctx, ox, oy, 0.44, 0.42, 0.56, 0.58, bridge, bridge + 5, frame);
-    windowBand(
-      ctx,
-      ox,
-      oy,
-      "left",
-      0.45,
-      0.55,
-      0.58,
-      bridge + 1,
-      bridge + 4,
-      lit
-    );
+    ribbon(ctx, ox, oy, "left", 0.45, 0.55, 0.58, bridge + 1, bridge + 4, lit);
     box(ctx, ox, oy, 0.56, 0.3, 0.86, 0.7, 10, short, glass, frame);
     slabFloors(ctx, ox, oy, 0.56, 0.3, 0.86, 0.7, 10, short, lit);
-    box(ctx, ox, oy, 0.64, 0.42, 0.78, 0.58, short, short + 3, "#8f98a3");
+    deck(ctx, ox, oy, 0.56, 0.3, 0.86, 0.7, short, frame);
+    plantRoom(ctx, ox, oy, 0.64, 0.42, 0.78, 0.58, short, short + 3, "#8f98a3");
+    dish(ctx, ox, oy, 0.62, 0.64, short);
+    cooler(ctx, ox, oy, 0.72, 0.6, short, 0.07);
   } else if (shape === 4) {
     // A tapering glass tower ending in a spire
     const top = 120 + (color % 3) * 4;
@@ -1748,6 +3023,8 @@ function drawSkyscraper(
     // A round tower with a narrow waist and a wide crown
     const mid = 104 + (color % 3) * 5;
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.38, 10, 32, frame, frame);
+    hoops(ctx, ox, oy, 0.5, 0.5, 0.38, [15.5, 21, 26.5], shade(frame, 0.72));
+    staves(ctx, ox, oy, 0.5, 0.5, 0.38, 10, 32, shade(frame, 0.8), 12);
     roundFloors(ctx, ox, oy, 0.38, 32, mid - 18, glass, shade(glass, 1.4), 10);
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.24, mid - 18, mid - 8, glass, frame);
     roundFloors(
@@ -1763,7 +3040,21 @@ function drawSkyscraper(
     );
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.42, mid + 8, mid + 12, frame);
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.44, mid + 12, mid + 14, glass, frame);
+    staves(ctx, ox, oy, 0.5, 0.5, 0.44, mid + 12, mid + 14, "#f3f0e8", 26);
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.36, mid + 14, mid + 18, glass, frame);
+    staves(
+      ctx,
+      ox,
+      oy,
+      0.5,
+      0.5,
+      0.36,
+      mid + 14,
+      mid + 18,
+      shade(glass, 0.7),
+      18
+    );
+    crownRail(ctx, ox, oy, 0.5, 0.5, 0.33, mid + 18);
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.1, mid + 18, mid + 22, frame);
     mast(ctx, ox, oy, mid + 22, Math.min(148, mid + 32));
   } else if (shape === 7) {
@@ -1790,8 +3081,62 @@ function drawSkyscraper(
     buttress(0.74, 0.18);
     buttress(0.18, 0.74);
     buttress(0.74, 0.74);
+    // Every buttress ends in a cap
+    for (const [x, y] of [
+      [0.74, 0.18],
+      [0.18, 0.74],
+      [0.74, 0.74],
+    ]) {
+      band(
+        ctx,
+        ox,
+        oy,
+        x,
+        y,
+        x + 0.08,
+        y + 0.08,
+        top - 20,
+        top - 18,
+        "#f3f0e8"
+      );
+    }
     const crown = top + 14;
     box(ctx, ox, oy, 0.3, 0.3, 0.7, 0.7, top, top + 5, frame);
+    for (const [inset, from, to] of [
+      [0.3, top, top + 5],
+      [0.34, top + 5, top + 9],
+      [0.38, top + 9, crown],
+    ]) {
+      // Fins up the sides of the crown
+      seams(
+        ctx,
+        ox,
+        oy,
+        "left",
+        inset,
+        1 - inset,
+        1 - inset,
+        from,
+        to,
+        shade(frame, 0.62),
+        0.04,
+        0.35
+      );
+      seams(
+        ctx,
+        ox,
+        oy,
+        "right",
+        inset,
+        1 - inset,
+        1 - inset,
+        from,
+        to,
+        shade(frame, 0.5),
+        0.04,
+        0.35
+      );
+    }
     box(
       ctx,
       ox,
@@ -1874,7 +3219,12 @@ function drawSkyscraper(
     }
     box(ctx, ox, oy, 0.3, 0.3, 0.7, 0.7, shaft, crown, glass, frame);
     floors(ctx, ox, oy, 0.3, 0.7, shaft, crown, shade(glass, 1.45));
-    box(ctx, ox, oy, 0.42, 0.42, 0.58, 0.58, crown, crown + 4, "#8f98a3");
+    railing(ctx, ox, oy, [
+      [0.18, 0.82, shaft],
+      [0.82, 0.82, shaft],
+      [0.82, 0.18, shaft],
+    ]);
+    plantRoom(ctx, ox, oy, 0.42, 0.42, 0.58, 0.58, crown, crown + 4, "#8f98a3");
     mast(ctx, ox, oy, crown + 4, crown + 18);
   }
 }
@@ -1904,6 +3254,27 @@ function drawShops(ctx: Ctx, ox: number, oy: number, color: number) {
   windowBand(ctx, ox, oy, "left", 0.46, 0.56, 0.86, 0, 7.5, "#6b4a2b");
   windowBand(ctx, ox, oy, "left", 0.6, 0.8, 0.86, 1.5, 7.5, GLASS);
   windowBand(ctx, ox, oy, "right", 0.2, 0.8, 0.86, 1.5, 7.5, GLASS);
+  wares(ctx, ox, oy, "left", 0.2, 0.42, 0.86, 1.9);
+  wares(ctx, ox, oy, "left", 0.6, 0.8, 0.86, 1.9);
+  wares(ctx, ox, oy, "right", 0.2, 0.8, 0.86, 1.9);
+  // The names of the shops, over their awnings
+  for (const side of ["left", "right"] as const) {
+    for (const from of [0.18, 0.5]) {
+      signboard(
+        ctx,
+        ox,
+        oy,
+        side,
+        from,
+        from + 0.3,
+        0.86,
+        11.5,
+        13.6,
+        shade(awning, from < 0.4 ? 0.8 : 0.62),
+        "#f4f1ea"
+      );
+    }
+  }
   for (let stripe = 0; stripe < 8; stripe++) {
     const from = 0.14 + stripe * 0.09;
     const fill = stripe % 2 === 0 ? awning : "#f4f1ea";
@@ -1932,7 +3303,32 @@ function drawShops(ctx: Ctx, ox: number, oy: number, color: number) {
       shade(fill, 0.84)
     );
   }
-  box(ctx, ox, oy, 0.5, 0.3, 0.74, 0.54, 15.5, 18.5, "#8f98a3");
+  // The hem of the awnings
+  line(
+    ctx,
+    ox,
+    oy,
+    [
+      [0.14, 1, 8],
+      [0.86, 1, 8],
+    ],
+    shade(awning, 0.7),
+    0.6
+  );
+  line(
+    ctx,
+    ox,
+    oy,
+    [
+      [1, 0.14, 8],
+      [1, 0.86, 8],
+    ],
+    shade(awning, 0.56),
+    0.6
+  );
+  deck(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 15.5, "#b9b4a8");
+  plantRoom(ctx, ox, oy, 0.5, 0.3, 0.74, 0.54, 15.5, 18.5, "#8f98a3");
+  rooftop(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 15.5, color);
 }
 
 // A small shop on a corner, with the flat of the shopkeeper over it: where
@@ -1971,15 +3367,22 @@ function drawCornerShop(
 
   if (shape === 1) {
     groundShadow(ctx, ox, oy + HALF_H + 2, 15);
-    box(ctx, ox, oy, 0.26, 0.3, 0.76, 0.72, 0, 9, wall, "#b9b4a8");
+    walls(ctx, ox, oy, 0.26, 0.3, 0.76, 0.72, 0, 9, wall, "#b9b4a8");
     windowBand(ctx, ox, oy, "left", 0.31, 0.52, 0.72, 2, 6.5, GLASS);
     windowBand(ctx, ox, oy, "left", 0.58, 0.69, 0.72, 0, 6.5, DOOR);
     windowBand(ctx, ox, oy, "right", 0.36, 0.66, 0.76, 2, 6.5, GLASS);
+    wares(ctx, ox, oy, "left", 0.31, 0.52, 0.72, 2.4);
+    wares(ctx, ox, oy, "right", 0.36, 0.66, 0.76, 2.4);
+    lamp(ctx, ox, oy, "left", 0.72, 0.72, 5.6);
     box(ctx, ox, oy, 0.24, 0.28, 0.78, 0.74, 9, 10.5, shade(wall, 0.9));
+    deck(ctx, ox, oy, 0.24, 0.28, 0.78, 0.74, 10.5, shade(wall, 0.9));
+    cooler(ctx, ox, oy, 0.56, 0.36, 10.5, 0.09);
+    vent(ctx, ox, oy, 0.36, 0.44, 10.5);
     shade4(0.29, 0.54, 0.72, 8.5);
     // The sign stands on the roof, along the front
     box(ctx, ox, oy, 0.3, 0.66, 0.72, 0.7, 10.5, 15.5, awning);
     windowBand(ctx, ox, oy, "left", 0.34, 0.68, 0.7, 11.7, 14.3, cloth);
+    signboard(ctx, ox, oy, "left", 0.34, 0.68, 0.7, 11.7, 14.3, cloth, awning);
     // Crates of fruit by the door
     box(ctx, ox, oy, 0.72, 0.76, 0.8, 0.84, 0, 2, "#a67c52", "#d9534f");
     box(ctx, ox, oy, 0.62, 0.78, 0.7, 0.86, 0, 2, "#a67c52", "#e0a030");
@@ -1987,20 +3390,45 @@ function drawCornerShop(
   }
 
   groundShadow(ctx, ox, oy + HALF_H + 3, 17);
-  box(ctx, ox, oy, 0.24, 0.24, 0.78, 0.78, 0, 16, wall);
+  walls(ctx, ox, oy, 0.24, 0.24, 0.78, 0.78, 0, 16, wall);
   windowBand(ctx, ox, oy, "left", 0.29, 0.5, 0.78, 1.5, 6.5, GLASS);
   windowBand(ctx, ox, oy, "left", 0.57, 0.69, 0.78, 0, 6.5, DOOR);
   windowBand(ctx, ox, oy, "right", 0.3, 0.72, 0.78, 1.5, 6.5, GLASS);
+  wares(ctx, ox, oy, "left", 0.29, 0.5, 0.78, 1.9);
+  wares(ctx, ox, oy, "right", 0.3, 0.72, 0.78, 1.9);
   // Its name, in a band over the windows on both sides
   windowBand(ctx, ox, oy, "left", 0.24, 0.78, 0.78, 7.5, 9.5, awning);
   windowBand(ctx, ox, oy, "right", 0.24, 0.78, 0.78, 7.5, 9.5, awning);
+  signboard(ctx, ox, oy, "left", 0.55, 0.76, 0.78, 7.7, 9.3, awning, cloth);
+  signboard(ctx, ox, oy, "right", 0.3, 0.72, 0.78, 7.7, 9.3, awning, cloth);
   for (const from of [0.32, 0.58]) {
     windowBand(ctx, ox, oy, "left", from, from + 0.12, 0.78, 11, 14.5, GLASS);
     windowBand(ctx, ox, oy, "right", from, from + 0.12, 0.78, 11, 14.5, GLASS);
   }
+  flowerBox(ctx, ox, oy, "left", 0.58, 0.7, 0.78, 11, FLOWERS[color % 4]);
+  flowerBox(
+    ctx,
+    ox,
+    oy,
+    "right",
+    0.32,
+    0.44,
+    0.78,
+    11,
+    FLOWERS[(color + 1) % 4]
+  );
+  lamp(ctx, ox, oy, "left", 0.73, 0.78, 5.4);
+  downpipe(ctx, ox, oy, "right", 0.755, 0.78, 0, 16, shade(wall, 0.5));
   shade4(0.27, 0.52, 0.78, 7.5);
   houseHip(ctx, ox, oy, 0.2, 0.2, 0.82, 0.82, 16, 8, roof);
   chimney(ctx, ox, oy, 0.34, 0.56, 19, 25);
+  extra(() => {
+    // Crates of fruit on the pavement, and a tub of flowers
+    box(ctx, ox, oy, 0.82, 0.36, 0.9, 0.44, 0, 2, "#a67c52", "#d9534f");
+    box(ctx, ox, oy, 0.82, 0.48, 0.9, 0.56, 0, 2, "#a67c52", "#e0a030");
+    box(ctx, ox, oy, 0.82, 0.6, 0.9, 0.68, 0, 2, "#a67c52", "#4f9a3f");
+  });
+  shrub(ctx, ox, oy, 0.74, 0.86, 0.7, FLOWERS[(color + 2) % 4]);
 }
 
 const MALLS = ["#e9e4d8", "#dfe3e6", "#e6d9c6", "#d5dadd"];
@@ -2023,10 +3451,40 @@ function drawShoppingCentre(ctx: Ctx, ox: number, oy: number, color: number) {
       windowBand(ctx, ox, oy, side, 0.13, 0.6, far, z + 1.5, z + 5.8, GLASS);
       // A band in the colors of the place over every floor
       windowBand(ctx, ox, oy, side, near, 0.64, far, z + 6.5, z + 7.7, accent);
+      // The names of the shops on that floor, and what they sell
+      for (const from of [0.13, 0.3, 0.47]) {
+        signboard(
+          ctx,
+          ox,
+          oy,
+          side,
+          from,
+          from + 0.13,
+          far,
+          z + 6.6,
+          z + 7.6,
+          accent,
+          "#f4f1ea"
+        );
+        panel(
+          ctx,
+          ox,
+          oy,
+          side,
+          from + 0.14,
+          from + 0.155,
+          far,
+          z + 1,
+          z + 6.5,
+          shade(wall, side === "left" ? 0.84 : 0.66)
+        );
+      }
+      wares(ctx, ox, oy, side, 0.13, 0.6, far, z + 1.8);
     }
   }
   // The doors, under a canopy
   windowBand(ctx, ox, oy, "left", 0.27, 0.45, far, 0, 5.8, "#3c4650");
+  doors(ctx, ox, oy, "left", 0.27, 0.45, far, 5.8);
   quad(
     ctx,
     ox,
@@ -2066,6 +3524,7 @@ function drawShoppingCentre(ctx: Ctx, ox: number, oy: number, color: number) {
     top + 1.5,
     shade(wall, 0.9)
   );
+  deck(ctx, ox, oy, near + 0.03, near + 0.03, far, far, top, "#b9b4a8", 0.02);
   box(ctx, ox, oy, 0.14, 0.13, 0.62, 0.17, top, top + 8, accent);
   windowBand(
     ctx,
@@ -2079,9 +3538,38 @@ function drawShoppingCentre(ctx: Ctx, ox: number, oy: number, color: number) {
     top + 6,
     "#f4f1ea"
   );
+  signboard(
+    ctx,
+    ox,
+    oy,
+    "left",
+    0.18,
+    0.58,
+    0.17,
+    top + 2,
+    top + 6,
+    "#f4f1ea",
+    accent
+  );
+  // Coolers in a row along the side, and panels in the sun
+  for (const y of [0.14, 0.26, 0.38]) {
+    cooler(ctx, ox, oy, 0.7, y, top, 0.09);
+  }
+  solar(ctx, ox, oy, 0.66, 0.5, 0.88, 0.6, top);
   gableRoof(ctx, ox, oy, 0.2, 0.3, 0.6, 0.48, top, 4, "#9cc3d8", wall);
-  box(ctx, ox, oy, 0.2, 0.62, 0.34, 0.76, top, top + 3, "#8f98a3");
-  box(ctx, ox, oy, 0.42, 0.62, 0.54, 0.74, top, top + 2.5, "#9aa3ad");
+  plantRoom(ctx, ox, oy, 0.2, 0.62, 0.34, 0.76, top, top + 3, "#8f98a3");
+  plantRoom(ctx, ox, oy, 0.42, 0.62, 0.54, 0.74, top, top + 2.5, "#9aa3ad");
+  vent(ctx, ox, oy, 0.14, 0.84, top);
+  vent(ctx, ox, oy, 0.2, 0.84, top);
+  skylight(ctx, ox, oy, 0.3, 0.8, 0.56, 0.88, top);
+  railing(ctx, ox, oy, [
+    [near, far, top],
+    [0.64, far, top],
+  ]);
+  railing(ctx, ox, oy, [
+    [far, 0.64, top],
+    [far, near, top],
+  ]);
 
   // The hall at the corner is all glass, and a floor taller than the rest
   const [from, to] = [0.64, 0.96];
@@ -2094,6 +3582,35 @@ function drawShoppingCentre(ctx: Ctx, ox: number, oy: number, color: number) {
     for (const at of [from + 0.1, from + 0.21]) {
       windowBand(ctx, ox, oy, side, at, at + 0.012, to, 0, height, frame);
     }
+    // Thin bars between the thick ones, and the floors that show through
+    seams(
+      ctx,
+      ox,
+      oy,
+      side,
+      from,
+      to,
+      to,
+      0,
+      height,
+      shade(frame, 1.25),
+      0.035,
+      0.2
+    );
+    courses(
+      ctx,
+      ox,
+      oy,
+      side,
+      from,
+      to,
+      to,
+      0,
+      height,
+      shade(frame, 1.25),
+      floor / 2,
+      0.2
+    );
   }
   windowBand(
     ctx,
@@ -2107,6 +3624,7 @@ function drawShoppingCentre(ctx: Ctx, ox: number, oy: number, color: number) {
     6,
     "#3c4650"
   );
+  doors(ctx, ox, oy, "right", from + 0.08, from + 0.24, to, 6);
   box(
     ctx,
     ox,
@@ -2119,6 +3637,19 @@ function drawShoppingCentre(ctx: Ctx, ox: number, oy: number, color: number) {
     height + 1.5,
     frame
   );
+  deck(
+    ctx,
+    ox,
+    oy,
+    from - 0.02,
+    from - 0.02,
+    to + 0.02,
+    to + 0.02,
+    height + 1.5,
+    frame,
+    0.02
+  );
+  aerial(ctx, ox, oy, from + 0.08, from + 0.08, height + 1.5, 6);
 }
 
 // What churches are built of, and squares are paved with
@@ -2136,7 +3667,29 @@ function drawChurch(ctx: Ctx, ox: number, oy: number) {
 
   // The tower stands at the far end, with the nave in front of it
   box(ctx, ox, oy, 0.12, 0.34, 0.4, 0.66, 0, 32, stone);
+  ashlar(ctx, ox, oy, 0.12, 0.34, 0.4, 0.66, 0, 32, stone);
+  band(ctx, ox, oy, 0.12, 0.34, 0.4, 0.66, 19.4, 20.2, shade(stone, 1.08));
+  band(ctx, ox, oy, 0.12, 0.34, 0.4, 0.66, 30.8, 32, shade(stone, 1.08));
   windowBand(ctx, ox, oy, "left", 0.22, 0.3, 0.66, 22, 28, "#4a4f57");
+  louvre(ctx, ox, oy, "left", 0.22, 0.3, 0.66, 22, 28, "#4a4f57");
+  extra(() =>
+    windowBand(ctx, ox, oy, "right", 0.46, 0.54, 0.4, 22, 28, "#4a4f57")
+  );
+  louvre(ctx, ox, oy, "right", 0.46, 0.54, 0.4, 22, 28, "#4a4f57");
+  roundel(
+    ctx,
+    ox,
+    oy,
+    "left",
+    0.26,
+    0.66,
+    15,
+    2.8,
+    "#3a3d42",
+    "#f3f0e8",
+    0,
+    "#3a3d42"
+  );
   quad(
     ctx,
     ox,
@@ -2159,8 +3712,36 @@ function drawChurch(ctx: Ctx, ox: number, oy: number) {
     ],
     shade(slate, 0.66)
   );
+  tiles(
+    ctx,
+    ox,
+    oy,
+    [0.1, 0.68, 32],
+    [0.42, 0.68, 32],
+    [0.26, 0.5, 50],
+    [0.26, 0.5, 50],
+    shade(slate, 0.9)
+  );
+  tiles(
+    ctx,
+    ox,
+    oy,
+    [0.42, 0.68, 32],
+    [0.42, 0.32, 32],
+    [0.26, 0.5, 50],
+    [0.26, 0.5, 50],
+    shade(slate, 0.66)
+  );
+  cross(ctx, ox, oy, 0.26, 0.5, 50, 5);
 
   box(ctx, ox, oy, 0.38, 0.28, 0.9, 0.72, 0, 13, stone);
+  ashlar(ctx, ox, oy, 0.38, 0.28, 0.9, 0.72, 0, 13, stone);
+  extra(() => {
+    // A buttress between every two windows
+    for (const x of [0.41, 0.55, 0.69, 0.83]) {
+      box(ctx, ox, oy, x, 0.72, x + 0.03, 0.75, 0, 10, stone);
+    }
+  });
   for (const from of [0.46, 0.6, 0.74]) {
     windowBand(
       ctx,
@@ -2174,9 +3755,35 @@ function drawChurch(ctx: Ctx, ox: number, oy: number) {
       10.5,
       "#4f74b3"
     );
+    lancet(ctx, ox, oy, "left", from, from + 0.07, 0.72, 3.5, 10);
   }
   windowBand(ctx, ox, oy, "right", 0.43, 0.57, 0.9, 0, 8, "#6b4a2b");
+  lamp(ctx, ox, oy, "right", 0.62, 0.9, 6.5);
   gableRoof(ctx, ox, oy, 0.36, 0.25, 0.92, 0.75, 13, 11, slate, stone);
+  roundel(
+    ctx,
+    ox,
+    oy,
+    "right",
+    0.5,
+    0.9,
+    14,
+    3,
+    shade(stone, 0.7),
+    STAINED_GLASS,
+    8,
+    shade(stone, 0.8)
+  );
+  // The churchyard, and the path to the door
+  lay(ctx, ox, oy, 0.9, 0.44, 0.99, 0.56, PAVING);
+  graves(ctx, ox, oy, [
+    [0.47, 0.84],
+    [0.58, 0.9],
+    [0.68, 0.83],
+    [0.8, 0.88],
+  ]);
+  shrub(ctx, ox, oy, 0.93, 0.34, 0.8);
+  shrub(ctx, ox, oy, 0.93, 0.66, 0.8);
 }
 
 // A lawn with paths to a fountain, and trees around it
@@ -2184,8 +3791,50 @@ function drawPark(ctx: Ctx, ox: number, oy: number, variant: number) {
   flat(ctx, ox, oy, 0.05, 0.05, 0.95, 0.95, look.lawn);
   flat(ctx, ox, oy, 0.45, 0.05, 0.55, 0.95, "#e3d6ad");
   flat(ctx, ox, oy, 0.05, 0.45, 0.95, 0.55, "#e3d6ad");
+  // Beds of flowers where the paths cross, and a border along the paths
+  for (const [x, y, flowers] of [
+    [0.27, 0.27, "#d9534f"],
+    [0.61, 0.27, "#e0a030"],
+    [0.27, 0.61, "#c48ad6"],
+    [0.61, 0.61, "#f7d9e3"],
+  ] as const) {
+    lay(ctx, ox, oy, x, y, x + 0.12, y + 0.12, "#5aa648");
+    for (const [dx, dy] of [
+      [0.015, 0.015],
+      [0.065, 0.03],
+      [0.03, 0.075],
+      [0.08, 0.08],
+    ]) {
+      lay(ctx, ox, oy, x + dx, y + dy, x + dx + 0.025, y + dy + 0.025, flowers);
+    }
+  }
+  for (const at of [0.44, 0.55]) {
+    lay(ctx, ox, oy, at, 0.05, at + 0.01, 0.95, "#cdbf94");
+    lay(ctx, ox, oy, 0.05, at, 0.95, at + 0.01, "#cdbf94");
+  }
+  lay(ctx, ox, oy, 0.45, 0.45, 0.55, 0.55, "#e3d6ad");
   cylinder(ctx, ox, oy, 0.5, 0.5, 0.15, 0, 2.5, "#cfc9bb", "#74b6e6");
+  disc(ctx, ox, oy, 0.5, 0.5, 0.09, 2.5, "#a5d2f0");
   cylinder(ctx, ox, oy, 0.5, 0.5, 0.03, 2.5, 6, "#cfc9bb", "#e9f4fb");
+  extra(() => {
+    // The water that the fountain throws up, and where it comes down
+    const { px, py } = spot(ox, oy, 0.5, 0.5);
+    ctx.strokeStyle = ink("#e9f4fb");
+    ctx.lineWidth = 0.4;
+    ctx.beginPath();
+    for (const reach of [-4.5, -2.4, 2.4, 4.5]) {
+      ctx.moveTo(px, py - 6);
+      ctx.quadraticCurveTo(px + reach * 0.6, py - 10, px + reach, py - 2.6);
+    }
+    ctx.moveTo(px, py - 6);
+    ctx.lineTo(px, py - 9.5);
+    ctx.stroke();
+  });
+  bench(ctx, ox, oy, 0.76, 0.41, true);
+  bench(ctx, ox, oy, 0.14, 0.41, true);
+  bench(ctx, ox, oy, 0.41, 0.76, false);
+  lamppost(ctx, ox, oy, 0.42, 0.9, 8);
+  lamppost(ctx, ox, oy, 0.9, 0.42, 8);
   drawTrees(
     ctx,
     ox,
@@ -2202,6 +3851,7 @@ function drawPark(ctx: Ctx, ox: number, oy: number, variant: number) {
 function drawChapel(ctx: Ctx, ox: number, oy: number) {
   groundShadow(ctx, ox, oy + HALF_H + 2, 15);
   box(ctx, ox, oy, 0.3, 0.34, 0.78, 0.66, 0, 9, STONE);
+  ashlar(ctx, ox, oy, 0.3, 0.34, 0.78, 0.66, 0, 9, STONE);
   for (const from of [0.4, 0.56]) {
     windowBand(
       ctx,
@@ -2215,13 +3865,40 @@ function drawChapel(ctx: Ctx, ox: number, oy: number) {
       7.5,
       STAINED_GLASS
     );
+    lancet(ctx, ox, oy, "left", from, from + 0.07, 0.66, 2.5, 7);
   }
   windowBand(ctx, ox, oy, "right", 0.45, 0.55, 0.78, 0, 6.5, CHURCH_DOOR);
+  lamp(ctx, ox, oy, "right", 0.6, 0.78, 5.6);
   gableRoof(ctx, ox, oy, 0.28, 0.31, 0.8, 0.69, 9, 9, SLATE, STONE);
+  roundel(
+    ctx,
+    ox,
+    oy,
+    "right",
+    0.5,
+    0.78,
+    10.6,
+    1.9,
+    shade(STONE, 0.7),
+    STAINED_GLASS,
+    6,
+    shade(STONE, 0.8)
+  );
   box(ctx, ox, oy, 0.66, 0.45, 0.76, 0.55, 15, 22, STONE);
   windowBand(ctx, ox, oy, "left", 0.69, 0.73, 0.55, 17.5, 21, BELFRY);
   windowBand(ctx, ox, oy, "right", 0.48, 0.52, 0.76, 17.5, 21, BELFRY);
+  // The bell shows in both of them
+  panel(ctx, ox, oy, "left", 0.7, 0.72, 0.55, 18, 19.6, "#d9b44a");
+  panel(ctx, ox, oy, "right", 0.49, 0.51, 0.76, 18, 19.6, "#b8963a");
   hipRoof(ctx, ox, oy, 0.64, 0.43, 0.78, 0.57, 22, 8, SLATE);
+  cross(ctx, ox, oy, 0.71, 0.5, 30, 3.4);
+  lay(ctx, ox, oy, 0.78, 0.45, 0.94, 0.55, PAVING);
+  graves(ctx, ox, oy, [
+    [0.36, 0.78],
+    [0.48, 0.84],
+    [0.6, 0.78],
+  ]);
+  shrub(ctx, ox, oy, 0.82, 0.68, 0.8);
 }
 
 // A church for a city: a long nave with a transept and a spire where they
@@ -2230,6 +3907,7 @@ function drawCathedral(ctx: Ctx, ox: number, oy: number) {
   groundShadow(ctx, ox, oy + HALF_H + 3, 30);
 
   box(ctx, ox, oy, 0.06, 0.3, 0.76, 0.7, 0, 24, STONE);
+  ashlar(ctx, ox, oy, 0.06, 0.3, 0.76, 0.7, 0, 24, STONE);
   for (const from of [0.11, 0.22, 0.54, 0.65]) {
     windowBand(
       ctx,
@@ -2243,19 +3921,48 @@ function drawCathedral(ctx: Ctx, ox: number, oy: number) {
       19,
       STAINED_GLASS
     );
+    lancet(ctx, ox, oy, "left", from, from + 0.06, 0.7, 6, 19);
   }
+  extra(() => {
+    // Buttresses along the nave, each with a pinnacle on top
+    for (const x of [0.07, 0.18, 0.29, 0.5, 0.61, 0.72]) {
+      box(ctx, ox, oy, x, 0.7, x + 0.025, 0.735, 0, 20, STONE);
+      hipRoof(ctx, ox, oy, x, 0.7, x + 0.025, 0.735, 20, 4, SLATE);
+    }
+  });
   gableRoof(ctx, ox, oy, 0.04, 0.28, 0.76, 0.72, 24, 13, SLATE, STONE);
 
   box(ctx, ox, oy, 0.34, 0.7, 0.5, 0.84, 0, 24, STONE);
+  ashlar(ctx, ox, oy, 0.34, 0.7, 0.5, 0.84, 0, 24, STONE);
   windowBand(ctx, ox, oy, "left", 0.39, 0.45, 0.84, 6, 20, STAINED_GLASS);
+  lancet(ctx, ox, oy, "left", 0.39, 0.45, 0.84, 6, 20);
   gableRoof(ctx, ox, oy, 0.33, 0.5, 0.51, 0.86, 24, 9, SLATE, STONE, false);
   box(ctx, ox, oy, 0.39, 0.47, 0.45, 0.53, 33, 40, SLATE);
+  louvre(ctx, ox, oy, "left", 0.4, 0.44, 0.53, 34.5, 39, BELFRY);
   hipRoof(ctx, ox, oy, 0.38, 0.46, 0.46, 0.54, 40, 15, SLATE);
+  cross(ctx, ox, oy, 0.42, 0.5, 55, 4);
 
   // The front, from the far tower to the near one
   const tower = (y0: number) => {
     box(ctx, ox, oy, 0.74, y0, 0.94, y0 + 0.22, 0, 46, STONE);
+    ashlar(ctx, ox, oy, 0.74, y0, 0.94, y0 + 0.22, 0, 46, STONE);
+    for (const z of [11.4, 31.4, 44.8]) {
+      band(
+        ctx,
+        ox,
+        oy,
+        0.74,
+        y0,
+        0.94,
+        y0 + 0.22,
+        z,
+        z + 1.2,
+        shade(STONE, 1.08)
+      );
+    }
     windowBand(ctx, ox, oy, "left", 0.8, 0.88, y0 + 0.22, 35, 43, BELFRY);
+    louvre(ctx, ox, oy, "left", 0.8, 0.88, y0 + 0.22, 35, 43, BELFRY);
+    lancet(ctx, ox, oy, "left", 0.81, 0.87, y0 + 0.22, 14, 24);
     windowBand(
       ctx,
       ox,
@@ -2292,14 +3999,48 @@ function drawCathedral(ctx: Ctx, ox: number, oy: number) {
       6,
       CHURCH_DOOR
     );
+    louvre(ctx, ox, oy, "right", y0 + 0.07, y0 + 0.15, 0.94, 35, 43, BELFRY);
+    lancet(ctx, ox, oy, "right", y0 + 0.08, y0 + 0.14, 0.94, 14, 24);
     hipRoof(ctx, ox, oy, 0.72, y0 - 0.02, 0.96, y0 + 0.24, 46, 20, SLATE);
+    cross(ctx, ox, oy, 0.84, y0 + 0.11, 66, 4);
   };
   tower(0.2);
   box(ctx, ox, oy, 0.76, 0.42, 0.9, 0.58, 0, 34, STONE);
+  ashlar(ctx, ox, oy, 0.76, 0.42, 0.9, 0.58, 0, 34, STONE);
   windowBand(ctx, ox, oy, "right", 0.45, 0.55, 0.9, 0, 11, CHURCH_DOOR);
   windowBand(ctx, ox, oy, "right", 0.46, 0.54, 0.9, 18, 27, STAINED_GLASS);
+  // The door has a pointed arch over it, and a rose window over that
+  patch(
+    ctx,
+    ox,
+    oy,
+    [
+      [0.9, 0.45, 11],
+      [0.9, 0.5, 14],
+      [0.9, 0.55, 11],
+    ],
+    "#4a3320"
+  );
+  roundel(
+    ctx,
+    ox,
+    oy,
+    "right",
+    0.5,
+    0.9,
+    23,
+    4.4,
+    shade(STONE, 0.7),
+    STAINED_GLASS,
+    10,
+    shade(STONE, 0.8)
+  );
   gableRoof(ctx, ox, oy, 0.76, 0.42, 0.9, 0.58, 34, 5, SLATE, STONE);
   tower(0.58);
+  extra(() => {
+    // Steps up to the doors
+    box(ctx, ox, oy, 0.9, 0.43, 0.97, 0.57, 0, 1, shade(STONE, 0.92), STONE);
+  });
 }
 
 // A shape on the ground with a wavy edge, like the shore of a pond
@@ -2350,6 +4091,58 @@ function drawPond(ctx: Ctx, ox: number, oy: number, variant: number) {
     flat(ctx, ox, oy, x, y, x + 0.045, y + 0.045, "#4f9a3f");
   }
   flat(ctx, ox, oy, 0.61, 0.63, 0.63, 0.65, "#f7d9e3");
+  // Ripples on the water, stones on the shore, and more lilies
+  for (const [x, y, long] of [
+    [0.34, 0.4, 0.09],
+    [0.52, 0.36, 0.07],
+    [0.56, 0.72, 0.1],
+    [0.3, 0.56, 0.06],
+    [0.68, 0.42, 0.06],
+  ]) {
+    mark(
+      ctx,
+      ox,
+      oy,
+      [
+        [x, y + long],
+        [x + 0.008, y + long],
+        [x + long + 0.008, y],
+        [x + long, y],
+      ],
+      shade(water, 1.2)
+    );
+  }
+  for (const [x, y] of [
+    [0.5, 0.6],
+    [0.33, 0.48],
+    [0.56, 0.44],
+  ]) {
+    lay(ctx, ox, oy, x, y, x + 0.035, y + 0.035, "#5aa648");
+    lay(ctx, ox, oy, x + 0.012, y + 0.012, x + 0.024, y + 0.024, "#f7d9e3");
+  }
+  extra(() => {
+    for (const [x, y, size] of [
+      [0.2, 0.62, 0.04],
+      [0.25, 0.7, 0.03],
+      [0.74, 0.3, 0.035],
+      [0.62, 0.86, 0.04],
+      [0.56, 0.9, 0.025],
+    ]) {
+      box(
+        ctx,
+        ox,
+        oy,
+        x,
+        y,
+        x + size,
+        y + size,
+        0,
+        size * 30,
+        "#a9a498",
+        "#c2bdb1"
+      );
+    }
+  });
   for (const [x, y] of [
     [0.22, 0.34],
     [0.26, 0.29],
@@ -2360,6 +4153,76 @@ function drawPond(ctx: Ctx, ox: number, oy: number, variant: number) {
     box(ctx, ox, oy, x, y, x + 0.016, y + 0.016, 5, 7, "#6b4a2b");
   }
   box(ctx, ox, oy, 0.7, 0.48, 0.94, 0.55, 0, 1.2, "#8a6642", "#a67c52");
+  extra(() => {
+    // The planks of the jetty, the posts it stands on, and a boat tied to it
+    for (let x = 0.73; x < 0.94; x += 0.03) {
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [x, 0.48, 1.2],
+          [x, 0.55, 1.2],
+        ],
+        "#8a6642",
+        0.25
+      );
+    }
+    for (const x of [0.71, 0.82]) {
+      box(ctx, ox, oy, x, 0.55, x + 0.012, 0.562, 0, 2.6, "#6b4a2b");
+    }
+    quad(
+      ctx,
+      ox,
+      oy,
+      [
+        [0.6, 0.6, 0.3],
+        [0.63, 0.57, 0.3],
+        [0.76, 0.57, 0.3],
+        [0.79, 0.6, 0.3],
+        [0.76, 0.63, 0.3],
+        [0.63, 0.63, 0.3],
+      ],
+      "#b5533c"
+    );
+    quad(
+      ctx,
+      ox,
+      oy,
+      [
+        [0.63, 0.585, 0.3],
+        [0.755, 0.585, 0.3],
+        [0.755, 0.615, 0.3],
+        [0.63, 0.615, 0.3],
+      ],
+      "#e9dcc0"
+    );
+    for (const x of [0.67, 0.72]) {
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [x, 0.585, 0.3],
+          [x, 0.615, 0.3],
+        ],
+        "#8a6642",
+        0.4
+      );
+    }
+    // Ducks
+    for (const [x, y] of [
+      [0.4, 0.56],
+      [0.45, 0.6],
+      [0.47, 0.4],
+    ]) {
+      const { px, py } = spot(ox, oy, x, y);
+      oval(ctx, px, py - 0.4, 1.3, 0.8, "#f4f1ea");
+      oval(ctx, px + 1.1, py - 1, 0.55, 0.5, "#f4f1ea");
+      oval(ctx, px + 1.8, py - 0.9, 0.35, 0.2, "#e0a030");
+    }
+  });
+  bench(ctx, ox, oy, 0.87, 0.7, false);
   // A tree or two on its banks, not the same ones at every pond
   const tree = (x: number, y: number, conifer: boolean, scale: number) => {
     const { px, py } = spot(ox, oy, x, y);
@@ -2382,9 +4245,32 @@ function drawStatue(ctx: Ctx, ox: number, oy: number) {
   const bronze = "#4f8a78";
   flat(ctx, ox, oy, 0.05, 0.05, 0.95, 0.95, shade(PAVING, 0.9));
   flat(ctx, ox, oy, 0.09, 0.09, 0.91, 0.91, PAVING);
+  joints(ctx, ox, oy, 0.09, 0.09, 0.91, 0.91, shade(PAVING, 0.9), 0.082);
   const bed = (x: number, y: number, flowers: string) => {
     box(ctx, ox, oy, x, y, x + 0.2, y + 0.2, 0, 1.5, "#8a8478", "#4f9a3f");
     flat(ctx, ox, oy, x + 0.04, y + 0.04, x + 0.16, y + 0.16, flowers);
+    extra(() => {
+      // Rows of flowers, and a small tree clipped round in the middle
+      for (const at of [0.075, 0.115]) {
+        quad(
+          ctx,
+          ox,
+          oy,
+          [
+            [x + 0.04, y + at, 1.5],
+            [x + 0.16, y + at, 1.5],
+            [x + 0.16, y + at + 0.012, 1.5],
+            [x + 0.04, y + at + 0.012, 1.5],
+          ],
+          shade(flowers, 0.8)
+        );
+      }
+      const { px, py } = spot(ox, oy, x + 0.1, y + 0.1);
+      upright(ctx, px, py, (ctx) => {
+        oval(ctx, px, py - 4.2, 2.2, 2.4, "#3f8a3a");
+        oval(ctx, px - 0.6, py - 4.9, 1.2, 1.2, "#4f9a3f");
+      });
+    });
   };
   bed(0.14, 0.14, "#d9534f");
   bed(0.66, 0.14, "#e0a030");
@@ -2394,14 +4280,120 @@ function drawStatue(ctx: Ctx, ox: number, oy: number) {
   box(ctx, ox, oy, 0.42, 0.42, 0.58, 0.58, 2.5, 12, shade(STONE, 0.96), STONE);
   windowBand(ctx, ox, oy, "right", 0.46, 0.54, 0.58, 5, 9.5, "#8a6f3a");
   windowBand(ctx, ox, oy, "left", 0.46, 0.54, 0.58, 5, 9.5, "#8a6f3a");
+  // What the plaques say, and a ledge around the top and the foot of it
+  for (const side of ["left", "right"] as const) {
+    for (const z of [6, 7.2, 8.4]) {
+      panel(
+        ctx,
+        ox,
+        oy,
+        side,
+        0.47,
+        z === 6 ? 0.51 : 0.53,
+        0.58,
+        z,
+        z + 0.4,
+        "#d9c48a"
+      );
+    }
+  }
+  band(ctx, ox, oy, 0.42, 0.42, 0.58, 0.58, 11, 12, shade(STONE, 1.1));
+  band(ctx, ox, oy, 0.42, 0.42, 0.58, 0.58, 2.5, 3.5, shade(STONE, 1.1));
   // Standing, with one arm held up
   box(ctx, ox, oy, 0.465, 0.465, 0.535, 0.535, 12, 20, bronze);
   box(ctx, ox, oy, 0.455, 0.455, 0.545, 0.545, 20, 24, bronze);
+  // The folds of a coat, a belt, and the light on a shoulder
+  seams(
+    ctx,
+    ox,
+    oy,
+    "left",
+    0.465,
+    0.535,
+    0.535,
+    12,
+    19.4,
+    shade(bronze, 0.66),
+    0.018,
+    0.25
+  );
+  seams(
+    ctx,
+    ox,
+    oy,
+    "right",
+    0.465,
+    0.535,
+    0.535,
+    12,
+    19.4,
+    shade(bronze, 0.5),
+    0.018,
+    0.25
+  );
+  band(ctx, ox, oy, 0.455, 0.455, 0.545, 0.545, 20, 20.7, shade(bronze, 0.7));
+  panel(ctx, ox, oy, "left", 0.46, 0.5, 0.545, 22.6, 23.8, shade(bronze, 1.15));
   cylinder(ctx, ox, oy, 0.5, 0.5, 0.028, 24, 28.5, bronze);
   box(ctx, ox, oy, 0.545, 0.49, 0.565, 0.51, 22, 32, bronze);
   box(ctx, ox, oy, 0.54, 0.485, 0.57, 0.515, 32, 34, "#d9b44a");
+  extra(() => {
+    // The flame of the torch, and a wreath at the foot of the plinth
+    const { px, py } = spot(ox, oy, 0.555, 0.5);
+    oval(ctx, px, py - 35, 0.9, 1.5, "#f2c14e");
+    oval(ctx, px, py - 34.6, 0.45, 0.8, "#fbe9a8");
+    const foot = spot(ox, oy, 0.6, 0.66);
+    oval(ctx, foot.px, foot.py - 3.4, 1.5, 1.5, "#3f8a3a");
+    oval(ctx, foot.px, foot.py - 3.4, 0.7, 0.7, "#d9534f");
+    // Posts around it, with a chain from one to the next
+    const posts = [
+      [0.32, 0.68],
+      [0.5, 0.68],
+      [0.68, 0.68],
+      [0.68, 0.5],
+      [0.68, 0.32],
+    ];
+    for (const [x, y] of posts) {
+      box(
+        ctx,
+        ox,
+        oy,
+        x - 0.008,
+        y - 0.008,
+        x + 0.008,
+        y + 0.008,
+        0,
+        2.4,
+        "#3a3d42"
+      );
+    }
+    line(
+      ctx,
+      ox,
+      oy,
+      posts.map(([x, y]) => [x, y, 1.9]),
+      "#3a3d42",
+      0.3
+    );
+  });
   box(ctx, ox, oy, 0.42, 0.8, 0.58, 0.85, 0, 2.2, "#8a6642", "#a67c52");
+  extra(() => {
+    // The bench has a back, and slats to sit on
+    box(ctx, ox, oy, 0.42, 0.8, 0.58, 0.808, 2.2, 3.6, "#8a6642");
+    line(
+      ctx,
+      ox,
+      oy,
+      [
+        [0.42, 0.83, 2.2],
+        [0.58, 0.83, 2.2],
+      ],
+      "#8a6642",
+      0.25
+    );
+  });
   bed(0.66, 0.66, "#d9534f");
+  lamppost(ctx, ox, oy, 0.12, 0.88, 9);
+  lamppost(ctx, ox, oy, 0.88, 0.12, 9);
 }
 
 // A hall of pale stone behind a row of columns, up a few steps
@@ -2411,19 +4403,246 @@ function drawMuseum(ctx: Ctx, ox: number, oy: number) {
   groundShadow(ctx, ox, oy + HALF_H + 3, 28);
   box(ctx, ox, oy, 0.05, 0.12, 0.97, 0.88, 0, 1.5, shade(stone, 0.86), stone);
   box(ctx, ox, oy, 0.07, 0.14, 0.94, 0.86, 1.5, 3, shade(stone, 0.9), stone);
+  // The edges of the steps
+  for (const [x, y, z] of [
+    [0.97, 0.88, 0.75],
+    [0.94, 0.86, 2.25],
+  ]) {
+    line(
+      ctx,
+      ox,
+      oy,
+      [
+        [1.02 - x, y, z],
+        [x, y, z],
+        [x, 1 - y, z],
+      ],
+      shade(stone, 0.7),
+      0.25
+    );
+  }
   box(ctx, ox, oy, 0.1, 0.18, 0.78, 0.82, 3, 19, stone);
+  ashlar(ctx, ox, oy, 0.1, 0.18, 0.78, 0.82, 3, 19, stone, 3.2);
   for (const from of [0.15, 0.29, 0.43, 0.57]) {
     windowBand(ctx, ox, oy, "left", from, from + 0.07, 0.82, 7, 16, "#4a5a6b");
+    // A frame of stone around every window, with a ledge over it
+    panel(
+      ctx,
+      ox,
+      oy,
+      "left",
+      from - 0.012,
+      from + 0.082,
+      0.82,
+      16,
+      17,
+      shade(stone, 1.05)
+    );
+    panel(
+      ctx,
+      ox,
+      oy,
+      "left",
+      from - 0.008,
+      from + 0.078,
+      0.82,
+      6.3,
+      7,
+      shade(stone, 1.05)
+    );
+    seams(
+      ctx,
+      ox,
+      oy,
+      "left",
+      from,
+      from + 0.07,
+      0.82,
+      7,
+      16,
+      "#dfe3e6",
+      0.035,
+      0.3
+    );
+    courses(
+      ctx,
+      ox,
+      oy,
+      "left",
+      from,
+      from + 0.07,
+      0.82,
+      7,
+      16,
+      "#dfe3e6",
+      3,
+      0.25
+    );
   }
   windowBand(ctx, ox, oy, "right", 0.43, 0.57, 0.78, 3, 14, "#5a4630");
+  // The door is two leaves of bronze, with panels in them
+  line(
+    ctx,
+    ox,
+    oy,
+    [
+      [0.78, 0.5, 3],
+      [0.78, 0.5, 14],
+    ],
+    "#2f2418",
+    0.4
+  );
+  for (const from of [0.445, 0.515]) {
+    for (const z of [4, 7.5, 11]) {
+      panel(
+        ctx,
+        ox,
+        oy,
+        "right",
+        from,
+        from + 0.04,
+        0.78,
+        z,
+        z + 2.4,
+        "#6f5a3e"
+      );
+    }
+  }
   // Banners for what is on show, on either side of the door
   windowBand(ctx, ox, oy, "right", 0.27, 0.32, 0.78, 8, 17, "#b23a2e");
   windowBand(ctx, ox, oy, "right", 0.68, 0.73, 0.78, 8, 17, "#2f6fa8");
+  for (const from of [0.27, 0.68]) {
+    panel(
+      ctx,
+      ox,
+      oy,
+      "right",
+      from + 0.012,
+      from + 0.038,
+      0.78,
+      13.4,
+      15.6,
+      "#f1e3b5"
+    );
+    for (const z of [9.4, 10.6, 11.8]) {
+      panel(
+        ctx,
+        ox,
+        oy,
+        "right",
+        from + 0.01,
+        from + 0.04,
+        0.78,
+        z,
+        z + 0.4,
+        "#f1e3b5"
+      );
+    }
+  }
   for (const y of [0.22, 0.36, 0.5, 0.64, 0.78]) {
     cylinder(ctx, ox, oy, 0.87, y, 0.024, 3, 19, shade(stone, 1.05));
+    extra(() => {
+      // Every column stands on a block, is grooved, and carries another
+      staves(ctx, ox, oy, 0.87, y, 0.024, 4, 18, shade(stone, 0.8), 4, 0.2);
+      box(ctx, ox, oy, 0.84, y - 0.03, 0.9, y + 0.03, 3, 4, shade(stone, 1.02));
+      box(
+        ctx,
+        ox,
+        oy,
+        0.84,
+        y - 0.03,
+        0.9,
+        y + 0.03,
+        18,
+        19,
+        shade(stone, 1.02)
+      );
+    });
   }
   box(ctx, ox, oy, 0.1, 0.16, 0.92, 0.84, 19, 22, stone, shade(stone, 1.04));
+  // Blocks all along the band under the roof
+  seams(
+    ctx,
+    ox,
+    oy,
+    "left",
+    0.1,
+    0.92,
+    0.84,
+    19.6,
+    21.4,
+    shade(stone, 0.7),
+    0.045,
+    0.5
+  );
+  seams(
+    ctx,
+    ox,
+    oy,
+    "right",
+    0.16,
+    0.84,
+    0.92,
+    19.6,
+    21.4,
+    shade(stone, 0.55),
+    0.045,
+    0.5
+  );
   gableRoof(ctx, ox, oy, 0.08, 0.14, 0.94, 0.86, 22, 10, copper, stone);
+  // Figures carved in the stone under the point of the roof
+  patch(
+    ctx,
+    ox,
+    oy,
+    [
+      [0.94, 0.26, 23],
+      [0.94, 0.5, 29.6],
+      [0.94, 0.74, 23],
+    ],
+    shade(stone, 0.56)
+  );
+  for (const [y, tall] of [
+    [0.36, 2],
+    [0.43, 3.4],
+    [0.5, 4.6],
+    [0.57, 3.4],
+    [0.64, 2],
+  ]) {
+    panel(
+      ctx,
+      ox,
+      oy,
+      "right",
+      y - 0.012,
+      y + 0.012,
+      0.94,
+      23.2,
+      23.2 + tall,
+      shade(stone, 0.8)
+    );
+  }
+  extra(() => {
+    // A lion of stone on either side of the steps
+    for (const y of [0.2, 0.74]) {
+      box(
+        ctx,
+        ox,
+        oy,
+        0.95,
+        y,
+        1.0,
+        y + 0.06,
+        0,
+        2.4,
+        shade(stone, 0.9),
+        stone
+      );
+      box(ctx, ox, oy, 0.955, y + 0.012, 0.995, y + 0.048, 2.4, 4.2, "#b9ae96");
+      box(ctx, ox, oy, 0.975, y + 0.016, 0.995, y + 0.044, 4.2, 5.6, "#b9ae96");
+    }
+  });
+  flag(ctx, ox, oy, 0.92, 0.84, 22, 9, "#b23a2e");
 }
 
 // An obelisk with a golden tip, in the middle of a round square
@@ -2434,6 +4653,47 @@ function drawMonument(ctx: Ctx, ox: number, oy: number) {
   flat(ctx, ox, oy, 0.05, 0.45, 0.95, 0.55, PAVING);
   pool(ctx, ox, oy, 0.5, 0.5, 0.38, shade(PAVING, 0.9), ROUND);
   pool(ctx, ox, oy, 0.5, 0.5, 0.34, PAVING, ROUND);
+  extra(() => {
+    // Rings of darker stone in the paving, and lines out from the middle
+    pool(ctx, ox, oy, 0.5, 0.5, 0.275, shade(PAVING, 0.9), ROUND);
+    pool(ctx, ox, oy, 0.5, 0.5, 0.26, PAVING, ROUND);
+    for (let index = 0; index < 12; index++) {
+      const angle = ((index + 0.5) / 12) * Math.PI * 2;
+      const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+      quad(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.5 + dx * 0.2 - dy * 0.004, 0.5 + dy * 0.2 + dx * 0.004, 0],
+          [0.5 + dx * 0.34 - dy * 0.004, 0.5 + dy * 0.34 + dx * 0.004, 0],
+          [0.5 + dx * 0.34 + dy * 0.004, 0.5 + dy * 0.34 - dx * 0.004, 0],
+          [0.5 + dx * 0.2 + dy * 0.004, 0.5 + dy * 0.2 - dx * 0.004, 0],
+        ],
+        shade(PAVING, 0.9)
+      );
+    }
+    // Flowers in a ring around it
+    for (let index = 0; index < 16; index++) {
+      const angle = (index / 16) * Math.PI * 2;
+      const [x, y] = [
+        0.5 + Math.cos(angle) * 0.305,
+        0.5 + Math.sin(angle) * 0.305,
+      ];
+      quad(
+        ctx,
+        ox,
+        oy,
+        [
+          [x - 0.014, y - 0.014, 0],
+          [x + 0.014, y - 0.014, 0],
+          [x + 0.014, y + 0.014, 0],
+          [x - 0.014, y + 0.014, 0],
+        ],
+        index % 2 ? "#d9534f" : "#e0a030"
+      );
+    }
+  });
   const cypress = (x: number, y: number) => {
     const { px, py } = spot(ox, oy, x, y);
     drawTree(ctx, px, py, look.conifer.kind, look.conifer.color, 0.8);
@@ -2447,6 +4707,53 @@ function drawMonument(ctx: Ctx, ox: number, oy: number) {
   box(ctx, ox, oy, 0.44, 0.44, 0.56, 0.56, 5, 13, shade(stone, 0.96), stone);
   windowBand(ctx, ox, oy, "right", 0.47, 0.53, 0.56, 7, 11, "#8a6f3a");
   windowBand(ctx, ox, oy, "left", 0.47, 0.53, 0.56, 7, 11, "#8a6f3a");
+  // What the plaques say, a ledge around the block, and the edges of the
+  // steps
+  for (const side of ["left", "right"] as const) {
+    for (const z of [7.8, 8.9, 10]) {
+      panel(
+        ctx,
+        ox,
+        oy,
+        side,
+        0.48,
+        z === 7.8 ? 0.505 : 0.52,
+        0.56,
+        z,
+        z + 0.35,
+        "#d9c48a"
+      );
+    }
+  }
+  band(ctx, ox, oy, 0.44, 0.44, 0.56, 0.56, 12, 13, shade(stone, 1.1));
+  for (const [inset, z] of [
+    [0.34, 1.25],
+    [0.4, 3.75],
+  ]) {
+    line(
+      ctx,
+      ox,
+      oy,
+      [
+        [inset, 1 - inset, z],
+        [1 - inset, 1 - inset, z],
+        [1 - inset, inset, z],
+      ],
+      shade(stone, 0.72),
+      0.25
+    );
+  }
+  extra(() => {
+    // A wreath on each side of it
+    for (const [x, y] of [
+      [0.5, 0.61],
+      [0.61, 0.5],
+    ]) {
+      const { px, py } = spot(ox, oy, x, y);
+      oval(ctx, px, py - 6.2, 1.5, 1.5, "#3f8a3a");
+      oval(ctx, px, py - 6.2, 0.7, 0.7, "#d9534f");
+    }
+  });
   // The shaft is narrower at the top than at the bottom
   const wide = 0.042;
   const narrow = 0.022;
@@ -2486,7 +4793,74 @@ function drawMonument(ctx: Ctx, ox: number, oy: number) {
     6,
     "#d9b44a"
   );
+  extra(() => {
+    // Lines of writing cut into the shaft, and the blocks it is built of
+    const at = (z: number) => wide + ((narrow - wide) * (z - 13)) / 33;
+    for (let z = 16; z < 46; z += 3) {
+      const half = at(z);
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.5 - half, 0.5 + half, z],
+          [0.5 + half, 0.5 + half, z],
+          [0.5 + half, 0.5 - half, z],
+        ],
+        shade(stone, 0.72),
+        0.2
+      );
+    }
+    for (let z = 17; z < 30; z += 3) {
+      const half = at(z) * 0.55;
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.5 - half, 0.5 + at(z), z],
+          [0.5 + half, 0.5 + at(z), z],
+        ],
+        "#b9a36a",
+        0.5
+      );
+    }
+    // Posts around it, with a chain from one to the next
+    const posts = [
+      [0.28, 0.72],
+      [0.5, 0.72],
+      [0.72, 0.72],
+      [0.72, 0.5],
+      [0.72, 0.28],
+    ];
+    for (const [x, y] of posts) {
+      box(
+        ctx,
+        ox,
+        oy,
+        x - 0.008,
+        y - 0.008,
+        x + 0.008,
+        y + 0.008,
+        0,
+        2.4,
+        "#3a3d42"
+      );
+    }
+    line(
+      ctx,
+      ox,
+      oy,
+      posts.map(([x, y]) => [x, y, 1.9]),
+      "#3a3d42",
+      0.3
+    );
+  });
+  bench(ctx, ox, oy, 0.45, 0.86, true);
+  bench(ctx, ox, oy, 0.86, 0.45, false);
   cypress(0.83, 0.83);
+  lamppost(ctx, ox, oy, 0.4, 0.94, 8);
+  lamppost(ctx, ox, oy, 0.94, 0.4, 8);
 }
 
 // Three floors with red walls, each under a roof of its own that is wider
@@ -2498,28 +4872,219 @@ function drawTemple(ctx: Ctx, ox: number, oy: number) {
   const paper = "#f1e3b5";
   groundShadow(ctx, ox, oy + HALF_H + 3, 27);
   box(ctx, ox, oy, 0.12, 0.12, 0.88, 0.88, 0, 3, shade(STONE, 0.88), STONE);
+  ashlar(ctx, ox, oy, 0.12, 0.12, 0.88, 0.88, 0, 3, shade(STONE, 0.88), 1.5);
   box(ctx, ox, oy, 0.88, 0.42, 0.95, 0.58, 0, 1.5, shade(STONE, 0.88), STONE);
+  extra(() => {
+    // The slabs that the platform is paved with
+    for (let at = 0.2; at < 0.88; at += 0.095) {
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [at, 0.76, 3],
+          [at, 0.88, 3],
+        ],
+        shade(STONE, 0.86),
+        0.25
+      );
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.76, at, 3],
+          [0.88, at, 3],
+        ],
+        shade(STONE, 0.86),
+        0.25
+      );
+    }
+  });
+
+  // A floor of the temple: posts of dark wood at its corners and between
+  // its windows, a beam on top of them, and paper windows with a lattice
+  const dress = (from: number, to: number, z0: number, z1: number) => {
+    const span = to - from;
+    for (const side of ["left", "right"] as const) {
+      const dark = side === "left" ? "#7a2a1f" : "#5f2018";
+      for (const part of [0, 0.34, 0.66, 1]) {
+        const a = from + (span - 0.02) * part;
+        panel(ctx, ox, oy, side, a, a + 0.02, to, z0, z1, dark);
+      }
+      panel(ctx, ox, oy, side, from, to, to, z1 - 1.2, z1, dark);
+      panel(ctx, ox, oy, side, from, to, to, z1 - 0.5, z1 - 0.2, gold);
+    }
+  };
+  const lattice = (
+    side: "left" | "right",
+    from: number,
+    to: number,
+    at: number,
+    z0: number,
+    z1: number
+  ) => {
+    seams(
+      ctx,
+      ox,
+      oy,
+      side,
+      from,
+      to,
+      at,
+      z0,
+      z1,
+      "#8a5a3a",
+      (to - from) / 4,
+      0.25
+    );
+    courses(
+      ctx,
+      ox,
+      oy,
+      side,
+      from,
+      to,
+      at,
+      z0,
+      z1,
+      "#8a5a3a",
+      (z1 - z0) / 3,
+      0.25
+    );
+  };
+  // A lantern of red paper, hanging from the corner of a roof
+  const lantern = (x: number, y: number, z: number) =>
+    extra(() => {
+      const { px, py } = spot(ox, oy, x, y);
+      ctx.strokeStyle = ink("#3a3d42");
+      ctx.lineWidth = 0.25;
+      ctx.beginPath();
+      ctx.moveTo(px, py - z);
+      ctx.lineTo(px, py - z + 1.2);
+      ctx.stroke();
+      oval(ctx, px, py - z + 2.2, 0.9, 1.1, "#d9423a");
+      oval(ctx, px, py - z + 2.2, 0.35, 0.9, "#f2c14e");
+    });
 
   box(ctx, ox, oy, 0.24, 0.24, 0.76, 0.76, 3, 12, walls);
+  dress(0.24, 0.76, 3, 12);
   for (const from of [0.31, 0.6]) {
     windowBand(ctx, ox, oy, "left", from, from + 0.09, 0.76, 6, 10, paper);
+    lattice("left", from, from + 0.09, 0.76, 6, 10);
   }
   windowBand(ctx, ox, oy, "right", 0.43, 0.57, 0.76, 3, 10.5, "#4a2219");
+  // The doors, with a ring of brass in each leaf
+  line(
+    ctx,
+    ox,
+    oy,
+    [
+      [0.76, 0.5, 3],
+      [0.76, 0.5, 10.5],
+    ],
+    "#2a120d",
+    0.4
+  );
+  for (const from of [0.475, 0.51]) {
+    panel(ctx, ox, oy, "right", from, from + 0.015, 0.76, 6.2, 7, gold);
+  }
+  for (const from of [0.3, 0.62]) {
+    extra(() =>
+      windowBand(ctx, ox, oy, "right", from, from + 0.08, 0.76, 6, 10, paper)
+    );
+    lattice("right", from, from + 0.08, 0.76, 6, 10);
+  }
   box(ctx, ox, oy, 0.14, 0.14, 0.86, 0.86, 12, 13, gold);
   hipRoof(ctx, ox, oy, 0.13, 0.13, 0.87, 0.87, 13, 7, tiles);
+  lantern(0.14, 0.86, 12);
+  lantern(0.86, 0.86, 12);
+  lantern(0.86, 0.14, 12);
 
   box(ctx, ox, oy, 0.33, 0.33, 0.67, 0.67, 15, 23, walls);
+  dress(0.33, 0.67, 15, 23);
   windowBand(ctx, ox, oy, "left", 0.45, 0.55, 0.67, 17.5, 21, paper);
   windowBand(ctx, ox, oy, "right", 0.45, 0.55, 0.67, 17.5, 21, paper);
+  lattice("left", 0.45, 0.55, 0.67, 17.5, 21);
+  lattice("right", 0.45, 0.55, 0.67, 17.5, 21);
   box(ctx, ox, oy, 0.24, 0.24, 0.76, 0.76, 23, 24, gold);
   hipRoof(ctx, ox, oy, 0.23, 0.23, 0.77, 0.77, 24, 6, tiles);
+  lantern(0.24, 0.76, 23);
+  lantern(0.76, 0.76, 23);
+  lantern(0.76, 0.24, 23);
 
   box(ctx, ox, oy, 0.4, 0.4, 0.6, 0.6, 26, 33, walls);
+  dress(0.4, 0.6, 26, 33);
   windowBand(ctx, ox, oy, "left", 0.46, 0.54, 0.6, 28, 31, paper);
   windowBand(ctx, ox, oy, "right", 0.46, 0.54, 0.6, 28, 31, paper);
+  lattice("left", 0.46, 0.54, 0.6, 28, 31);
+  lattice("right", 0.46, 0.54, 0.6, 28, 31);
   box(ctx, ox, oy, 0.31, 0.31, 0.69, 0.69, 33, 34, gold);
   hipRoof(ctx, ox, oy, 0.3, 0.3, 0.7, 0.7, 34, 9, tiles);
   box(ctx, ox, oy, 0.49, 0.49, 0.51, 0.51, 41, 49, gold);
+  extra(() => {
+    // Rings around the spire, and a ball on top of it
+    for (const z of [43, 45, 47]) {
+      box(ctx, ox, oy, 0.48, 0.48, 0.52, 0.52, z, z + 0.6, gold);
+    }
+    const { px, py } = spot(ox, oy, 0.5, 0.5);
+    oval(ctx, px, py - 50, 1, 1, gold);
+    // A lantern of stone on either side of the steps, and a rail of red
+    // wood around the platform
+    for (const y of [0.34, 0.62]) {
+      box(ctx, ox, oy, 0.8, y, 0.84, y + 0.04, 3, 5.2, shade(STONE, 0.9));
+      box(
+        ctx,
+        ox,
+        oy,
+        0.79,
+        y - 0.01,
+        0.85,
+        y + 0.05,
+        5.2,
+        7,
+        "#f2d98a",
+        STONE
+      );
+      hipRoof(
+        ctx,
+        ox,
+        oy,
+        0.78,
+        y - 0.02,
+        0.86,
+        y + 0.06,
+        7,
+        1.6,
+        shade(STONE, 0.8)
+      );
+    }
+  });
+  railing(
+    ctx,
+    ox,
+    oy,
+    [
+      [0.12, 0.88, 3],
+      [0.88, 0.88, 3],
+      [0.88, 0.58, 3],
+    ],
+    "#9a2f22",
+    2,
+    0.05
+  );
+  railing(
+    ctx,
+    ox,
+    oy,
+    [
+      [0.88, 0.42, 3],
+      [0.88, 0.12, 3],
+    ],
+    "#9a2f22",
+    2,
+    0.05
+  );
 }
 
 // A mast with a bank of lamps on top, which stands along x or along y. The
