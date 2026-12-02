@@ -17,6 +17,7 @@ import {
   crate,
   crown as crownRail,
   deck,
+  DETAILED,
   disc,
   dish,
   downpipe,
@@ -203,11 +204,40 @@ function shadeGround(sprite: Sprite, ctx: Ctx) {
   ctx.restore();
 }
 
+// A sprite with details on it takes longer to paint. So that the map
+// doesn't stall when it is zoomed and every sprite on it needs more pixels
+// at once, painting stops for the frame after this many milliseconds of
+// it. The sprites that are left keep the picture that they have, which is
+// a little blurry or sharper than it has to be, until a later frame.
+const PAINT_BUDGET = 8;
+let painted = 0;
+let frameEnds = false;
+
+// A frame is drawn in one go, so a timer can only go off after it
+function countPainting(since: number) {
+  painted += performance.now() - since;
+  if (!frameEnds) {
+    frameEnds = true;
+    setTimeout(() => {
+      painted = 0;
+      frameEnds = false;
+    }, 0);
+  }
+}
+
 // The sprite's picture, with this many pixels per world pixel. Each sprite
 // only keeps one version, so memory use doesn't grow while zooming.
 export function spriteImage(sprite: Sprite, scale: number) {
   if (sprite.scale !== scale || sprite.theme !== currentTheme()) {
-    paint(sprite, scale);
+    // A picture in the colors of another theme can't wait
+    const canWait = DETAILED && sprite.theme === currentTheme();
+    if (!canWait || painted < PAINT_BUDGET) {
+      const since = performance.now();
+      paint(sprite, scale);
+      if (DETAILED) {
+        countPainting(since);
+      }
+    }
   }
   return sprite.canvas;
 }
