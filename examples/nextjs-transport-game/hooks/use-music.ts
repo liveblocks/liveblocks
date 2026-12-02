@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePreference } from "./use-preference";
 
 const MUSIC_URL = "/iron-rails-arcade.mp3";
@@ -9,6 +9,12 @@ const DEFAULT_VOLUME = 0.4;
 
 // The game's music, which plays over and over. How loud it is and whether
 // it is muted are this player's own, and are remembered by the browser.
+//
+// liveblocks.io shows two previews of the game side by side, numbered by
+// `examplePreview`. Only the first one makes music: every other one starts
+// out muted, whatever the browser remembers, and stays that way until
+// someone turns the music on in it. That is not remembered, and it leaves
+// the first preview as it is.
 export function useMusic() {
   const [storedVolume, setStoredVolume] = usePreference(
     "transport-game:music-volume"
@@ -16,14 +22,15 @@ export function useMusic() {
   const [storedMuted, setStoredMuted] = usePreference(
     "transport-game:music-muted"
   );
-  // The previews on liveblocks.io stay quiet until someone asks for music
-  const preview = useSearchParams()?.get("examplePreview") != null;
+  const preview = useSearchParams()?.get("examplePreview");
+  const quiet = preview != null && Number(preview) > 0;
+  const [turnedOn, setTurnedOn] = useState(false);
 
   const stored = storedVolume === null ? Number.NaN : Number(storedVolume);
   const volume = Number.isFinite(stored)
     ? Math.min(1, Math.max(0, stored))
     : DEFAULT_VOLUME;
-  const muted = storedMuted === null ? preview : storedMuted === "1";
+  const muted = quiet ? !turnedOn : storedMuted === "1";
   const playing = !muted && volume > 0;
 
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -76,24 +83,35 @@ export function useMusic() {
     // the music
   }, [playing]);
 
+  const setMuted = useCallback(
+    (next: boolean) => {
+      if (quiet) {
+        setTurnedOn(!next);
+      } else {
+        setStoredMuted(next ? "1" : "0");
+      }
+    },
+    [quiet, setStoredMuted]
+  );
+
   const setVolume = useCallback(
     (next: number) => {
       setStoredVolume(String(Math.min(1, Math.max(0, next))));
-      setStoredMuted(next > 0 ? "0" : "1");
+      setMuted(next <= 0);
     },
-    [setStoredVolume, setStoredMuted]
+    [setStoredVolume, setMuted]
   );
 
   const toggleMuted = useCallback(() => {
     if (playing) {
-      setStoredMuted("1");
+      setMuted(true);
     } else {
       if (volume === 0) {
         setStoredVolume(String(DEFAULT_VOLUME));
       }
-      setStoredMuted("0");
+      setMuted(false);
     }
-  }, [playing, volume, setStoredVolume, setStoredMuted]);
+  }, [playing, volume, setStoredVolume, setMuted]);
 
   return { volume: playing ? volume : 0, playing, setVolume, toggleMuted };
 }
