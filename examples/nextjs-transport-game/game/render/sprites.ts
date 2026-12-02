@@ -5594,6 +5594,386 @@ function rack(
   }
 }
 
+/* ------------------------------------------------------------------------
+ * What industries are dressed with
+ * --------------------------------------------------------------------- */
+
+// The joints between the slabs of a yard that is paved all over
+function paved(ctx: Ctx, ox: number, oy: number, color: string) {
+  joints(ctx, ox, oy, 0.04, 0.04, 1.96, 1.96, shade(color, 0.94), 0.24);
+}
+
+// A fence of wire along the two edges of a yard that face the map, with a
+// gap in it for the gate
+function fenced(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  color = "#7f858c",
+  gate: readonly [number, number] = [0.86, 1.14]
+) {
+  fence(ctx, ox, oy, 1.95, 0.06, 1.95, gate[0], color, 2.4);
+  fence(ctx, ox, oy, 1.95, gate[1], 1.95, 1.95, color, 2.4);
+  fence(ctx, ox, oy, 0.06, 1.95, 1.95, 1.95, color, 2.4);
+}
+
+// The walls of a shed, in the two sides of it that face the map: sheets
+// of metal with a seam where one meets the next, or boards
+function cladding(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  z0: number,
+  z1: number,
+  color: string,
+  kind: "sheets" | "boards" | "bricks" | "blocks" = "sheets"
+) {
+  const sides = [
+    ["left", x0, x1, y1, shade(color, 0.84)],
+    ["right", y0, y1, x1, shade(color, 0.66)],
+  ] as const;
+  for (const [side, from, to, at, face] of sides) {
+    if (kind === "sheets") {
+      seams(
+        ctx,
+        ox,
+        oy,
+        side,
+        from,
+        to,
+        at,
+        z0,
+        z1,
+        shade(face, 0.9),
+        0.07,
+        0.25
+      );
+      panel(ctx, ox, oy, side, from, to, at, z0, z0 + 1, shade(face, 0.82));
+    } else if (kind === "boards") {
+      courses(
+        ctx,
+        ox,
+        oy,
+        side,
+        from,
+        to,
+        at,
+        z0,
+        z1,
+        shade(face, 0.86),
+        1.4,
+        0.25
+      );
+    } else if (kind === "bricks") {
+      bricks(ctx, ox, oy, side, from, to, at, z0, z1, face);
+    }
+  }
+  if (kind === "blocks") {
+    ashlar(ctx, ox, oy, x0, y0, x1, y1, z0, z1, color, 2);
+  }
+}
+
+// A chimney of a works: rings around it, a ladder up it, and a rail
+// around the top
+function stack(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x: number,
+  y: number,
+  radius: number,
+  height: number,
+  color: string
+) {
+  const rings: number[] = [];
+  for (let z = 5; z < height - 3; z += 5) {
+    rings.push(z);
+  }
+  hoops(ctx, ox, oy, x, y, radius, rings, shade(color, 0.74), 0.3);
+  ladder(ctx, ox, oy, x, y + radius, 0, height);
+  crownRail(ctx, ox, oy, x, y, radius * 1.15, height - 1.6, "#3a3d42", 1.6);
+}
+
+// A tank: plates riveted together, a ladder up its side, a rail around
+// its top and a hatch in it
+function tank(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x: number,
+  y: number,
+  radius: number,
+  height: number,
+  color: string,
+  z0 = 0
+) {
+  const rings: number[] = [];
+  for (let z = z0 + 4.5; z < z0 + height - 1; z += 4.5) {
+    rings.push(z);
+  }
+  hoops(ctx, ox, oy, x, y, radius, rings, shade(color, 0.8), 0.3);
+  staves(
+    ctx,
+    ox,
+    oy,
+    x,
+    y,
+    radius,
+    z0,
+    z0 + height,
+    shade(color, 0.86),
+    Math.max(5, Math.round(radius * 36)),
+    0.25
+  );
+  ladder(ctx, ox, oy, x, y + radius, z0, z0 + height + 1.4);
+  crownRail(ctx, ox, oy, x, y, radius * 0.94, z0 + height);
+  disc(
+    ctx,
+    ox,
+    oy,
+    x - radius * 0.3,
+    y - radius * 0.3,
+    radius * 0.16,
+    z0 + height,
+    shade(color, 0.7)
+  );
+}
+
+// Braces between the legs of something built of steel: a cross in every
+// bay of the two sides of it that face the map
+function bracing(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  z0: number,
+  z1: number,
+  color: string,
+  every = 6
+) {
+  const dark = shade(color, 0.8);
+  for (let z = z0; z < z1 - 0.5; z += every) {
+    const top = Math.min(z1, z + every);
+    line(
+      ctx,
+      ox,
+      oy,
+      [
+        [x0, y1, z],
+        [x1, y1, top],
+      ],
+      color,
+      0.35
+    );
+    line(
+      ctx,
+      ox,
+      oy,
+      [
+        [x1, y1, z],
+        [x0, y1, top],
+      ],
+      color,
+      0.35
+    );
+    line(
+      ctx,
+      ox,
+      oy,
+      [
+        [x0, y1, top],
+        [x1, y1, top],
+      ],
+      color,
+      0.35
+    );
+    line(
+      ctx,
+      ox,
+      oy,
+      [
+        [x1, y0, z],
+        [x1, y1, top],
+      ],
+      dark,
+      0.35
+    );
+    line(
+      ctx,
+      ox,
+      oy,
+      [
+        [x1, y1, z],
+        [x1, y0, top],
+      ],
+      dark,
+      0.35
+    );
+    line(
+      ctx,
+      ox,
+      oy,
+      [
+        [x1, y0, top],
+        [x1, y1, top],
+      ],
+      dark,
+      0.35
+    );
+  }
+}
+
+// A wheel with spokes, flat against a wall
+function wheel(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  side: "left" | "right",
+  along: number,
+  at: number,
+  z: number,
+  radius: number,
+  color: string
+) {
+  const LONG = Math.hypot(HALF_W, HALF_H);
+  const point = (angle: number, reach: number): [number, number, number] => {
+    const a = along + (Math.cos(angle) * reach) / LONG;
+    const height = z + Math.sin(angle) * reach;
+    return side === "left" ? [a, at, height] : [at, a, height];
+  };
+  line(
+    ctx,
+    ox,
+    oy,
+    Array.from({ length: 19 }, (_, index) =>
+      point((index / 18) * Math.PI * 2, radius)
+    ),
+    color,
+    0.55
+  );
+  for (let index = 0; index < 6; index++) {
+    const angle = (index / 6) * Math.PI * 2;
+    line(ctx, ox, oy, [point(angle, 0), point(angle, radius)], color, 0.25);
+  }
+}
+
+// Trunks, cut and stacked: three side by side and two on top of them,
+// with their ends toward the left
+function logs(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x: number,
+  y: number,
+  long: number,
+  bark = "#8a5a33"
+) {
+  extra(() => {
+    const thick = 0.05;
+    for (const [row, count] of [
+      [0, 3],
+      [1, 2],
+    ]) {
+      for (let index = 0; index < count; index++) {
+        const from = x + (index + row * 0.5) * thick;
+        const z = row * 1.6;
+        box(
+          ctx,
+          ox,
+          oy,
+          from,
+          y,
+          from + thick - 0.008,
+          y + long,
+          z,
+          z + 1.6,
+          bark
+        );
+        panel(
+          ctx,
+          ox,
+          oy,
+          "left",
+          from + 0.006,
+          from + thick - 0.014,
+          y + long,
+          z + 0.3,
+          z + 1.3,
+          "#dcc096"
+        );
+      }
+    }
+  });
+}
+
+// A truck that carries ore, a tractor or a digger: a body on wheels with
+// a cab on it. It points along x.
+function machine(
+  ctx: Ctx,
+  ox: number,
+  oy: number,
+  x: number,
+  y: number,
+  body: string,
+  load?: string
+) {
+  extra(() => {
+    box(ctx, ox, oy, x, y, x + 0.24, y + 0.12, 1, 2.6, "#3a3d42");
+    box(ctx, ox, oy, x + 0.15, y + 0.01, x + 0.24, y + 0.11, 2.6, 6, body);
+    panel(ctx, ox, oy, "left", x + 0.165, x + 0.225, y + 0.11, 3.8, 5.4, GLASS);
+    panel(
+      ctx,
+      ox,
+      oy,
+      "right",
+      y + 0.025,
+      y + 0.095,
+      x + 0.24,
+      3.8,
+      5.4,
+      shade(GLASS, 0.75)
+    );
+    if (load) {
+      box(ctx, ox, oy, x, y, x + 0.14, y + 0.12, 2.6, 4.6, body, load);
+    } else {
+      box(
+        ctx,
+        ox,
+        oy,
+        x + 0.01,
+        y + 0.02,
+        x + 0.14,
+        y + 0.1,
+        2.6,
+        4,
+        shade(body, 0.85)
+      );
+    }
+    for (const at of [x + 0.02, x + 0.16]) {
+      panel(ctx, ox, oy, "left", at, at + 0.06, y + 0.12, 0, 1.8, "#1f2023");
+      panel(
+        ctx,
+        ox,
+        oy,
+        "left",
+        at + 0.02,
+        at + 0.04,
+        y + 0.12,
+        0.6,
+        1.2,
+        "#8d9399"
+      );
+    }
+  });
+}
+
 const SNOW = "#f4f8fb";
 const ICE = "#bfe6f2";
 const ICE_TOP = "#e3f5fb";
@@ -5604,45 +5984,292 @@ const INDUSTRY_ARTISTS: Record<
 > = {
   coal_mine(ctx, ox, oy) {
     ground(ctx, ox, oy, "#7a7163");
+    // Coal dust on the ground, and a track from the shaft to the heap
+    for (const [x, y, size] of [
+      [0.9, 0.3, 0.3],
+      [1.1, 1.0, 0.36],
+      [0.2, 0.86, 0.22],
+      [1.2, 1.7, 0.2],
+    ]) {
+      lay(ctx, ox, oy, x, y, x + size, y + size * 0.7, "#6b6357");
+    }
+    track(ctx, ox, oy, 0.8, 0.5, 1.2, 0.6);
     box(ctx, ox, oy, 0.3, 0.3, 0.8, 0.8, 0, 12, "#9a9a9f");
+    cladding(ctx, ox, oy, 0.3, 0.3, 0.8, 0.8, 0, 12, "#9a9a9f", "blocks");
+    shutter(ctx, ox, oy, "right", 0.44, 0.66, 0.8, 0, 7, "#6f757c");
+    louvre(ctx, ox, oy, "left", 0.4, 0.52, 0.8, 6.5, 9.5);
+    inset(ctx, ox, oy, "left", 0.6, 0.72, 0.8, 0, 6, DOOR);
+    railing(ctx, ox, oy, [
+      [0.3, 0.8, 12],
+      [0.8, 0.8, 12],
+      [0.8, 0.3, 12],
+    ]);
     box(ctx, ox, oy, 0.44, 0.44, 0.66, 0.66, 12, 38, "#5a5e66");
+    bracing(ctx, ox, oy, 0.44, 0.44, 0.66, 0.66, 12, 38, "#2f3237", 6.5);
+    ladder(ctx, ox, oy, 0.47, 0.66, 12, 38, "#c9ced4");
     box(ctx, ox, oy, 0.36, 0.47, 0.74, 0.63, 38, 41, "#33363b");
+    // The wheels that the cables of the cage run over
+    wheel(ctx, ox, oy, "left", 0.45, 0.63, 42.4, 2.6, "#1f2023");
+    wheel(ctx, ox, oy, "left", 0.65, 0.63, 42.4, 2.6, "#1f2023");
+    line(
+      ctx,
+      ox,
+      oy,
+      [
+        [0.65, 0.63, 44.6],
+        [1.0, 0.63, 12],
+      ],
+      "#1f2023",
+      0.25
+    );
+    extra(() => {
+      // Tubs of coal on the track
+      for (const x of [0.86, 1.0]) {
+        box(ctx, ox, oy, x, 0.51, x + 0.1, 0.59, 0.8, 3, "#55595f", "#232326");
+      }
+    });
     mound(ctx, ox, oy, 1.4, 0.6, 0.36, 15, "#2b2b2e");
     box(ctx, ox, oy, 0.3, 1.15, 1, 1.7, 0, 9, "#a8744c");
+    cladding(ctx, ox, oy, 0.3, 1.15, 1, 1.7, 0, 9, "#a8744c", "boards");
+    inset(ctx, ox, oy, "left", 0.4, 0.54, 1.7, 0, 6, DOOR);
+    inset(ctx, ox, oy, "left", 0.66, 0.86, 1.7, 3, 6.5, GLASS);
+    inset(ctx, ox, oy, "right", 1.3, 1.52, 1, 3, 6.5, GLASS);
+    lamp(ctx, ox, oy, "left", 0.6, 1.7, 6);
     gableRoof(ctx, ox, oy, 0.26, 1.11, 1.04, 1.74, 9, 6, "#5c5f66", "#a8744c");
+    vent(ctx, ox, oy, 0.5, 1.43, 14.2, 2.6);
     mound(ctx, ox, oy, 1.45, 1.45, 0.3, 11, "#39393d");
+    barrel(ctx, ox, oy, 1.1, 1.3, "#6f757c");
+    barrel(ctx, ox, oy, 1.1, 1.4, "#8a5f4c");
+    crate(ctx, ox, oy, 1.08, 1.54, 0.1);
+    lorry(ctx, ox, oy, 0.5, 1.8, true, "#c8553d", "#2b2b2e");
+    lamppost(ctx, ox, oy, 1.86, 1.06, 10);
+    fenced(ctx, ox, oy, "#5f5a52");
   },
 
   power_station(ctx, ox, oy) {
     ground(ctx, ox, oy, "#a3a39e");
+    paved(ctx, ox, oy, "#a3a39e");
     for (const x of [0.45, 0.95]) {
       cylinder(ctx, ox, oy, x, 0.42, 0.12, 0, 40, "#c2b9ae");
       cylinder(ctx, ox, oy, x, 0.42, 0.12, 40, 44, "#c8553d");
       cylinder(ctx, ox, oy, x, 0.42, 0.12, 44, 48, "#c2b9ae", "#4a4a4a");
+      stack(ctx, ox, oy, x, 0.42, 0.12, 48, "#c2b9ae");
     }
     cylinder(ctx, ox, oy, 1.52, 0.52, 0.3, 0, 26, "#dcd8cf", "#8f8b84");
+    // The tower that cools the water: ribs up it, and steam inside
+    staves(ctx, ox, oy, 1.52, 0.52, 0.3, 0, 26, "#c2beb5", 16, 0.3);
+    hoops(ctx, ox, oy, 1.52, 0.52, 0.3, [3, 24.4], "#a9a59c", 0.5);
+    disc(ctx, ox, oy, 1.52, 0.52, 0.24, 26, "#6f6b64");
+    disc(ctx, ox, oy, 1.5, 0.5, 0.16, 26, "#e9e7e2");
+    ladder(ctx, ox, oy, 1.52, 0.82, 0, 26);
     box(ctx, ox, oy, 0.2, 0.9, 1.2, 1.8, 0, 22, "#cdc8be", "#aeb3b8");
+    cladding(ctx, ox, oy, 0.2, 0.9, 1.2, 1.8, 0, 22, "#cdc8be");
+    band(ctx, ox, oy, 0.2, 0.9, 1.2, 1.8, 20.6, 22, "#3f8fbf");
     windowBand(ctx, ox, oy, "left", 0.3, 1.1, 1.8, 12, 17, GLASS);
     windowBand(ctx, ox, oy, "right", 1, 1.7, 1.2, 12, 17, GLASS);
+    shutter(ctx, ox, oy, "left", 0.34, 0.62, 1.8, 0, 8.5);
+    inset(ctx, ox, oy, "left", 0.72, 0.82, 1.8, 0, 6, DOOR);
+    louvre(ctx, ox, oy, "left", 0.9, 1.1, 1.8, 3, 7);
+    signboard(
+      ctx,
+      ox,
+      oy,
+      "left",
+      0.36,
+      0.6,
+      1.8,
+      9.2,
+      11,
+      "#f3f0e8",
+      "#3f8fbf"
+    );
+    deck(ctx, ox, oy, 0.2, 0.9, 1.2, 1.8, 22, "#aeb3b8");
+    for (const x of [0.3, 0.6, 0.9]) {
+      skylight(ctx, ox, oy, x, 1.0, x + 0.2, 1.24, 22);
+      vent(ctx, ox, oy, x + 0.1, 1.62, 22, 2.4);
+    }
+    cooler(ctx, ox, oy, 0.34, 1.36, 22, 0.14);
+    cooler(ctx, ox, oy, 0.7, 1.36, 22, 0.14);
+    // The pipes that carry the smoke to the chimneys
+    extra(() => {
+      for (const x of [0.4, 0.9]) {
+        box(ctx, ox, oy, x, 0.5, x + 0.1, 0.92, 24, 27, "#8d9399");
+      }
+    });
     box(ctx, ox, oy, 1.2, 1.1, 1.8, 1.8, 0, 13, "#b8b2a8", "#9da2a7");
+    cladding(ctx, ox, oy, 1.2, 1.1, 1.8, 1.8, 0, 13, "#b8b2a8");
+    inset(ctx, ox, oy, "right", 1.2, 1.36, 1.8, 0, 6, DOOR);
+    inset(ctx, ox, oy, "right", 1.46, 1.72, 1.8, 6.5, 10, GLASS);
+    inset(ctx, ox, oy, "left", 1.3, 1.7, 1.8, 6.5, 10, GLASS);
+    deck(ctx, ox, oy, 1.2, 1.1, 1.8, 1.8, 13, "#9da2a7");
+    extra(() => {
+      // Transformers, with the wires that the power leaves through
+      for (const y of [1.2, 1.44]) {
+        box(ctx, ox, oy, 1.34, y, 1.56, y + 0.16, 13, 16, "#6f757c");
+        seams(
+          ctx,
+          ox,
+          oy,
+          "left",
+          1.34,
+          1.56,
+          y + 0.16,
+          13,
+          16,
+          "#4a4f57",
+          0.03,
+          0.3
+        );
+        for (const x of [1.38, 1.45, 1.52]) {
+          cylinder(ctx, ox, oy, x, y + 0.08, 0.012, 16, 18.5, "#e9e7df");
+        }
+      }
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [1.38, 1.28, 18.5],
+          [1.38, 1.52, 18.5],
+          [1.9, 1.9, 24],
+        ],
+        "#3a3d42",
+        0.25
+      );
+    });
+    car(ctx, ox, oy, 0.3, 1.84, true, "#c8553d");
+    car(ctx, ox, oy, 0.52, 1.84, true, "#e9e7df");
+    lamppost(ctx, ox, oy, 1.88, 1.0, 11);
+    fenced(ctx, ox, oy);
   },
 
   forest(ctx, ox, oy, rng) {
     ground(ctx, ox, oy, shade(look.wooded, 0.9));
     drawTrees(ctx, ox, oy, rng, 16, 2, (x, y) => x < 1.1 || y < 1.1);
+    // Stumps where trees were felled, and a path to the hut
+    for (const [x, y] of [
+      [1.22, 1.2],
+      [1.5, 1.14],
+      [1.76, 1.22],
+      [1.14, 1.5],
+      [1.16, 1.78],
+    ]) {
+      extra(() => {
+        cylinder(ctx, ox, oy, x, y, 0.035, 0, 1.4, "#7a5236", "#d9b98c");
+      });
+    }
+    lay(ctx, ox, oy, 1.82, 1.48, 1.96, 1.58, shade(look.wooded, 0.78));
     box(ctx, ox, oy, 1.3, 1.35, 1.78, 1.75, 0, 7, "#9a6a3e");
+    cladding(ctx, ox, oy, 1.3, 1.35, 1.78, 1.75, 0, 7, "#9a6a3e", "boards");
+    inset(ctx, ox, oy, "right", 1.48, 1.6, 1.78, 0, 5, DOOR);
+    inset(ctx, ox, oy, "left", 1.42, 1.62, 1.75, 2.5, 5.5, GLASS);
     gableRoof(ctx, ox, oy, 1.26, 1.31, 1.82, 1.79, 7, 6, "#5b3d24", "#9a6a3e");
+    extra(() => chimney(ctx, ox, oy, 1.4, 1.62, 9, 15));
+    logs(ctx, ox, oy, 1.28, 1.8, 0.14);
+    logs(ctx, ox, oy, 1.48, 1.8, 0.14);
+    extra(() => {
+      // An axe in a block, by the door
+      cylinder(ctx, ox, oy, 1.88, 1.7, 0.03, 0, 1.6, "#7a5236", "#d9b98c");
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [1.88, 1.7, 1.6],
+          [1.92, 1.66, 4.6],
+        ],
+        "#6b4a2b",
+        0.4
+      );
+    });
   },
 
   sawmill(ctx, ox, oy) {
     ground(ctx, ox, oy, "#b9a27c");
+    // Sawdust, and the ruts of carts
+    for (const [x, y, size] of [
+      [1.1, 1.1, 0.3],
+      [0.3, 1.82, 0.4],
+      [1.5, 1.82, 0.3],
+    ]) {
+      lay(ctx, ox, oy, x, y, x + size, y + size * 0.4, "#c9b48c");
+    }
     box(ctx, ox, oy, 0.25, 0.3, 1.75, 1, 0, 12, "#bb8754");
+    cladding(ctx, ox, oy, 0.25, 0.3, 1.75, 1, 0, 12, "#bb8754", "boards");
     windowBand(ctx, ox, oy, "left", 0.5, 1.5, 1, 0, 8, "#6b4a2b");
+    extra(() => {
+      // The saw shows through the open doors: a blade, and a trunk on its
+      // way through it
+      panel(ctx, ox, oy, "left", 0.72, 1.28, 1, 0, 7.4, "#2f2418");
+      box(ctx, ox, oy, 0.74, 1.0, 1.26, 1.06, 1.6, 3, "#a87446", "#dcc096");
+      wheel(ctx, ox, oy, "left", 1.0, 1.0, 4.4, 2.6, "#c9ced4");
+    });
+    inset(ctx, ox, oy, "right", 0.5, 0.8, 1.75, 5, 9, GLASS);
     gableRoof(ctx, ox, oy, 0.2, 0.25, 1.8, 1.05, 12, 9, "#7a4b2a", "#bb8754");
     box(ctx, ox, oy, 0.25, 1.3, 1.05, 1.48, 0, 4, "#8a5a33", "#a87446");
     box(ctx, ox, oy, 0.25, 1.56, 1.05, 1.74, 0, 4, "#7a4f2c", "#9b693e");
+    extra(() => {
+      // Each stack is planks, with sticks between the layers
+      for (const [y, side, top] of [
+        [1.3, "#8a5a33", "#a87446"],
+        [1.56, "#7a4f2c", "#9b693e"],
+      ] as const) {
+        for (let x = 0.33; x < 1.05; x += 0.08) {
+          line(
+            ctx,
+            ox,
+            oy,
+            [
+              [x, y, 4],
+              [x, y + 0.18, 4],
+            ],
+            shade(top, 0.82),
+            0.25
+          );
+        }
+        courses(
+          ctx,
+          ox,
+          oy,
+          "left",
+          0.25,
+          1.05,
+          y + 0.18,
+          0,
+          4,
+          shade(side, 0.6),
+          1,
+          0.3
+        );
+        for (let from = y + 0.01; from < y + 0.17; from += 0.034) {
+          for (const z of [0.2, 1.2, 2.2, 3.2]) {
+            panel(
+              ctx,
+              ox,
+              oy,
+              "right",
+              from,
+              from + 0.024,
+              1.05,
+              z,
+              z + 0.6,
+              "#dcc096"
+            );
+          }
+        }
+      }
+    });
     cylinder(ctx, ox, oy, 1.28, 1.3, 0.07, 0, 24, "#6f6f73", "#3c3c3f");
+    stack(ctx, ox, oy, 1.28, 1.3, 0.07, 24, "#6f6f73");
     box(ctx, ox, oy, 1.36, 1.3, 1.82, 1.76, 0, 9, "#dccdaa", "#8a6a4c");
+    // A bin of sawdust, built of boards
+    cladding(ctx, ox, oy, 1.36, 1.3, 1.82, 1.76, 0, 9, "#dccdaa", "boards");
+    for (const along of [1.36, 1.59, 1.8]) {
+      panel(ctx, ox, oy, "left", along, along + 0.02, 1.76, 0, 9, "#a8946c");
+    }
+    logs(ctx, ox, oy, 1.1, 1.52, 0.3);
+    logs(ctx, ox, oy, 0.06, 1.3, 0.4);
+    machine(ctx, ox, oy, 1.3, 1.82, "#e2a52b");
   },
 
   farm(ctx, ox, oy) {
@@ -5672,22 +6299,160 @@ const INDUSTRY_ARTISTS: Record<
         "#ad8d38"
       );
     }
+    // A yard of trodden earth in front of the barn, with a fence around
+    // both fields
+    lay(ctx, ox, oy, 0.2, 0.84, 1.02, 1.04, "#b9a06a");
+    lay(ctx, ox, oy, 0.98, 0.2, 1.06, 1.04, "#b9a06a");
+    fence(ctx, ox, oy, 1.1, 0.92, 1.88, 0.92, "#8a6642", 2.2);
+    fence(ctx, ox, oy, 0.92, 1.1, 0.92, 1.88, "#8a6642", 2.2);
     box(ctx, ox, oy, 0.25, 0.25, 0.95, 0.8, 0, 11, "#b5412f");
+    cladding(ctx, ox, oy, 0.25, 0.25, 0.95, 0.8, 0, 11, "#b5412f", "boards");
     windowBand(ctx, ox, oy, "left", 0.5, 0.7, 0.8, 0, 7, "#f1e7d6");
+    extra(() => {
+      // The doors of the barn: red boards in a white frame, with a cross
+      // of white across each
+      const red = shade("#b5412f", 0.9);
+      panel(ctx, ox, oy, "left", 0.515, 0.595, 0.8, 0.4, 6.5, red);
+      panel(ctx, ox, oy, "left", 0.605, 0.685, 0.8, 0.4, 6.5, red);
+      for (const from of [0.515, 0.605]) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [from, 0.8, 0.4],
+            [from + 0.08, 0.8, 6.5],
+          ],
+          "#f1e7d6",
+          0.4
+        );
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [from + 0.08, 0.8, 0.4],
+            [from, 0.8, 6.5],
+          ],
+          "#f1e7d6",
+          0.4
+        );
+      }
+      // Where the hay goes in, up under the roof
+      panel(ctx, ox, oy, "right", 0.47, 0.58, 0.95, 11.5, 14.5, "#3a2a22");
+      panel(ctx, ox, oy, "right", 0.48, 0.57, 0.95, 11.5, 12.8, "#e2c25a");
+    });
+    inset(ctx, ox, oy, "left", 0.32, 0.42, 0.8, 3.5, 6.5, GLASS);
+    inset(ctx, ox, oy, "left", 0.78, 0.88, 0.8, 3.5, 6.5, GLASS);
+    inset(ctx, ox, oy, "right", 0.34, 0.44, 0.95, 3.5, 6.5, GLASS);
+    inset(ctx, ox, oy, "right", 0.62, 0.72, 0.95, 3.5, 6.5, GLASS);
     gableRoof(ctx, ox, oy, 0.2, 0.2, 1, 0.85, 11, 8, "#544c49", "#b5412f");
+    extra(() => {
+      // A vane on the ridge, and bales of hay in the yard
+      const { px, py } = spot(ox, oy, 0.6, 0.52);
+      ctx.strokeStyle = ink("#2f3237");
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      ctx.moveTo(px, py - 19);
+      ctx.lineTo(px, py - 24);
+      ctx.moveTo(px - 2.4, py - 22.6);
+      ctx.lineTo(px + 2.4, py - 22.6);
+      ctx.stroke();
+      for (const [x, y] of [
+        [0.3, 0.9],
+        [0.42, 0.9],
+        [0.36, 0.9],
+      ]) {
+        const z = x === 0.36 ? 2.6 : 0;
+        box(
+          ctx,
+          ox,
+          oy,
+          x,
+          y,
+          x + 0.1,
+          y + 0.08,
+          z,
+          z + 2.6,
+          "#d8b84a",
+          "#e6cc6a"
+        );
+      }
+    });
     cylinder(ctx, ox, oy, 1.4, 1.42, 0.19, 0, 24, "#dcdcd6", "#b9bcc0");
+    // The silo: rings around it, a ladder up it, and a roof like a cap
+    hoops(ctx, ox, oy, 1.4, 1.42, 0.19, [4, 8, 12, 16, 20], "#b0b3b0", 0.35);
+    staves(ctx, ox, oy, 1.4, 1.42, 0.19, 0, 24, "#c6c8c2", 7, 0.25);
+    coneCap(ctx, ox, oy, 1.4, 1.42, 0.2, 24, 6, "#a9adb2");
+    ladder(ctx, ox, oy, 1.4, 1.61, 0, 24);
+    machine(ctx, ox, oy, 0.62, 0.9, "#3f8a3a");
+    extra(() => {
+      // A trough, and hens in the yard
+      box(ctx, ox, oy, 1.0, 0.6, 1.05, 0.8, 0, 1.4, "#8a6642", "#74b6e6");
+      for (const [x, y] of [
+        [1.02, 0.94],
+        [0.9, 0.98],
+        [1.04, 0.3],
+      ]) {
+        const { px, py } = spot(ox, oy, x, y);
+        oval(ctx, px, py - 0.8, 1, 0.8, "#f4f1ea");
+        oval(ctx, px + 0.8, py - 1.5, 0.4, 0.4, "#c8553d");
+      }
+    });
   },
 
   factory(ctx, ox, oy) {
     ground(ctx, ox, oy, "#a8a49c");
+    paved(ctx, ox, oy, "#a8a49c");
     cylinder(ctx, ox, oy, 0.45, 0.35, 0.1, 0, 44, "#a4614a", "#4a3a35");
+    stack(ctx, ox, oy, 0.45, 0.35, 0.1, 44, "#a4614a");
     cylinder(ctx, ox, oy, 1.5, 0.45, 0.22, 0, 14, "#d2d6d9");
+    tank(ctx, ox, oy, 1.5, 0.45, 0.22, 14, "#d2d6d9");
     box(ctx, ox, oy, 0.2, 0.6, 1.3, 1.8, 0, 18, "#b56b4d", "#8e9296");
+    cladding(ctx, ox, oy, 0.2, 0.6, 1.3, 1.8, 0, 18, "#b56b4d", "bricks");
     for (const z of [4, 11]) {
       windowBand(ctx, ox, oy, "left", 0.3, 1.2, 1.8, z, z + 4, GLASS);
       windowBand(ctx, ox, oy, "right", 0.7, 1.7, 1.3, z, z + 4, GLASS);
     }
+    band(ctx, ox, oy, 0.2, 0.6, 1.3, 1.8, 16.6, 18, "#e9dcc3");
+    inset(ctx, ox, oy, "left", 0.52, 0.66, 1.8, 0, 7, DOOR);
+    signboard(
+      ctx,
+      ox,
+      oy,
+      "left",
+      0.42,
+      0.76,
+      1.8,
+      8.4,
+      10.4,
+      "#2f3237",
+      "#e9dcc3"
+    );
+    // A roof of glass in rows, so that light falls on the machines
+    deck(ctx, ox, oy, 0.2, 0.6, 1.3, 1.8, 18, "#8e9296");
+    for (const y of [0.72, 1.0, 1.28, 1.56]) {
+      skylight(ctx, ox, oy, 0.32, y, 1.18, y + 0.14, 18);
+    }
+    vent(ctx, ox, oy, 0.26, 1.74, 18, 2.6);
+    vent(ctx, ox, oy, 1.24, 0.66, 18, 2.6);
     box(ctx, ox, oy, 1.3, 0.95, 1.82, 1.8, 0, 11, "#c79274", "#9a9ea2");
+    cladding(ctx, ox, oy, 1.3, 0.95, 1.82, 1.8, 0, 11, "#c79274", "bricks");
+    // Where lorries are loaded
+    shutter(ctx, ox, oy, "right", 1.06, 1.3, 1.82, 0, 7);
+    shutter(ctx, ox, oy, "right", 1.42, 1.66, 1.82, 0, 7);
+    inset(ctx, ox, oy, "left", 1.4, 1.72, 1.8, 4, 8, GLASS);
+    deck(ctx, ox, oy, 1.3, 0.95, 1.82, 1.8, 11, "#9a9ea2");
+    cooler(ctx, ox, oy, 1.4, 1.1, 11, 0.13);
+    cooler(ctx, ox, oy, 1.4, 1.34, 11, 0.13);
+    vent(ctx, ox, oy, 1.7, 1.66, 11);
+    pallets(ctx, ox, oy, 1.84, 0.76, 2, "#c9a36b", 0.1);
+    pallets(ctx, ox, oy, 1.72, 0.76, 1, "#b9c2ca", 0.1);
+    lorry(ctx, ox, oy, 1.4, 1.84, true, "#3f8fbf");
+    barrel(ctx, ox, oy, 1.86, 0.3, "#3f8fbf");
+    barrel(ctx, ox, oy, 1.86, 0.4, "#c8553d");
+    lamppost(ctx, ox, oy, 1.9, 0.98, 10);
+    fenced(ctx, ox, oy);
   },
 
   oil_wells(ctx, ox, oy) {
@@ -5705,19 +6470,133 @@ const INDUSTRY_ARTISTS: Record<
       ctx.fillStyle = ink("rgba(20, 20, 24, 0.55)");
       ctx.fill();
       derrick(ctx, px, py, 30);
+      extra(() => {
+        // The engine at the foot of every derrick, and its pipe
+        box(
+          ctx,
+          ox,
+          oy,
+          x + 0.1,
+          y - 0.06,
+          x + 0.26,
+          y + 0.06,
+          0,
+          3,
+          "#8a5f4c",
+          "#6f757c"
+        );
+        cylinder(ctx, ox, oy, x + 0.18, y, 0.03, 3, 5, "#3a3d42");
+        cylinder(ctx, ox, oy, x, y, 0.035, 0, 2.2, "#c8553d");
+      });
     }
+    // Pipes on the ground, from the wells to the tanks
+    for (const [x0, y0, x1, y1] of [
+      [0.5, 0.56, 0.53, 1.06],
+      [0.5, 1.03, 1.2, 1.06],
+      [1.45, 0.76, 1.48, 1.2],
+      [0.86, 1.48, 1.2, 1.51],
+    ]) {
+      lay(ctx, ox, oy, x0, y0, x1, y1, "#5f6368");
+    }
+    extra(() => {
+      for (const [x, y] of [
+        [1.3, 1.02],
+        [1.06, 1.5],
+      ]) {
+        cylinder(ctx, ox, oy, x, y, 0.12, 0, 9, "#d2d6d9");
+        tank(ctx, ox, oy, x, y, 0.12, 9, "#d2d6d9");
+      }
+    });
     box(ctx, ox, oy, 1.35, 1.35, 1.75, 1.7, 0, 7, "#c9c2b2", "#7d8187");
+    cladding(ctx, ox, oy, 1.35, 1.35, 1.75, 1.7, 0, 7, "#c9c2b2");
+    inset(ctx, ox, oy, "left", 1.42, 1.54, 1.7, 0, 5.4, DOOR);
+    inset(ctx, ox, oy, "right", 1.42, 1.62, 1.75, 2.5, 5.2, GLASS);
+    deck(ctx, ox, oy, 1.35, 1.35, 1.75, 1.7, 7, "#7d8187");
+    vent(ctx, ox, oy, 1.48, 1.46, 7);
+    for (const [x, y, color] of [
+      [0.2, 1.7, "#c8553d"],
+      [0.3, 1.74, "#3f8fbf"],
+      [0.22, 1.82, "#c8553d"],
+      [0.34, 1.84, "#6f757c"],
+    ] as const) {
+      barrel(ctx, ox, oy, x, y, color);
+    }
+    lorry(ctx, ox, oy, 1.84, 1.3, false, "#e2a52b", "#c9ced4");
+    fenced(ctx, ox, oy, "#6b6252", [0.2, 0.5]);
   },
 
   refinery(ctx, ox, oy) {
     ground(ctx, ox, oy, "#a2a29d");
+    paved(ctx, ox, oy, "#a2a29d");
+    extra(() => {
+      // A low wall around every tank, to hold what spills
+      for (const [x, y, radius] of [
+        [0.5, 0.5, 0.32],
+        [1.38, 0.45, 0.27],
+        [0.5, 1.4, 0.3],
+      ]) {
+        pool(ctx, ox, oy, x, y, radius + 0.1, "#8f8f8a", ROUND);
+        pool(ctx, ox, oy, x, y, radius + 0.07, "#b3b3ad", ROUND);
+      }
+    });
+    // Pipes on the ground, from tank to tank
+    for (const [x0, y0, x1, y1] of [
+      [0.82, 0.48, 1.1, 0.51],
+      [0.5, 0.82, 0.53, 1.1],
+      [0.8, 1.38, 1.26, 1.41],
+      [1.36, 0.72, 1.39, 1.2],
+      [0.84, 1.44, 1.26, 1.47],
+    ]) {
+      lay(ctx, ox, oy, x0, y0, x1, y1, "#5f6368");
+    }
     cylinder(ctx, ox, oy, 0.5, 0.5, 0.32, 0, 16, "#e6e6e1");
+    tank(ctx, ox, oy, 0.5, 0.5, 0.32, 16, "#e6e6e1");
     cylinder(ctx, ox, oy, 1.38, 0.45, 0.27, 0, 20, "#d2d6d9");
+    tank(ctx, ox, oy, 1.38, 0.45, 0.27, 20, "#d2d6d9");
     cylinder(ctx, ox, oy, 0.5, 1.4, 0.3, 0, 14, "#ebe6d8");
+    tank(ctx, ox, oy, 0.5, 1.4, 0.3, 14, "#ebe6d8");
+    hoops(ctx, ox, oy, 0.5, 1.4, 0.3, [10.4, 11.6], "#c8553d", 0.6);
     box(ctx, ox, oy, 0.86, 0.9, 1.2, 1.08, 0, 5, "#7d8187");
+    extra(() => {
+      // Pumps, with a pipe out of the top of each, and pipes on a rack
+      // from here to the column
+      for (const x of [0.92, 1.03, 1.14]) {
+        cylinder(ctx, ox, oy, x, 0.99, 0.03, 5, 7.5, "#3f8fbf");
+      }
+      for (const y of [1.12, 1.17, 1.22]) {
+        box(
+          ctx,
+          ox,
+          oy,
+          0.86,
+          y,
+          1.26,
+          y + 0.03,
+          6,
+          7.2,
+          y === 1.17 ? "#c8553d" : "#c9ced4"
+        );
+      }
+      for (const x of [0.88, 1.06, 1.22]) {
+        box(ctx, ox, oy, x, 1.12, x + 0.02, 1.25, 0, 6, "#55595f");
+      }
+    });
     cylinder(ctx, ox, oy, 1.36, 1.3, 0.11, 0, 44, "#b9bec4");
     cylinder(ctx, ox, oy, 1.36, 1.3, 0.11, 30, 33, "#c8553d");
+    // The column: a gallery around it at every few floors, and a ladder
+    // from one to the next
+    hoops(ctx, ox, oy, 1.36, 1.3, 0.11, [6, 18, 24, 38], "#8d9399", 0.3);
+    for (const z of [12, 28, 42]) {
+      disc(ctx, ox, oy, 1.36, 1.3, 0.16, z, "#6f757c");
+      extra(() => {
+        cylinder(ctx, ox, oy, 1.36, 1.3, 0.11, z, z + 2, "#b9bec4");
+      });
+      hoops(ctx, ox, oy, 1.36, 1.3, 0.16, [z + 0.9, z + 1.8], "#3a3d42", 0.3);
+    }
+    ladder(ctx, ox, oy, 1.36, 1.41, 0, 44);
     cylinder(ctx, ox, oy, 1.68, 1.52, 0.08, 0, 34, "#a7adb4");
+    hoops(ctx, ox, oy, 1.68, 1.52, 0.08, [6, 12, 18, 24, 30], "#7d8187", 0.3);
+    ladder(ctx, ox, oy, 1.68, 1.6, 0, 34);
     const flameX = ox + (1.68 - 1.52) * HALF_W;
     const flameY = oy + (1.68 + 1.52) * HALF_H - 34;
     ctx.beginPath();
@@ -5727,39 +6606,262 @@ const INDUSTRY_ARTISTS: Record<
     ctx.closePath();
     ctx.fillStyle = ink("#f59e0b");
     ctx.fill();
+    extra(() => {
+      // The flame is lighter in the middle
+      ctx.beginPath();
+      ctx.moveTo(flameX - 1.4, flameY);
+      ctx.quadraticCurveTo(flameX - 0.4, flameY - 3, flameX, flameY - 5.5);
+      ctx.quadraticCurveTo(flameX + 1, flameY - 2.4, flameX + 1.4, flameY);
+      ctx.closePath();
+      ctx.fillStyle = ink("#fde68a");
+      ctx.fill();
+      // The control room, and a tanker being filled
+      box(ctx, ox, oy, 1.06, 1.6, 1.4, 1.84, 0, 6, "#d9d4c6", "#8e9296");
+    });
+    inset(ctx, ox, oy, "left", 1.1, 1.18, 1.84, 0, 4.6, DOOR);
+    inset(ctx, ox, oy, "left", 1.22, 1.36, 1.84, 2.2, 4.6, GLASS);
+    inset(ctx, ox, oy, "right", 1.64, 1.8, 1.4, 2.2, 4.6, GLASS);
+    lorry(ctx, ox, oy, 1.84, 0.84, false, "#c8553d", "#c9ced4");
+    for (const [x, y, color] of [
+      [0.16, 1.82, "#c8553d"],
+      [0.26, 1.84, "#3f8fbf"],
+      [0.9, 1.84, "#6f757c"],
+    ] as const) {
+      barrel(ctx, ox, oy, x, y, color);
+    }
+    lamppost(ctx, ox, oy, 0.96, 0.84, 11);
+    fenced(ctx, ox, oy, "#7f858c", [0.5, 0.78]);
   },
 
   gold_mine(ctx, ox, oy) {
     ground(ctx, ox, oy, "#9c8f7a");
     mound(ctx, ox, oy, 0.55, 0.55, 0.42, 22, "#8a7c66");
     // The way into the hill
+    track(ctx, ox, oy, 0.72, 0.96, 0.8, 1.2);
+    track(ctx, ox, oy, 0.72, 1.12, 1.3, 1.2);
     box(ctx, ox, oy, 0.62, 0.86, 0.9, 0.96, 0, 9, "#6b4a2b", "#4a3a2c");
     windowBand(ctx, ox, oy, "left", 0.68, 0.84, 0.96, 0, 7, "#1f1c1a");
+    // The props that hold the roof of the tunnel up, and a lamp over it
+    for (const along of [0.63, 0.855]) {
+      panel(ctx, ox, oy, "left", along, along + 0.03, 0.96, 0, 8.4, "#8a6642");
+    }
+    panel(ctx, ox, oy, "left", 0.62, 0.9, 0.96, 7.2, 8.6, "#9b7650");
+    lamp(ctx, ox, oy, "left", 0.76, 0.96, 6.4);
+    extra(() => {
+      // A tub of ore on its way out
+      box(ctx, ox, oy, 0.73, 1.02, 0.79, 1.12, 0.8, 3, "#55595f", "#e2b93b");
+    });
     // The winding tower over the shaft
     box(ctx, ox, oy, 1.3, 0.4, 1.62, 0.72, 0, 14, "#a58a66");
+    cladding(ctx, ox, oy, 1.3, 0.4, 1.62, 0.72, 0, 14, "#a58a66", "boards");
+    inset(ctx, ox, oy, "left", 1.4, 1.52, 0.72, 0, 6, DOOR);
+    inset(ctx, ox, oy, "right", 0.48, 0.64, 1.62, 7, 11, GLASS);
     box(ctx, ox, oy, 1.38, 0.48, 1.54, 0.64, 14, 40, "#55595f");
+    bracing(ctx, ox, oy, 1.38, 0.48, 1.54, 0.64, 14, 40, "#2f3237", 6.5);
+    ladder(ctx, ox, oy, 1.41, 0.64, 14, 40, "#c9ced4");
     cylinder(ctx, ox, oy, 1.46, 0.56, 0.12, 40, 43, "#3a3d42");
+    wheel(ctx, ox, oy, "left", 1.46, 0.64, 44.4, 2.6, "#1f2023");
     box(ctx, ox, oy, 0.3, 1.25, 0.95, 1.7, 0, 9, "#b08a5e");
+    cladding(ctx, ox, oy, 0.3, 1.25, 0.95, 1.7, 0, 9, "#b08a5e", "boards");
+    inset(ctx, ox, oy, "left", 0.38, 0.5, 1.7, 0, 6, DOOR);
+    inset(ctx, ox, oy, "left", 0.62, 0.84, 1.7, 3, 6.5, GLASS);
+    inset(ctx, ox, oy, "right", 1.36, 1.56, 0.95, 3, 6.5, GLASS);
+    lamp(ctx, ox, oy, "left", 0.55, 1.7, 6);
     gableRoof(ctx, ox, oy, 0.26, 1.21, 0.99, 1.74, 9, 6, "#6a5a4a", "#b08a5e");
+    extra(() => chimney(ctx, ox, oy, 0.4, 1.5, 11, 17));
+    extra(() => {
+      // A trough that the ore is washed in, on legs, with water in it
+      box(ctx, ox, oy, 1.04, 1.3, 1.1, 1.8, 2.4, 3.6, "#8a6642", "#74b6e6");
+      for (const y of [1.32, 1.54, 1.76]) {
+        box(ctx, ox, oy, 1.05, y, 1.09, y + 0.02, 0, 2.4, "#6b4a2b");
+      }
+    });
     mound(ctx, ox, oy, 1.45, 1.45, 0.26, 9, "#e2b93b");
     mound(ctx, ox, oy, 1.6, 1.2, 0.16, 6, "#f0cf5a");
+    extra(() => {
+      // Nuggets that catch the light, a pick and a shovel
+      for (const [x, y, z] of [
+        [1.4, 1.42, 6],
+        [1.52, 1.5, 4.4],
+        [1.36, 1.56, 2.6],
+        [1.6, 1.22, 3.4],
+      ]) {
+        const { px, py } = spot(ox, oy, x, y);
+        oval(ctx, px, py - z, 0.7, 0.5, "#fff3b0");
+      }
+      for (const [x, y] of [
+        [1.78, 1.5],
+        [1.82, 1.56],
+      ]) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [x, y, 0],
+            [x - 0.04, y - 0.04, 5],
+          ],
+          "#6b4a2b",
+          0.4
+        );
+      }
+    });
+    crate(ctx, ox, oy, 1.7, 1.74, 0.1);
+    crate(ctx, ox, oy, 1.58, 1.78, 0.08);
+    barrel(ctx, ox, oy, 0.2, 1.84, "#8a6642");
+    lamppost(ctx, ox, oy, 1.88, 0.9, 10);
   },
 
   bank(ctx, ox, oy) {
     ground(ctx, ox, oy, "#b9b5ab");
     flat(ctx, ox, oy, 0.2, 1.5, 1.8, 1.9, "#cdc8bc");
+    paved(ctx, ox, oy, "#b9b5ab");
+    joints(ctx, ox, oy, 0.2, 1.5, 1.8, 1.9, "#bdb8ac", 0.1);
     // Steps up to a front of columns under a pediment
     box(ctx, ox, oy, 0.22, 0.22, 1.78, 1.52, 0, 3, "#d8d2c4");
+    for (const z of [1, 2]) {
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.22, 1.52, z],
+          [1.78, 1.52, z],
+          [1.78, 0.22, z],
+        ],
+        "#a8a294",
+        0.3
+      );
+    }
     box(ctx, ox, oy, 0.3, 0.3, 1.7, 1.4, 3, 26, "#ece5d3");
+    ashlar(ctx, ox, oy, 0.3, 0.3, 1.7, 1.4, 3, 26, "#ece5d3", 2.9);
     for (let column = 0; column < 6; column++) {
       const x = 0.4 + column * 0.22;
       windowBand(ctx, ox, oy, "left", x, x + 0.1, 1.4, 5, 22, "#b9ae97");
+      // Every column is grooved, and stands on a block and under one
+      panel(ctx, ox, oy, "left", x, x + 0.1, 1.4, 5, 22, "#ddd5c0");
+      seams(
+        ctx,
+        ox,
+        oy,
+        "left",
+        x,
+        x + 0.1,
+        1.4,
+        6.4,
+        20.6,
+        "#b3a88f",
+        0.02,
+        0.3
+      );
+      panel(
+        ctx,
+        ox,
+        oy,
+        "left",
+        x - 0.015,
+        x + 0.115,
+        1.4,
+        20.6,
+        22.2,
+        "#f4eedf"
+      );
+      panel(
+        ctx,
+        ox,
+        oy,
+        "left",
+        x - 0.015,
+        x + 0.115,
+        1.4,
+        4.4,
+        6.2,
+        "#f4eedf"
+      );
     }
     windowBand(ctx, ox, oy, "left", 0.9, 1.1, 1.4, 3, 14, "#5a4632");
+    extra(() => {
+      // The doors: two leaves of bronze, with a window over them
+      panel(ctx, ox, oy, "left", 0.9, 1.1, 1.4, 11.4, 14, "#8fb4cc");
+      panel(ctx, ox, oy, "left", 0.995, 1.005, 1.4, 3, 14, "#2f2418");
+      for (const from of [0.915, 1.015]) {
+        for (const z of [3.8, 7.4]) {
+          panel(
+            ctx,
+            ox,
+            oy,
+            "left",
+            from,
+            from + 0.07,
+            1.4,
+            z,
+            z + 2.8,
+            "#7a6245"
+          );
+        }
+      }
+      panel(ctx, ox, oy, "left", 0.86, 1.14, 1.4, 14, 15.2, "#f4eedf");
+    });
     for (const z of [7, 16]) {
       windowBand(ctx, ox, oy, "right", 0.42, 1.28, 1.7, z, z + 5, GLASS);
+      // Piers of stone between the windows
+      for (const along of [0.62, 0.84, 1.06]) {
+        panel(
+          ctx,
+          ox,
+          oy,
+          "right",
+          along,
+          along + 0.04,
+          1.7,
+          z - 0.4,
+          z + 5.4,
+          "#9c9788"
+        );
+      }
     }
     box(ctx, ox, oy, 0.26, 0.26, 1.74, 1.44, 26, 29, "#d8d2c4");
+    seams(
+      ctx,
+      ox,
+      oy,
+      "left",
+      0.26,
+      1.74,
+      1.44,
+      26.4,
+      27.4,
+      "#a8a294",
+      0.05,
+      0.6
+    );
+    seams(
+      ctx,
+      ox,
+      oy,
+      "right",
+      0.26,
+      1.44,
+      1.74,
+      26.4,
+      27.4,
+      "#8a8578",
+      0.05,
+      0.6
+    );
+    signboard(
+      ctx,
+      ox,
+      oy,
+      "left",
+      0.8,
+      1.2,
+      1.44,
+      27.6,
+      28.8,
+      "#d8d2c4",
+      "#8a6f3a"
+    );
     gableRoof(
       ctx,
       ox,
@@ -5774,6 +6876,39 @@ const INDUSTRY_ARTISTS: Record<
       "#ece5d3",
       false
     );
+    // A clock under the point of the roof
+    roundel(
+      ctx,
+      ox,
+      oy,
+      "left",
+      1.0,
+      1.44,
+      32,
+      2.6,
+      "#8a6f3a",
+      "#f3f0e8",
+      0,
+      "#3a3d42"
+    );
+    extra(() => {
+      // Lamps on either side of the steps, and trees in tubs
+      for (const x of [0.5, 1.5]) {
+        box(ctx, ox, oy, x - 0.04, 1.56, x + 0.04, 1.64, 0, 2, "#a8a294");
+        const { px, py } = spot(ox, oy, x, 1.6);
+        upright(ctx, px, py, (ctx) => {
+          oval(ctx, px, py - 5, 2.6, 3, "#3f8a3a");
+          oval(ctx, px - 0.7, py - 5.8, 1.5, 1.6, "#4f9a3f");
+        });
+      }
+    });
+    lamppost(ctx, ox, oy, 0.76, 1.56, 9);
+    lamppost(ctx, ox, oy, 1.2, 1.56, 9);
+    flag(ctx, ox, oy, 1.74, 1.44, 29, 9, "#2f6fb0");
+    bench(ctx, ox, oy, 0.3, 1.74, true);
+    bench(ctx, ox, oy, 1.58, 1.74, true);
+    car(ctx, ox, oy, 1.84, 0.5, false, "#3a3d42");
+    car(ctx, ox, oy, 1.84, 0.74, false, "#c8553d");
   },
 
   copper_mine(ctx, ox, oy) {
@@ -5783,27 +6918,183 @@ const INDUSTRY_ARTISTS: Record<
     flat(ctx, ox, oy, 0.3, 0.3, 1.05, 1.05, "#8f6541");
     flat(ctx, ox, oy, 0.45, 0.45, 0.9, 0.9, "#754f33");
     flat(ctx, ox, oy, 0.58, 0.58, 0.78, 0.78, "#5c3d28");
+    // The face of every step of the pit is in shadow on the far sides,
+    // and a road winds down to the bottom
+    for (const [from, to, color] of [
+      [0.15, 1.2, "#8f6541"],
+      [0.3, 1.05, "#754f33"],
+      [0.45, 0.9, "#5c3d28"],
+      [0.58, 0.78, "#402a1c"],
+    ] as const) {
+      lay(ctx, ox, oy, from, from, to, from + 0.025, color);
+      lay(ctx, ox, oy, from, from, from + 0.025, to, color);
+    }
+    for (const [x0, y0, x1, y1] of [
+      [1.05, 0.98, 1.2, 1.06],
+      [0.9, 0.84, 1.05, 0.92],
+      [0.78, 0.7, 0.9, 0.78],
+    ]) {
+      lay(ctx, ox, oy, x0, y0, x1, y1, "#b58a5c");
+    }
+    // Green, where the ore shows in the rock
+    for (const [x, y] of [
+      [0.36, 0.7],
+      [0.7, 0.36],
+      [0.52, 0.52],
+      [0.66, 0.7],
+    ]) {
+      lay(ctx, ox, oy, x, y, x + 0.07, y + 0.03, "#5f9a82");
+    }
+    machine(ctx, ox, oy, 0.5, 0.94, "#e2a52b", "#9a5a36");
+    extra(() => {
+      // A digger at the bottom
+      box(ctx, ox, oy, 0.6, 0.62, 0.72, 0.72, 0, 2, "#3a3d42");
+      box(ctx, ox, oy, 0.61, 0.63, 0.71, 0.71, 2, 5, "#e2a52b");
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.7, 0.7, 4.4],
+          [0.78, 0.74, 8],
+          [0.84, 0.78, 1],
+        ],
+        "#c98a1f",
+        0.8
+      );
+    });
     box(ctx, ox, oy, 1.35, 0.3, 1.75, 0.8, 0, 16, "#8d9197", "#6f7379");
+    cladding(ctx, ox, oy, 1.35, 0.3, 1.75, 0.8, 0, 16, "#8d9197");
+    louvre(ctx, ox, oy, "right", 0.38, 0.72, 1.75, 9, 13);
+    shutter(ctx, ox, oy, "right", 0.44, 0.66, 1.75, 0, 7, "#6f757c");
+    inset(ctx, ox, oy, "left", 1.42, 1.52, 0.8, 0, 5, DOOR);
+    deck(ctx, ox, oy, 1.35, 0.3, 1.75, 0.8, 16, "#6f7379");
+    vent(ctx, ox, oy, 1.45, 0.4, 16, 3);
+    vent(ctx, ox, oy, 1.62, 0.6, 16, 3);
+    extra(() => {
+      // The legs that the belt stands on
+      for (const y of [0.96, 1.14, 1.32]) {
+        box(ctx, ox, oy, 1.44, y, 1.46, y + 0.02, 0, 6, "#3a3d42");
+        box(ctx, ox, oy, 1.58, y, 1.6, y + 0.02, 0, 6, "#3a3d42");
+      }
+    });
     box(ctx, ox, oy, 1.42, 0.8, 1.62, 1.35, 6, 9, "#55595f");
+    extra(() => {
+      // Ore on the belt, and the rollers under it
+      quad(
+        ctx,
+        ox,
+        oy,
+        [
+          [1.46, 0.8, 9],
+          [1.58, 0.8, 9],
+          [1.58, 1.35, 9],
+          [1.46, 1.35, 9],
+        ],
+        "#8a4f30"
+      );
+      for (let y = 0.86; y < 1.35; y += 0.07) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [1.62, y, 6.4],
+            [1.62, y, 8.6],
+          ],
+          "#2f3237",
+          0.3
+        );
+      }
+    });
     mound(ctx, ox, oy, 1.5, 1.5, 0.3, 12, "#b5673c");
     mound(ctx, ox, oy, 0.6, 1.6, 0.22, 8, "#9a5a36");
     box(ctx, ox, oy, 0.95, 1.5, 1.2, 1.8, 0, 6, "#d9c9a6", "#8a6a4c");
+    cladding(ctx, ox, oy, 0.95, 1.5, 1.2, 1.8, 0, 6, "#d9c9a6", "boards");
+    inset(ctx, ox, oy, "right", 1.56, 1.66, 1.2, 0, 4.6, DOOR);
+    inset(ctx, ox, oy, "left", 1.0, 1.14, 1.8, 2.2, 4.6, GLASS);
+    barrel(ctx, ox, oy, 0.86, 1.84, "#6f757c");
+    barrel(ctx, ox, oy, 0.2, 1.4, "#8a5f4c");
+    lamppost(ctx, ox, oy, 1.26, 1.86, 10);
   },
 
   smelter(ctx, ox, oy) {
     ground(ctx, ox, oy, "#9f9c95");
+    paved(ctx, ox, oy, "#9f9c95");
     for (const x of [0.4, 0.8]) {
       cylinder(ctx, ox, oy, x, 0.4, 0.1, 0, 46, "#7d6a60", "#2f2a28");
       cylinder(ctx, ox, oy, x, 0.4, 0.1, 36, 39, "#d8d2c4");
+      stack(ctx, ox, oy, x, 0.4, 0.1, 46, "#7d6a60");
     }
     box(ctx, ox, oy, 0.2, 0.7, 1.4, 1.75, 0, 20, "#8a5f4c", "#6d7177");
+    cladding(ctx, ox, oy, 0.2, 0.7, 1.4, 1.75, 0, 20, "#8a5f4c", "bricks");
     // Light of the furnaces inside
     windowBand(ctx, ox, oy, "left", 0.35, 0.65, 1.75, 0, 9, "#f59e0b");
+    extra(() => {
+      // The mouth of the furnace is brightest in the middle, and what
+      // pours out of it runs into a mould
+      panel(ctx, ox, oy, "left", 0.41, 0.59, 1.75, 0, 7, "#fbbf24");
+      panel(ctx, ox, oy, "left", 0.46, 0.54, 1.75, 0, 5, "#fde68a");
+      panel(ctx, ox, oy, "left", 0.33, 0.67, 1.75, 9, 10.2, "#3a3d42");
+      panel(ctx, ox, oy, "left", 0.33, 0.35, 1.75, 0, 9, "#3a3d42");
+      panel(ctx, ox, oy, "left", 0.65, 0.67, 1.75, 0, 9, "#3a3d42");
+    });
+    lay(ctx, ox, oy, 0.47, 1.75, 0.53, 1.92, "#f59e0b");
     windowBand(ctx, ox, oy, "left", 0.85, 1.25, 1.75, 11, 16, GLASS);
     windowBand(ctx, ox, oy, "right", 0.85, 1.6, 1.4, 11, 16, GLASS);
+    shutter(ctx, ox, oy, "right", 0.9, 1.2, 1.4, 0, 8, "#6f757c");
+    inset(ctx, ox, oy, "left", 0.9, 1.02, 1.75, 0, 6, DOOR);
+    louvre(ctx, ox, oy, "right", 1.3, 1.6, 1.4, 3, 7);
     gableRoof(ctx, ox, oy, 0.2, 0.7, 1.4, 1.75, 20, 5, "#5d6167", "#8a5f4c");
+    extra(() => {
+      // A vent all along the ridge, that lets the heat out
+      box(ctx, ox, oy, 0.3, 1.17, 1.3, 1.28, 24.6, 26.6, "#4a4f57", "#6d7177");
+      seams(
+        ctx,
+        ox,
+        oy,
+        "left",
+        0.3,
+        1.3,
+        1.28,
+        24.6,
+        26.6,
+        "#2f3237",
+        0.06,
+        0.3
+      );
+    });
     cylinder(ctx, ox, oy, 1.6, 0.5, 0.2, 0, 18, "#b9bec4");
+    tank(ctx, ox, oy, 1.6, 0.5, 0.2, 18, "#b9bec4");
     mound(ctx, ox, oy, 1.65, 1.5, 0.2, 8, "#b5673c");
+    // Bars of copper in stacks, and a heap of slag
+    pallets(ctx, ox, oy, 1.5, 1.0, 2, "#c8743c", 0.12);
+    pallets(ctx, ox, oy, 1.66, 1.0, 3, "#c8743c", 0.12);
+    pallets(ctx, ox, oy, 1.5, 1.16, 1, "#c8743c", 0.12);
+    extra(() => {
+      for (const [x, y] of [
+        [0.3, 1.8],
+        [0.7, 1.82],
+        [0.8, 1.86],
+      ]) {
+        box(
+          ctx,
+          ox,
+          oy,
+          x,
+          y,
+          x + 0.08,
+          y + 0.05,
+          0,
+          1.2,
+          "#c8743c",
+          "#e09a5c"
+        );
+      }
+    });
+    lorry(ctx, ox, oy, 1.0, 1.82, true, "#55595f", "#c8743c");
+    lamppost(ctx, ox, oy, 1.88, 1.3, 10);
+    fenced(ctx, ox, oy, "#6f6b64", [0.74, 1.0]);
   },
 
   water_supply(ctx, ox, oy) {
@@ -5819,16 +7110,102 @@ const INDUSTRY_ARTISTS: Record<
     ctx.ellipse(px, py, 20, 8.5, 0, 0, Math.PI * 2);
     ctx.fillStyle = ink(look.water);
     ctx.fill();
+    extra(() => {
+      // Ripples on the pond, reeds on its far side, and a duck
+      ctx.strokeStyle = ink(shade(look.water, 1.25));
+      ctx.lineWidth = 0.4;
+      for (const [dx, dy, wide] of [
+        [-8, -2, 5],
+        [4, 2, 6],
+        [-2, 5, 4],
+        [9, -3, 3],
+      ]) {
+        ctx.beginPath();
+        ctx.ellipse(
+          px + dx,
+          py + dy,
+          wide,
+          wide * 0.3,
+          0,
+          Math.PI,
+          Math.PI * 2
+        );
+        ctx.stroke();
+      }
+      ctx.strokeStyle = ink("#6f8a3f");
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      for (const [dx, dy] of [
+        [10, -8],
+        [12, -7.4],
+        [14, -6.6],
+        [-14, -6],
+        [-16, -5],
+      ]) {
+        ctx.moveTo(px + dx, py + dy);
+        ctx.lineTo(px + dx + 0.6, py + dy - 5);
+      }
+      ctx.stroke();
+      oval(ctx, px - 5, py + 1.6, 1.3, 0.8, "#f4f1ea");
+      oval(ctx, px - 3.9, py + 1, 0.55, 0.5, "#f4f1ea");
+    });
     drawTree(ctx, px - 22, py - 2, look.leafy.kind, look.leafy.color, 0.9);
     drawTree(ctx, px + 4, py - 11, look.leafy.kind, look.leafy.color, 0.75);
+    // The pipe from the pump to the tank, and from there to the gate
+    lay(ctx, ox, oy, 1.48, 0.54, 1.51, 1.3, "#7f858c");
+    lay(ctx, ox, oy, 1.02, 1.7, 1.05, 1.96, "#7f858c");
     // A wind pump
     const wx = ox + (1.5 - 0.5) * HALF_W;
     const wy = oy + (1.5 + 0.5) * HALF_H;
     derrick(ctx, wx, wy, 34);
     circle(ctx, wx, wy - 35, 7, "#c9ced4");
+    extra(() => {
+      // The blades of the wheel, and the vane that turns it into the wind
+      ctx.strokeStyle = ink("#8d9399");
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      for (let blade = 0; blade < 12; blade++) {
+        const angle = (blade / 12) * Math.PI * 2;
+        ctx.moveTo(wx + Math.cos(angle) * 2, wy - 35 + Math.sin(angle) * 2);
+        ctx.lineTo(wx + Math.cos(angle) * 6.8, wy - 35 + Math.sin(angle) * 6.8);
+      }
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(wx, wy - 35, 4.6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(wx + 7, wy - 35);
+      ctx.lineTo(wx + 13, wy - 37.5);
+      ctx.lineTo(wx + 13, wy - 32.5);
+      ctx.closePath();
+      ctx.fillStyle = ink("#c8553d");
+      ctx.fill();
+    });
     circle(ctx, wx, wy - 35, 1.8, "#3a3d42");
     box(ctx, ox, oy, 1.25, 1.3, 1.75, 1.72, 0, 9, "#eadfc6", "#a7adb4");
+    cladding(ctx, ox, oy, 1.25, 1.3, 1.75, 1.72, 0, 9, "#eadfc6", "blocks");
+    inset(ctx, ox, oy, "left", 1.34, 1.46, 1.72, 0, 6, DOOR);
+    inset(ctx, ox, oy, "left", 1.54, 1.68, 1.72, 3, 6.5, GLASS);
+    inset(ctx, ox, oy, "right", 1.4, 1.62, 1.75, 3, 6.5, GLASS);
+    deck(ctx, ox, oy, 1.25, 1.3, 1.75, 1.72, 9, "#a7adb4");
+    vent(ctx, ox, oy, 1.4, 1.42, 9);
+    solar(ctx, ox, oy, 1.48, 1.44, 1.7, 1.64, 9);
     cylinder(ctx, ox, oy, 1.02, 1.55, 0.13, 0, 9, "#b9bec4", "#8fbfe0");
+    hoops(ctx, ox, oy, 1.02, 1.55, 0.13, [3, 6], "#8d9399", 0.3);
+    staves(ctx, ox, oy, 1.02, 1.55, 0.13, 0, 9, "#a2a8ae", 6, 0.25);
+    ladder(ctx, ox, oy, 1.02, 1.68, 0, 10);
+    extra(() => {
+      // A tap with a trough under it, and buckets
+      box(ctx, ox, oy, 0.5, 1.6, 0.76, 1.68, 0, 1.6, "#8a6642", "#74b6e6");
+      for (const [x, y] of [
+        [0.4, 1.74],
+        [0.48, 1.78],
+      ]) {
+        cylinder(ctx, ox, oy, x, y, 0.025, 0, 1.8, "#8d9399", "#74b6e6");
+      }
+    });
+    fence(ctx, ox, oy, 0.1, 1.3, 0.6, 1.3, "#8a6642", 2.2);
+    fence(ctx, ox, oy, 0.1, 1.3, 0.1, 1.9, "#8a6642", 2.2);
   },
 
   water_tower(ctx, ox, oy) {
@@ -5842,16 +7219,97 @@ const INDUSTRY_ARTISTS: Record<
       cylinder(ctx, ox, oy, x, y, 0.035, 0, 30, "#6f757c");
     }
     cylinder(ctx, ox, oy, 0.82, 0.82, 0.07, 0, 30, "#8d9399");
+    extra(() => {
+      // Braces from leg to leg, on the two sides that face the map
+      for (const [z0, z1] of [
+        [0, 10],
+        [10, 20],
+        [20, 30],
+      ]) {
+        for (const [a, b] of [
+          [
+            [0.62, 1.02],
+            [1.02, 1.02],
+          ],
+          [
+            [1.02, 0.62],
+            [1.02, 1.02],
+          ],
+        ]) {
+          line(
+            ctx,
+            ox,
+            oy,
+            [
+              [a[0], a[1], z0],
+              [b[0], b[1], z1],
+              [a[0], a[1], z1],
+              [b[0], b[1], z0],
+            ],
+            "#55595f",
+            0.4
+          );
+        }
+      }
+      // The concrete that every leg stands in
+      for (const [x, y] of [
+        [0.62, 1.02],
+        [1.02, 1.02],
+        [1.02, 0.62],
+      ]) {
+        box(
+          ctx,
+          ox,
+          oy,
+          x - 0.06,
+          y - 0.06,
+          x + 0.06,
+          y + 0.06,
+          0,
+          1.4,
+          "#b9b4a8"
+        );
+      }
+    });
+    ladder(ctx, ox, oy, 0.82, 0.89, 0, 30);
     cylinder(ctx, ox, oy, 0.82, 0.82, 0.38, 30, 46, "#dfe6ea", "#c2ccd2");
     cylinder(ctx, ox, oy, 0.82, 0.82, 0.38, 36, 39, "#5aa7d8");
+    staves(ctx, ox, oy, 0.82, 0.82, 0.38, 30, 46, "#c2ccd2", 14, 0.25);
+    hoops(ctx, ox, oy, 0.82, 0.82, 0.38, [31, 34.5, 41, 45], "#aab5bc", 0.4);
+    // A walk around the tank, with a rail, and a rail around the top
+    hoops(ctx, ox, oy, 0.82, 0.82, 0.42, [30], "#6f757c", 0.9);
+    hoops(ctx, ox, oy, 0.82, 0.82, 0.42, [31, 32], "#3a3d42", 0.3);
+    crownRail(ctx, ox, oy, 0.82, 0.82, 0.34, 46);
     cylinder(ctx, ox, oy, 0.82, 0.82, 0.1, 46, 49, "#a7adb4");
+    aerial(ctx, ox, oy, 0.82, 0.82, 49, 5);
+    // Pipes on the ground, to the pump house and to the small tank
+    lay(ctx, ox, oy, 0.82, 1.1, 0.85, 1.5, "#7f858c");
+    lay(ctx, ox, oy, 0.6, 1.47, 1.3, 1.5, "#7f858c");
     box(ctx, ox, oy, 1.3, 1.25, 1.75, 1.7, 0, 9, "#eadfc6", "#b98a62");
+    cladding(ctx, ox, oy, 1.3, 1.25, 1.75, 1.7, 0, 9, "#eadfc6", "blocks");
     windowBand(ctx, ox, oy, "left", 1.45, 1.6, 1.7, 0, 6, DOOR);
+    inset(ctx, ox, oy, "right", 1.36, 1.56, 1.75, 3, 6.5, GLASS);
+    lamp(ctx, ox, oy, "left", 1.66, 1.7, 6.4);
+    deck(ctx, ox, oy, 1.3, 1.25, 1.75, 1.7, 9, "#b98a62");
+    vent(ctx, ox, oy, 1.46, 1.4, 9);
     cylinder(ctx, ox, oy, 0.45, 1.55, 0.16, 0, 8, "#b9bec4", "#8fbfe0");
+    hoops(ctx, ox, oy, 0.45, 1.55, 0.16, [2.6, 5.2], "#8d9399", 0.3);
+    staves(ctx, ox, oy, 0.45, 1.55, 0.16, 0, 8, "#a2a8ae", 7, 0.25);
+    ladder(ctx, ox, oy, 0.45, 1.71, 0, 9);
+    extra(() => {
+      // A wheel to open the pipe with, and a hydrant
+      cylinder(ctx, ox, oy, 0.84, 1.48, 0.02, 0, 3, "#c8553d");
+      cylinder(ctx, ox, oy, 0.84, 1.48, 0.05, 3, 3.5, "#c8553d");
+      cylinder(ctx, ox, oy, 1.1, 1.8, 0.025, 0, 2.6, "#c8553d");
+    });
+    fenced(ctx, ox, oy, "#8f8566", [1.76, 1.94]);
   },
 
   plantation(ctx, ox, oy) {
     ground(ctx, ox, oy, "#6fae4e");
+    // A track between the rows, where the cart goes
+    lay(ctx, ox, oy, 0.06, 0.44, 1.94, 0.5, "#84b862");
+    lay(ctx, ox, oy, 0.44, 0.06, 0.5, 1.94, "#84b862");
     // Fruit trees in rows
     for (let row = 0; row < 4; row++) {
       for (let column = 0; column < 4; column++) {
@@ -5877,23 +7335,140 @@ const INDUSTRY_ARTISTS: Record<
         });
       }
     }
+    extra(() => {
+      // A ladder against one of the trees, and fruit that fell
+      const { px, py } = spot(ox, oy, 0.68, 1.16);
+      ctx.strokeStyle = ink("#8a6642");
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      for (const side of [-1, 1]) {
+        ctx.moveTo(px + side + 3, py);
+        ctx.lineTo(px + side, py - 10);
+      }
+      for (let rung = 1; rung < 6; rung++) {
+        ctx.moveTo(px + 2 - rung * 0.5, py - rung * 1.7);
+        ctx.lineTo(px + 4 - rung * 0.5, py - rung * 1.7);
+      }
+      ctx.stroke();
+      for (const [x, y] of [
+        [0.34, 0.4],
+        [0.76, 0.36],
+        [1.2, 0.8],
+        [0.3, 1.24],
+        [0.78, 1.64],
+        [0.2, 1.6],
+      ]) {
+        const fruit = spot(ox, oy, x, y);
+        oval(ctx, fruit.px, fruit.py, 0.7, 0.5, "#f08a2c");
+      }
+    });
+    lay(ctx, ox, oy, 1.86, 1.4, 1.96, 1.6, "#c9b98a");
     box(ctx, ox, oy, 1.2, 1.25, 1.8, 1.75, 0, 9, "#e9d9b0");
+    cladding(ctx, ox, oy, 1.2, 1.25, 1.8, 1.75, 0, 9, "#e9d9b0", "boards");
     windowBand(ctx, ox, oy, "left", 1.4, 1.6, 1.75, 0, 6, "#7a5236");
+    inset(ctx, ox, oy, "left", 1.26, 1.36, 1.75, 3, 6.5, GLASS);
+    inset(ctx, ox, oy, "left", 1.64, 1.74, 1.75, 3, 6.5, GLASS);
+    inset(ctx, ox, oy, "right", 1.34, 1.46, 1.8, 3, 6.5, GLASS);
+    inset(ctx, ox, oy, "right", 1.56, 1.68, 1.8, 3, 6.5, GLASS);
     gableRoof(ctx, ox, oy, 1.15, 1.2, 1.85, 1.8, 9, 7, "#b5533c", "#e9d9b0");
+    extra(() => {
+      // Crates of fruit, stacked by the door, and a cart with more
+      for (const [x, y, z] of [
+        [0.92, 1.72, 0],
+        [1.04, 1.72, 0],
+        [0.98, 1.72, 2.2],
+        [0.92, 1.84, 0],
+      ]) {
+        box(
+          ctx,
+          ox,
+          oy,
+          x,
+          y,
+          x + 0.1,
+          y + 0.1,
+          z,
+          z + 2.2,
+          "#a67c52",
+          "#f08a2c"
+        );
+      }
+      box(ctx, ox, oy, 1.3, 1.84, 1.52, 1.94, 1.2, 3, "#8a6642", "#f08a2c");
+      panel(ctx, ox, oy, "left", 1.33, 1.39, 1.94, 0, 1.6, "#3a3d42");
+      panel(ctx, ox, oy, "left", 1.44, 1.5, 1.94, 0, 1.6, "#3a3d42");
+    });
+    fence(ctx, ox, oy, 0.06, 1.95, 0.86, 1.95, "#8a6642", 2.2);
+    fence(ctx, ox, oy, 1.95, 0.06, 1.95, 1.2, "#8a6642", 2.2);
   },
 
   food_plant(ctx, ox, oy) {
     ground(ctx, ox, oy, "#aaa69d");
+    paved(ctx, ox, oy, "#aaa69d");
     for (const x of [0.38, 0.72, 1.06]) {
       cylinder(ctx, ox, oy, x, 0.4, 0.15, 0, 30, "#e3e6e8", "#bfc5ca");
+      // Every silo is of sheets bolted together, with a cap on top
+      hoops(ctx, ox, oy, x, 0.4, 0.15, [5, 10, 15, 20, 25], "#c2c7cb", 0.3);
+      staves(ctx, ox, oy, x, 0.4, 0.15, 0, 30, "#cdd2d6", 7, 0.25);
+      coneCap(ctx, ox, oy, x, 0.4, 0.15, 30, 4, "#c9ced4");
     }
+    extra(() => {
+      // A walk from the top of one silo to the next, and a ladder up
+      box(ctx, ox, oy, 0.38, 0.38, 1.06, 0.42, 34, 34.6, "#6f757c");
+    });
+    railing(ctx, ox, oy, [
+      [0.38, 0.42, 34.6],
+      [1.06, 0.42, 34.6],
+    ]);
+    ladder(ctx, ox, oy, 1.06, 0.55, 0, 34);
     box(ctx, ox, oy, 0.2, 0.75, 1.45, 1.8, 0, 16, "#f0ede4", "#b9bec4");
+    cladding(ctx, ox, oy, 0.2, 0.75, 1.45, 1.8, 0, 16, "#f0ede4");
     box(ctx, ox, oy, 0.2, 0.75, 1.45, 1.8, 16, 18, "#3f8fbf", "#b9bec4");
     windowBand(ctx, ox, oy, "left", 0.3, 1.35, 1.8, 7, 11, GLASS);
     windowBand(ctx, ox, oy, "right", 0.85, 1.7, 1.45, 7, 11, GLASS);
     windowBand(ctx, ox, oy, "left", 0.5, 0.8, 1.8, 0, 5, "#55595f");
+    shutter(ctx, ox, oy, "left", 0.5, 0.8, 1.8, 0, 5);
+    shutter(ctx, ox, oy, "left", 0.9, 1.2, 1.8, 0, 5);
+    inset(ctx, ox, oy, "left", 0.3, 0.4, 1.8, 0, 5, DOOR);
+    signboard(
+      ctx,
+      ox,
+      oy,
+      "left",
+      0.56,
+      1.14,
+      1.8,
+      12.6,
+      15,
+      "#f0ede4",
+      "#3f8fbf"
+    );
+    deck(ctx, ox, oy, 0.2, 0.75, 1.45, 1.8, 18, "#b9bec4");
+    for (const x of [0.32, 0.62, 0.92]) {
+      cooler(ctx, ox, oy, x, 0.9, 18, 0.16);
+      skylight(ctx, ox, oy, x, 1.3, x + 0.2, 1.56, 18);
+    }
+    vent(ctx, ox, oy, 1.3, 1.0, 18, 2.6);
+    vent(ctx, ox, oy, 1.3, 1.2, 18, 2.6);
+    extra(() => {
+      // The pipe that the grain comes down from the silos through
+      box(ctx, ox, oy, 0.7, 0.5, 0.76, 0.8, 20, 22, "#a9b1ba");
+    });
     box(ctx, ox, oy, 1.45, 1.15, 1.85, 1.8, 0, 9, "#d9d4c6", "#9da2a7");
+    cladding(ctx, ox, oy, 1.45, 1.15, 1.85, 1.8, 0, 9, "#d9d4c6");
+    inset(ctx, ox, oy, "right", 1.22, 1.34, 1.85, 0, 6, DOOR);
+    inset(ctx, ox, oy, "right", 1.44, 1.72, 1.85, 3, 6.5, GLASS);
+    inset(ctx, ox, oy, "left", 1.52, 1.78, 1.8, 3, 6.5, GLASS);
+    deck(ctx, ox, oy, 1.45, 1.15, 1.85, 1.8, 9, "#9da2a7");
+    cooler(ctx, ox, oy, 1.54, 1.3, 9, 0.12);
+    dish(ctx, ox, oy, 1.74, 1.66, 9);
     cylinder(ctx, ox, oy, 1.6, 0.5, 0.07, 0, 36, "#b9bec4", "#4a4a4a");
+    stack(ctx, ox, oy, 1.6, 0.5, 0.07, 36, "#b9bec4");
+    pallets(ctx, ox, oy, 1.6, 0.86, 2, "#e9dcc3", 0.11);
+    pallets(ctx, ox, oy, 1.74, 0.86, 1, "#c9a36b", 0.11);
+    lorry(ctx, ox, oy, 0.52, 1.83, true, "#3f8fbf");
+    lorry(ctx, ox, oy, 0.92, 1.83, true, "#4a9d5b");
+    lamppost(ctx, ox, oy, 1.9, 1.0, 10);
+    fenced(ctx, ox, oy, "#7f858c", [0.66, 0.84]);
   },
 
   fishing_camp(ctx, ox, oy) {
@@ -5908,35 +7483,253 @@ const INDUSTRY_ARTISTS: Record<
       [13, -1],
     ]) {
       oval(ctx, lake.px + dx, lake.py + dy, 3.2, 1.6, "#2f5d82");
+      extra(() => {
+        // The ice around every hole is wet, and a line goes down into it
+        // from a rod on a stand
+        ctx.strokeStyle = ink("#8fbfd8");
+        ctx.lineWidth = 0.4;
+        ctx.beginPath();
+        ctx.ellipse(lake.px + dx, lake.py + dy, 4.4, 2.3, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = ink("#6b4a2b");
+        ctx.beginPath();
+        ctx.moveTo(lake.px + dx + 5, lake.py + dy + 1);
+        ctx.lineTo(lake.px + dx + 0.5, lake.py + dy - 5);
+        ctx.stroke();
+        ctx.strokeStyle = ink("#3a3d42");
+        ctx.lineWidth = 0.2;
+        ctx.beginPath();
+        ctx.moveTo(lake.px + dx + 0.5, lake.py + dy - 5);
+        ctx.lineTo(lake.px + dx, lake.py + dy);
+        ctx.stroke();
+      });
+    }
+    extra(() => {
+      // Cracks in the ice, and the tracks of a sled across the snow
+      ctx.strokeStyle = ink("#e4f1f7");
+      ctx.lineWidth = 0.35;
+      ctx.beginPath();
+      for (const [x0, y0, x1, y1, x2, y2] of [
+        [-22, -3, -14, -5, -9, -2],
+        [6, -8, 12, -6, 15, -8],
+        [-6, 8, 2, 9, 8, 7],
+      ]) {
+        ctx.moveTo(lake.px + x0, lake.py + y0);
+        ctx.lineTo(lake.px + x1, lake.py + y1);
+        ctx.lineTo(lake.px + x2, lake.py + y2);
+      }
+      ctx.stroke();
+    });
+    for (const y of [1.36, 1.42]) {
+      lay(ctx, ox, oy, 0.1, y, 1.2, y + 0.012, "#d3dde5");
     }
     // Huts out on the ice
     box(ctx, ox, oy, 0.5, 0.42, 0.72, 0.64, 0, 7, "#b9543f");
+    cladding(ctx, ox, oy, 0.5, 0.42, 0.72, 0.64, 0, 7, "#b9543f", "boards");
+    inset(ctx, ox, oy, "left", 0.57, 0.65, 0.64, 0, 5, DOOR);
     gableRoof(ctx, ox, oy, 0.47, 0.39, 0.75, 0.67, 7, 4, SNOW, "#b9543f");
+    vent(ctx, ox, oy, 0.56, 0.5, 9.5, 3);
     box(ctx, ox, oy, 0.98, 0.84, 1.18, 1.04, 0, 7, "#3f7fa6");
+    cladding(ctx, ox, oy, 0.98, 0.84, 1.18, 1.04, 0, 7, "#3f7fa6", "boards");
+    inset(ctx, ox, oy, "left", 1.04, 1.12, 1.04, 0, 5, DOOR);
+    inset(ctx, ox, oy, "right", 0.9, 0.98, 1.18, 3, 5.4, GLASS);
     gableRoof(ctx, ox, oy, 0.95, 0.81, 1.21, 1.07, 7, 4, SNOW, "#3f7fa6");
+    vent(ctx, ox, oy, 1.04, 0.92, 9.5, 3);
     rack(ctx, ox, oy, 1.3, 1.85, 0.5, 11, (x, y) => {
       oval(ctx, x, y + 3.5, 1.1, 3, "#9fb6c4");
     });
     box(ctx, ox, oy, 1.22, 1.25, 1.8, 1.72, 0, 10, "#8a6a55");
+    cladding(ctx, ox, oy, 1.22, 1.25, 1.8, 1.72, 0, 10, "#8a6a55", "boards");
     windowBand(ctx, ox, oy, "left", 1.42, 1.58, 1.72, 0, 6, DOOR);
+    inset(ctx, ox, oy, "left", 1.28, 1.38, 1.72, 3.4, 6.6, GLASS);
+    inset(ctx, ox, oy, "left", 1.63, 1.74, 1.72, 3.4, 6.6, GLASS);
+    inset(ctx, ox, oy, "right", 1.34, 1.46, 1.8, 3.4, 6.6, GLASS);
+    inset(ctx, ox, oy, "right", 1.54, 1.66, 1.8, 3.4, 6.6, GLASS);
+    lamp(ctx, ox, oy, "left", 1.6, 1.72, 7.4);
     gableRoof(ctx, ox, oy, 1.18, 1.21, 1.84, 1.76, 10, 7, SNOW, "#8a6a55");
+    extra(() => {
+      // A stove pipe through the roof, and snow shovelled against the wall
+      box(ctx, ox, oy, 1.34, 1.56, 1.39, 1.61, 12, 18, "#3a3d42");
+      box(ctx, ox, oy, 1.33, 1.55, 1.4, 1.62, 18, 18.8, "#55595f");
+    });
     box(ctx, ox, oy, 0.4, 1.5, 0.62, 1.72, 0, 4, "#c9a36b");
     box(ctx, ox, oy, 0.66, 1.56, 0.86, 1.76, 0, 4, "#b98f58");
+    extra(() => {
+      // Boards nailed across the crates, and the catch laid out on the snow
+      for (const [x, y, size, color] of [
+        [0.4, 1.5, 0.22, "#8a6a45"],
+        [0.66, 1.56, 0.2, "#7a5a3a"],
+      ] as const) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [x, y + size, 0],
+            [x + size, y + size, 4],
+          ],
+          color,
+          0.35
+        );
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [x + size, y + size, 0],
+            [x + size, y, 4],
+          ],
+          shade(color, 0.8),
+          0.35
+        );
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [x, y + size / 2, 4],
+            [x + size, y + size / 2, 4],
+          ],
+          color,
+          0.3
+        );
+      }
+      for (const [x, y] of [
+        [0.94, 1.66],
+        [1.0, 1.7],
+        [1.06, 1.66],
+        [1.0, 1.78],
+      ]) {
+        const { px, py } = spot(ox, oy, x, y);
+        oval(ctx, px, py, 1.9, 0.7, "#8fa6b6");
+        oval(ctx, px + 1.9, py, 0.6, 0.7, "#6f8696");
+      }
+      // A sled, and a barrel of salt
+      box(ctx, ox, oy, 0.2, 1.3, 0.5, 1.4, 0.6, 1.4, "#8a6a45");
+      box(ctx, ox, oy, 0.24, 1.31, 0.42, 1.39, 1.4, 3.2, "#c9a36b");
+    });
+    barrel(ctx, ox, oy, 1.14, 1.84, "#8a6642");
+    barrel(ctx, ox, oy, 1.24, 1.86, "#8a6642");
   },
 
   cannery(ctx, ox, oy) {
     ground(ctx, ox, oy, "#d5dde3");
+    // Where the snow was cleared, in front of the doors
+    lay(ctx, ox, oy, 0.2, 1.8, 1.5, 1.94, "#c3ccd3");
+    lay(ctx, ox, oy, 1.42, 0.7, 1.52, 1.8, "#c3ccd3");
     cylinder(ctx, ox, oy, 0.42, 0.32, 0.09, 0, 42, "#9a4f43", "#3a3d42");
+    stack(ctx, ox, oy, 0.42, 0.32, 0.09, 42, "#9a4f43");
     cylinder(ctx, ox, oy, 1.62, 0.48, 0.2, 0, 18, "#c9ced4");
+    tank(ctx, ox, oy, 1.62, 0.48, 0.2, 18, "#c9ced4");
     box(ctx, ox, oy, 0.2, 0.6, 1.42, 1.8, 0, 15, "#4f7f9c");
+    cladding(ctx, ox, oy, 0.2, 0.6, 1.42, 1.8, 0, 15, "#4f7f9c");
     windowBand(ctx, ox, oy, "left", 0.3, 0.5, 1.8, 0, 7, "#33414c");
+    shutter(ctx, ox, oy, "left", 0.3, 0.5, 1.8, 0, 7, "#9aa7b0");
     windowBand(ctx, ox, oy, "left", 0.62, 1.32, 1.8, 7, 11, GLASS);
     windowBand(ctx, ox, oy, "right", 0.75, 1.65, 1.42, 7, 11, GLASS);
+    inset(ctx, ox, oy, "left", 0.66, 0.78, 1.8, 0, 6, DOOR);
+    shutter(ctx, ox, oy, "right", 0.9, 1.2, 1.42, 0, 6.4, "#9aa7b0");
+    signboard(
+      ctx,
+      ox,
+      oy,
+      "left",
+      0.86,
+      1.3,
+      1.8,
+      2.4,
+      5.2,
+      "#f4f8fb",
+      "#c8553d"
+    );
+    lamp(ctx, ox, oy, "left", 0.58, 1.8, 7.6);
     gableRoof(ctx, ox, oy, 0.16, 0.56, 1.46, 1.84, 15, 7, SNOW, "#4f7f9c");
+    extra(() => {
+      // Vents along the ridge, with the snow melted off them
+      for (const x of [0.4, 0.8, 1.2]) {
+        box(
+          ctx,
+          ox,
+          oy,
+          x,
+          1.16,
+          x + 0.1,
+          1.24,
+          21,
+          23.6,
+          "#6f757c",
+          "#55595f"
+        );
+      }
+    });
     // Crates of tins, ready to go
     box(ctx, ox, oy, 1.54, 1.15, 1.8, 1.41, 0, 5, "#c9a36b");
     box(ctx, ox, oy, 1.54, 1.46, 1.8, 1.72, 0, 5, "#b98f58");
     box(ctx, ox, oy, 1.58, 1.28, 1.78, 1.56, 5, 9, "#d1ad76");
+    extra(() => {
+      // Boards nailed across every crate, and a label
+      for (const [x0, y0, x1, y1, z0, z1, color] of [
+        [1.54, 1.15, 1.8, 1.41, 0, 5, "#8a6a45"],
+        [1.54, 1.46, 1.8, 1.72, 0, 5, "#7a5a3a"],
+        [1.58, 1.28, 1.78, 1.56, 5, 9, "#8a6a45"],
+      ] as const) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [x0, y1, z0],
+            [x1, y1, z1],
+          ],
+          color,
+          0.35
+        );
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [x1, y1, z0],
+            [x1, y0, z1],
+          ],
+          shade(color, 0.8),
+          0.35
+        );
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [x0, (y0 + y1) / 2, z1],
+            [x1, (y0 + y1) / 2, z1],
+          ],
+          color,
+          0.3
+        );
+        panel(
+          ctx,
+          ox,
+          oy,
+          "left",
+          x0 + 0.06,
+          x0 + 0.14,
+          y1,
+          z0 + 1.6,
+          z0 + 3.4,
+          "#f4f1ea"
+        );
+      }
+    });
+    for (const [x, y] of [
+      [1.6, 0.9],
+      [1.7, 0.92],
+      [1.8, 0.9],
+      [1.66, 1.0],
+    ]) {
+      barrel(ctx, ox, oy, x, y, "#3f7fa6");
+    }
+    lorry(ctx, ox, oy, 0.86, 1.83, true, "#c8553d");
+    lamppost(ctx, ox, oy, 1.9, 1.06, 10);
   },
 
   ice_quarry(ctx, ox, oy) {
@@ -5946,6 +7739,49 @@ const INDUSTRY_ARTISTS: Record<
     flat(ctx, ox, oy, 0.28, 0.28, 1.1, 1.1, "#a9d3e6");
     flat(ctx, ox, oy, 0.44, 0.44, 0.94, 0.94, "#7fb7d3");
     flat(ctx, ox, oy, 0.58, 0.58, 0.8, 0.8, "#4f86bd");
+    // Where the saws went: the ice is cut into blocks, step by step
+    for (const [from, to, color] of [
+      [0.12, 1.26, "#b9d9e8"],
+      [0.28, 1.1, "#93c3da"],
+      [0.44, 0.94, "#6ea6c6"],
+    ] as const) {
+      joints(ctx, ox, oy, from, from, to, to, color, 0.16);
+      lay(ctx, ox, oy, from, from, to, from + 0.02, shade(color, 0.9));
+      lay(ctx, ox, oy, from, from, from + 0.02, to, shade(color, 0.9));
+    }
+    // Light on the water, and a block that floats in it
+    for (const [x, y] of [
+      [0.62, 0.7],
+      [0.7, 0.64],
+    ]) {
+      lay(ctx, ox, oy, x, y, x + 0.07, y + 0.012, "#8fb8dd");
+    }
+    extra(() => {
+      box(ctx, ox, oy, 0.66, 0.72, 0.74, 0.78, 0, 1, ICE, ICE_TOP);
+      // A saw, standing in the ice, and a ladder down to the water
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.34, 1.0, 0],
+          [0.36, 0.98, 6],
+        ],
+        "#6b4a2b",
+        0.5
+      );
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.36, 0.98, 6],
+          [0.42, 0.98, 6],
+        ],
+        "#6b4a2b",
+        0.5
+      );
+    });
     for (const [x, y, z] of [
       [1.4, 0.26, 0],
       [1.64, 0.26, 0],
@@ -5954,15 +7790,124 @@ const INDUSTRY_ARTISTS: Record<
       [1.64, 0.56, 0],
     ]) {
       box(ctx, ox, oy, x, y, x + 0.22, y + 0.22, z, z + 6, ICE, ICE_TOP);
+      // The light in every block, and straw between them
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [x + 0.03, y + 0.22, z + 4.6],
+          [x + 0.12, y + 0.22, z + 1.4],
+        ],
+        "#f3fbfe",
+        0.5
+      );
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [x + 0.02, y + 0.03, z + 6],
+          [x + 0.1, y + 0.03, z + 6],
+        ],
+        "#f3fbfe",
+        0.4
+      );
+      panel(ctx, ox, oy, "left", x, x + 0.22, y + 0.22, z, z + 0.5, "#d9c48a");
     }
     const crane = spot(ox, oy, 1.02, 1.5);
     derrick(ctx, crane.px, crane.py, 26);
+    extra(() => {
+      // The arm of the crane, with a block of ice on its hook
+      ctx.strokeStyle = ink("#3a3d42");
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(crane.px, crane.py - 26);
+      ctx.lineTo(crane.px - 16, crane.py - 20);
+      ctx.stroke();
+      ctx.lineWidth = 0.3;
+      ctx.beginPath();
+      ctx.moveTo(crane.px - 16, crane.py - 20);
+      ctx.lineTo(crane.px - 16, crane.py - 12);
+      ctx.stroke();
+      ctx.fillStyle = ink(ICE);
+      ctx.fillRect(crane.px - 18.5, crane.py - 12, 5, 4);
+      ctx.fillStyle = ink(ICE_TOP);
+      ctx.fillRect(crane.px - 18.5, crane.py - 12, 5, 1.2);
+    });
     box(ctx, ox, oy, 1.3, 1.3, 1.78, 1.72, 0, 9, "#b9543f");
+    cladding(ctx, ox, oy, 1.3, 1.3, 1.78, 1.72, 0, 9, "#b9543f", "boards");
     windowBand(ctx, ox, oy, "left", 1.46, 1.6, 1.72, 0, 6, DOOR);
+    inset(ctx, ox, oy, "left", 1.34, 1.43, 1.72, 3, 6.4, GLASS);
+    inset(ctx, ox, oy, "right", 1.4, 1.62, 1.78, 3, 6.4, GLASS);
+    lamp(ctx, ox, oy, "left", 1.66, 1.72, 6.6);
     gableRoof(ctx, ox, oy, 1.26, 1.26, 1.82, 1.76, 9, 6, SNOW, "#b9543f");
+    extra(() => {
+      box(ctx, ox, oy, 1.4, 1.56, 1.45, 1.61, 11, 16.4, "#3a3d42");
+      box(ctx, ox, oy, 1.39, 1.55, 1.46, 1.62, 16.4, 17.2, "#55595f");
+    });
     // A sled with a block on it
     box(ctx, ox, oy, 0.34, 1.52, 0.78, 1.74, 0, 2, "#8a6a45");
     box(ctx, ox, oy, 0.44, 1.54, 0.68, 1.72, 2, 8, ICE, ICE_TOP);
+    extra(() => {
+      // The runners of the sled, the rope it is pulled by, and the light
+      // in the block
+      for (const y of [1.54, 1.72]) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [0.3, y, 1.6],
+            [0.34, y, 0],
+            [0.82, y, 0],
+          ],
+          "#55595f",
+          0.4
+        );
+      }
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.78, 1.63, 1.4],
+          [0.96, 1.6, 0],
+        ],
+        "#6b4a2b",
+        0.3
+      );
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.47, 1.72, 6.6],
+          [0.56, 1.72, 3.2],
+        ],
+        "#f3fbfe",
+        0.5
+      );
+      for (const z of [3.4, 5.6]) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [0.44, 1.72, z],
+            [0.68, 1.72, z],
+            [0.68, 1.54, z],
+          ],
+          "#8a6a45",
+          0.3
+        );
+      }
+    });
+    // Tracks in the snow, from the lake to the gate
+    for (const y of [1.84, 1.9]) {
+      lay(ctx, ox, oy, 0.2, y, 1.9, y + 0.012, "#d3dde5");
+    }
+    lamppost(ctx, ox, oy, 1.88, 1.1, 9);
   },
 
   ice_hotel(ctx, ox, oy) {
@@ -5982,13 +7927,148 @@ const INDUSTRY_ARTISTS: Record<
     ctx.closePath();
     ctx.fillStyle = ink("#c8553d");
     ctx.fill();
+    // Paths trodden in the snow, from dome to dome
+    lay(ctx, ox, oy, 1.3, 0.76, 1.4, 1.24, "#d6e2ea");
+    lay(ctx, ox, oy, 0.76, 1.3, 1.24, 1.4, "#d6e2ea");
+    lay(ctx, ox, oy, 1.8, 1.44, 1.96, 1.54, "#d6e2ea");
     dome(ctx, ox, oy, 1.56, 0.62, 0.27, 17, "#d3ebf5");
     dome(ctx, ox, oy, 0.6, 1.56, 0.27, 17, "#e9f6fb");
+    extra(() => {
+      // A window of clear ice in every dome, with a light behind it
+      for (const [x, y, z] of [
+        [0.84, 1.24, 9],
+        [1.56, 0.86, 5],
+        [0.6, 1.8, 5],
+        [0.62, 1.1, 14],
+        [1.1, 1.02, 14],
+      ]) {
+        const { px, py } = spot(ox, oy, x, y);
+        oval(ctx, px, py - z, 2, 2.6, "#35576f");
+        oval(ctx, px, py - z, 1.4, 2, "#f6d77a");
+      }
+    });
     // A hall of ice blocks, with a light on inside
     box(ctx, ox, oy, 1.24, 1.24, 1.8, 1.74, 0, 12, ICE, ICE_TOP);
+    extra(() => {
+      // The blocks that it is built of
+      for (const [side, from, to, at, color] of [
+        ["left", 1.24, 1.8, 1.74, "#8fc6d8"],
+        ["right", 1.24, 1.74, 1.8, "#74a9bd"],
+      ] as const) {
+        courses(ctx, ox, oy, side, from, to, at, 0, 12, color, 3, 0.3);
+        for (let row = 0; row < 4; row++) {
+          const first = from + (row % 2 ? 0.14 : 0.07);
+          for (let along = first; along < to - 0.02; along += 0.14) {
+            panel(
+              ctx,
+              ox,
+              oy,
+              side,
+              along,
+              along + 0.006,
+              at,
+              row * 3,
+              row * 3 + 3,
+              color
+            );
+          }
+        }
+      }
+    });
     windowBand(ctx, ox, oy, "left", 1.32, 1.5, 1.74, 0, 8, "#35576f");
     windowBand(ctx, ox, oy, "left", 1.58, 1.72, 1.74, 4, 8, "#f6d77a");
     windowBand(ctx, ox, oy, "right", 1.34, 1.64, 1.8, 4, 8, "#f6d77a");
+    extra(() => {
+      // Light falls out of the door, and the windows have bars of ice
+      panel(ctx, ox, oy, "left", 1.36, 1.46, 1.74, 0, 6.6, "#f6d77a");
+      panel(ctx, ox, oy, "left", 1.405, 1.415, 1.74, 0, 6.6, "#35576f");
+      seams(ctx, ox, oy, "left", 1.58, 1.72, 1.74, 4, 8, "#c79a3a", 0.047, 0.3);
+      seams(ctx, ox, oy, "right", 1.34, 1.64, 1.8, 4, 8, "#a8802e", 0.06, 0.3);
+      // Its name in ice over the door, and battlements of snow
+      panel(ctx, ox, oy, "left", 1.3, 1.52, 1.74, 9, 11, "#f3fbfe");
+      for (const along of [1.33, 1.38, 1.43, 1.48]) {
+        panel(
+          ctx,
+          ox,
+          oy,
+          "left",
+          along,
+          along + 0.025,
+          1.74,
+          9.5,
+          10.5,
+          "#5f9cb3"
+        );
+      }
+      for (let along = 1.24; along < 1.78; along += 0.14) {
+        box(
+          ctx,
+          ox,
+          oy,
+          along,
+          1.7,
+          along + 0.07,
+          1.74,
+          12,
+          13.6,
+          ICE,
+          ICE_TOP
+        );
+        box(
+          ctx,
+          ox,
+          oy,
+          1.76,
+          along,
+          1.8,
+          along + 0.07,
+          12,
+          13.6,
+          ICE,
+          ICE_TOP
+        );
+      }
+      // Figures cut from ice, on either side of the path
+      for (const [x, y] of [
+        [1.86, 1.38],
+        [1.86, 1.58],
+      ]) {
+        box(ctx, ox, oy, x, y, x + 0.06, y + 0.04, 0, 1.2, ICE_TOP);
+        box(
+          ctx,
+          ox,
+          oy,
+          x + 0.012,
+          y + 0.008,
+          x + 0.048,
+          y + 0.032,
+          1.2,
+          5,
+          ICE,
+          ICE_TOP
+        );
+        const { px, py } = spot(ox, oy, x + 0.03, y + 0.02);
+        oval(ctx, px, py - 6.2, 1.3, 1.3, ICE_TOP);
+      }
+      // A sled, and skis stuck in the snow
+      box(ctx, ox, oy, 1.0, 1.82, 1.3, 1.9, 0.6, 1.4, "#8a6a45");
+      box(ctx, ox, oy, 1.04, 1.83, 1.2, 1.89, 1.4, 3, "#c8553d");
+      for (const x of [0.92, 0.95]) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [x, 1.66, 0],
+            [x, 1.66, 6],
+          ],
+          "#c8553d",
+          0.4
+        );
+      }
+    });
+    lamppost(ctx, ox, oy, 1.84, 1.3, 9);
+    lamppost(ctx, ox, oy, 1.84, 1.7, 9);
   },
 
   sand_pit(ctx, ox, oy) {
@@ -5996,10 +8076,59 @@ const INDUSTRY_ARTISTS: Record<
     flat(ctx, ox, oy, 0.14, 0.14, 1.24, 1.24, "#d9bd7c");
     flat(ctx, ox, oy, 0.3, 0.3, 1.08, 1.08, "#c9a965");
     flat(ctx, ox, oy, 0.46, 0.46, 0.92, 0.92, "#b89552");
+    // The face of every step of the pit, in shadow on the far sides, the
+    // marks that the digger left, and the way down
+    for (const [from, to, color] of [
+      [0.14, 1.24, "#c2a565"],
+      [0.3, 1.08, "#b08f4e"],
+      [0.46, 0.92, "#9a7b40"],
+    ] as const) {
+      lay(ctx, ox, oy, from, from, to, from + 0.025, color);
+      lay(ctx, ox, oy, from, from, from + 0.025, to, color);
+    }
+    for (const [x0, y0, x1, y1] of [
+      [1.08, 1.0, 1.24, 1.08],
+      [0.92, 0.84, 1.08, 0.92],
+    ]) {
+      lay(ctx, ox, oy, x0, y0, x1, y1, "#e2c98a");
+    }
+    for (const [x, y] of [
+      [0.5, 0.86],
+      [0.54, 0.8],
+      [0.84, 0.52],
+      [0.36, 0.96],
+      [0.4, 0.9],
+      [0.96, 0.4],
+      [1.0, 0.34],
+    ]) {
+      lay(ctx, ox, oy, x, y, x + 0.09, y + 0.014, "#a9884a");
+    }
     // A digger down in the pit
     box(ctx, ox, oy, 0.56, 0.6, 0.8, 0.78, 0, 4, "#3a3d42");
     box(ctx, ox, oy, 0.58, 0.6, 0.78, 0.76, 4, 8, "#e2a52b");
     box(ctx, ox, oy, 0.58, 0.6, 0.68, 0.7, 8, 12, "#f0c040");
+    extra(() => {
+      // Its tracks, the window of its cab, and stripes on its back
+      for (let x = 0.58; x < 0.8; x += 0.03) {
+        panel(ctx, ox, oy, "left", x, x + 0.012, 0.78, 0.4, 3.6, "#1f2023");
+      }
+      panel(ctx, ox, oy, "left", 0.59, 0.67, 0.7, 8.8, 11.4, GLASS);
+      panel(
+        ctx,
+        ox,
+        oy,
+        "right",
+        0.61,
+        0.69,
+        0.68,
+        8.8,
+        11.4,
+        shade(GLASS, 0.75)
+      );
+      for (const y of [0.62, 0.67, 0.72]) {
+        panel(ctx, ox, oy, "right", y, y + 0.02, 0.78, 4.6, 7.4, "#3a3d42");
+      }
+    });
     const arm = spot(ox, oy, 0.76, 0.76);
     ctx.strokeStyle = ink("#c98a1f");
     ctx.lineWidth = 1.6;
@@ -6009,15 +8138,66 @@ const INDUSTRY_ARTISTS: Record<
     ctx.lineTo(arm.px + 11, arm.py - 2);
     ctx.stroke();
     mound(ctx, ox, oy, 1.56, 0.56, 0.3, 15, "#f0dfb4");
+    extra(() => {
+      // The legs that the belt stands on
+      for (const x of [0.9, 1.08, 1.24]) {
+        box(ctx, ox, oy, x, 1.43, x + 0.02, 1.45, 0, 5, "#3a3d42");
+        box(ctx, ox, oy, x, 1.49, x + 0.02, 1.51, 0, 5, "#3a3d42");
+      }
+    });
     // A belt carries the sand up into a hopper
     box(ctx, ox, oy, 0.86, 1.42, 1.3, 1.52, 5, 7, "#55595f");
+    extra(() => {
+      // Sand on the belt, and the rollers under it
+      quad(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.86, 1.44, 7],
+          [1.3, 1.44, 7],
+          [1.3, 1.5, 7],
+          [0.86, 1.5, 7],
+        ],
+        "#e6cf96"
+      );
+      for (let x = 0.9; x < 1.3; x += 0.06) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [x, 1.52, 5.3],
+            [x, 1.52, 6.7],
+          ],
+          "#2f3237",
+          0.3
+        );
+      }
+    });
     box(ctx, ox, oy, 1.3, 1.34, 1.52, 1.6, 0, 12, "#d98a2b", "#b36f1f");
+    cladding(ctx, ox, oy, 1.3, 1.34, 1.52, 1.6, 0, 12, "#d98a2b");
+    band(ctx, ox, oy, 1.3, 1.34, 1.52, 1.6, 10.6, 12, "#3a3d42");
+    extra(() => {
+      // Where the sand comes out, into a lorry
+      box(ctx, ox, oy, 1.52, 1.42, 1.6, 1.52, 5, 6.4, "#8d9399");
+    });
     mound(ctx, ox, oy, 0.5, 1.58, 0.24, 9, "#ead29a");
     box(ctx, ox, oy, 1.58, 1.5, 1.84, 1.8, 0, 7, "#eadfc6", "#a7adb4");
+    cladding(ctx, ox, oy, 1.58, 1.5, 1.84, 1.8, 0, 7, "#eadfc6", "blocks");
+    inset(ctx, ox, oy, "left", 1.62, 1.7, 1.8, 0, 5.4, DOOR);
+    inset(ctx, ox, oy, "left", 1.73, 1.81, 1.8, 2.6, 5.4, GLASS);
+    inset(ctx, ox, oy, "right", 1.56, 1.74, 1.84, 2.6, 5.4, GLASS);
+    deck(ctx, ox, oy, 1.58, 1.5, 1.84, 1.8, 7, "#a7adb4");
+    vent(ctx, ox, oy, 1.66, 1.6, 7);
+    machine(ctx, ox, oy, 1.0, 1.7, "#c8553d", "#e6cf96");
+    barrel(ctx, ox, oy, 1.9, 1.56, "#3f8fbf");
+    lamppost(ctx, ox, oy, 1.9, 1.1, 10);
   },
 
   glassworks(ctx, ox, oy) {
     ground(ctx, ox, oy, "#b9ad95");
+    paved(ctx, ox, oy, "#b9ad95");
     // The furnace stands inside a tall cone of brick
     cone(ctx, ox, oy, 0.62, 0.62, 0.4, 46, "#a8644a");
     const glow = spot(ox, oy, 0.74, 0.98);
@@ -6026,18 +8206,119 @@ const INDUSTRY_ARTISTS: Record<
     ctx.closePath();
     ctx.fillStyle = ink("#f59e0b");
     ctx.fill();
+    extra(() => {
+      // Bands of iron hold the cone together, and its bricks are laid in
+      // rings. The fire inside is white at its heart
+      const { px, py } = spot(ox, oy, 0.62, 0.62);
+      const rx = 0.4 * Math.SQRT2 * HALF_W;
+      for (let step = 1; step < 14; step++) {
+        const t = step / 14;
+        const half =
+          (1 - t) * (1 - t) * rx +
+          2 * t * (1 - t) * 0.6 * rx +
+          t * t * 0.3 * rx;
+        const rise = 2 * t * (1 - t) * 0.6 * 46 + t * t * 46;
+        const iron = step % 4 === 0;
+        ctx.strokeStyle = ink(iron ? "#4a3a35" : "#8f523c");
+        ctx.lineWidth = iron ? 0.8 : 0.3;
+        ctx.beginPath();
+        ctx.ellipse(px, py - rise, half, half / 2, 0, 0.12, Math.PI - 0.12);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = ink("#3a2a25");
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.ellipse(px, py - 46, rx * 0.3, rx * 0.15, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(glow.px, glow.py, 2, 4, 0, Math.PI, 0);
+      ctx.closePath();
+      ctx.fillStyle = ink("#fde68a");
+      ctx.fill();
+      ctx.strokeStyle = ink("#6b3f2e");
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.ellipse(glow.px, glow.py, 4.4, 7.4, 0, Math.PI, 0);
+      ctx.stroke();
+    });
     mound(ctx, ox, oy, 1.56, 0.46, 0.22, 8, "#ead29a");
     box(ctx, ox, oy, 1, 0.92, 1.8, 1.76, 0, 14, "#b9785a", "#8e9296");
+    cladding(ctx, ox, oy, 1, 0.92, 1.8, 1.76, 0, 14, "#b9785a", "bricks");
     windowBand(ctx, ox, oy, "left", 1.08, 1.72, 1.76, 3, 11, "#a9d9ea");
     windowBand(ctx, ox, oy, "right", 1, 1.68, 1.8, 3, 11, "#a9d9ea");
+    extra(() => {
+      // The windows are of many small panes, in frames of iron
+      for (const [side, from, to, at, color] of [
+        ["left", 1.08, 1.72, 1.76, "#4a6d7c"],
+        ["right", 1, 1.68, 1.8, "#3c5a67"],
+      ] as const) {
+        seams(ctx, ox, oy, side, from, to, at, 3, 11, color, 0.08, 0.35);
+        courses(ctx, ox, oy, side, from, to, at, 3, 11, color, 2.67, 0.35);
+        panel(ctx, ox, oy, side, from, to, at, 2.4, 3, "#e9dcc3");
+        panel(ctx, ox, oy, side, from, to, at, 11, 11.6, "#e9dcc3");
+      }
+    });
+    band(ctx, ox, oy, 1, 0.92, 1.8, 1.76, 12.8, 14, "#e9dcc3");
+    deck(ctx, ox, oy, 1, 0.92, 1.8, 1.76, 14, "#8e9296");
+    for (const x of [1.1, 1.36, 1.62]) {
+      skylight(ctx, ox, oy, x, 1.06, x + 0.14, 1.5, 14);
+    }
+    vent(ctx, ox, oy, 1.16, 1.64, 14, 2.4);
+    vent(ctx, ox, oy, 1.7, 1.64, 14, 2.4);
+    extra(() => {
+      // The flue from the hall to the cone
+      box(ctx, ox, oy, 0.9, 1.0, 1.0, 1.08, 8, 10, "#6f757c");
+    });
     // Panes of glass, standing in a rack
     for (const y of [1.42, 1.54, 1.66]) {
       box(ctx, ox, oy, 0.28, y, 0.76, y + 0.04, 0, 9, ICE, ICE_TOP);
+      extra(() => {
+        // The frame they lean in, and the light in them
+        for (const x of [0.28, 0.44, 0.6, 0.76]) {
+          line(
+            ctx,
+            ox,
+            oy,
+            [
+              [x, y + 0.04, 0],
+              [x, y + 0.04, 9.6],
+            ],
+            "#6b4a2b",
+            0.45
+          );
+        }
+        for (const x of [0.32, 0.48, 0.64]) {
+          line(
+            ctx,
+            ox,
+            oy,
+            [
+              [x, y + 0.04, 7.4],
+              [x + 0.07, y + 0.04, 2.6],
+            ],
+            "#f3fbfe",
+            0.45
+          );
+        }
+      });
     }
+    crate(ctx, ox, oy, 0.3, 1.8, 0.13);
+    crate(ctx, ox, oy, 0.46, 1.8, 0.13);
+    crate(ctx, ox, oy, 0.38, 1.8, 0.11, 4.2);
+    pallets(ctx, ox, oy, 1.2, 1.82, 2, "#cfe6ee", 0.12);
+    lorry(ctx, ox, oy, 1.42, 1.83, true, "#3f8fbf", "#cfe6ee");
+    lamppost(ctx, ox, oy, 0.9, 1.9, 10);
+    fenced(ctx, ox, oy, "#8a8478", [0.5, 0.8]);
   },
 
   rubber_plantation(ctx, ox, oy) {
     ground(ctx, ox, oy, "#5f9c46");
+    // Paths worn between the rows, by the people who empty the cups
+    for (const at of [0.44, 0.86, 1.28]) {
+      lay(ctx, ox, oy, 0.08, at, at > 1 ? 1.0 : 1.9, at + 0.05, "#6da853");
+      lay(ctx, ox, oy, at, 0.08, at + 0.05, at > 1 ? 1.0 : 1.9, "#6da853");
+    }
+    lay(ctx, ox, oy, 1.42, 1.78, 1.58, 1.96, "#b9a57a");
     // Tall, thin trees in rows, each with a cut in its bark and a cup
     // under it
     for (let row = 0; row < 4; row++) {
@@ -6069,19 +8350,94 @@ const INDUSTRY_ARTISTS: Record<
       ctx.fillStyle = ink("#ecdcae");
       ctx.fillRect(x - 2.2, y, 4.4, 7);
     });
+    extra(() => {
+      // A tub under the rack, that the sheets drip into, and a mangle that
+      // they are rolled flat in
+      box(ctx, ox, oy, 1.2, 1.1, 1.46, 1.18, 0, 1.6, "#8a6642", "#f1ead6");
+      box(ctx, ox, oy, 1.6, 1.08, 1.76, 1.18, 0, 3, "#55595f");
+      box(ctx, ox, oy, 1.6, 1.1, 1.76, 1.16, 3, 4.4, "#b9bec4");
+    });
     box(ctx, ox, oy, 1.22, 1.36, 1.8, 1.78, 0, 8, "#d9c9a6");
+    cladding(ctx, ox, oy, 1.22, 1.36, 1.8, 1.78, 0, 8, "#d9c9a6", "boards");
     windowBand(ctx, ox, oy, "left", 1.42, 1.58, 1.78, 0, 6, DOOR);
+    inset(ctx, ox, oy, "left", 1.28, 1.38, 1.78, 2.8, 5.8, GLASS);
+    inset(ctx, ox, oy, "left", 1.63, 1.74, 1.78, 2.8, 5.8, GLASS);
+    inset(ctx, ox, oy, "right", 1.44, 1.7, 1.8, 2.8, 5.8, GLASS);
     gableRoof(ctx, ox, oy, 1.18, 1.32, 1.84, 1.82, 8, 6, "#6f7f52", "#d9c9a6");
+    // Barrels of latex, and the buckets that it is carried in
+    for (const [x, y] of [
+      [0.96, 1.5],
+      [1.06, 1.52],
+      [0.98, 1.62],
+      [1.08, 1.64],
+    ]) {
+      barrel(ctx, ox, oy, x, y, "#e9e3d0");
+    }
+    extra(() => {
+      for (const [x, y] of [
+        [0.94, 1.8],
+        [1.02, 1.84],
+        [1.24, 1.9],
+      ]) {
+        cylinder(ctx, ox, oy, x, y, 0.025, 0, 1.8, "#8d9399", "#f1ead6");
+      }
+      // A cart, with a load of sheets
+      box(ctx, ox, oy, 1.64, 1.86, 1.86, 1.95, 1.2, 2.2, "#8a6642");
+      box(ctx, ox, oy, 1.66, 1.87, 1.84, 1.94, 2.2, 4, "#ecdcae");
+      panel(ctx, ox, oy, "left", 1.67, 1.72, 1.95, 0, 1.6, "#3a3d42");
+      panel(ctx, ox, oy, "left", 1.78, 1.83, 1.95, 0, 1.6, "#3a3d42");
+    });
+    fence(ctx, ox, oy, 0.06, 1.95, 1.36, 1.95, "#8a6642", 2.2);
+    fence(ctx, ox, oy, 1.95, 0.06, 1.95, 1.3, "#8a6642", 2.2);
   },
 
   tyre_factory(ctx, ox, oy) {
     ground(ctx, ox, oy, "#a5a39c");
+    paved(ctx, ox, oy, "#a5a39c");
     cylinder(ctx, ox, oy, 0.42, 0.36, 0.1, 0, 44, "#8d9399", "#3a3d42");
+    stack(ctx, ox, oy, 0.42, 0.36, 0.1, 44, "#8d9399");
     box(ctx, ox, oy, 0.2, 0.65, 1.38, 1.8, 0, 17, "#d8d4c8", "#6f7379");
+    cladding(ctx, ox, oy, 0.2, 0.65, 1.38, 1.8, 0, 17, "#d8d4c8");
     box(ctx, ox, oy, 0.2, 0.65, 1.38, 1.8, 17, 19, "#e2a52b", "#6f7379");
     windowBand(ctx, ox, oy, "left", 0.3, 0.55, 1.8, 0, 7, "#55595f");
+    shutter(ctx, ox, oy, "left", 0.3, 0.55, 1.8, 0, 7);
     windowBand(ctx, ox, oy, "left", 0.68, 1.28, 1.8, 8, 12, GLASS);
     windowBand(ctx, ox, oy, "right", 0.75, 1.7, 1.38, 8, 12, GLASS);
+    inset(ctx, ox, oy, "left", 0.66, 0.76, 1.8, 0, 6, DOOR);
+    shutter(ctx, ox, oy, "right", 0.8, 1.1, 1.38, 0, 6.4);
+    louvre(ctx, ox, oy, "right", 1.3, 1.6, 1.38, 2, 6);
+    signboard(
+      ctx,
+      ox,
+      oy,
+      "left",
+      0.86,
+      1.28,
+      1.8,
+      2.4,
+      5.4,
+      "#2b2b2e",
+      "#e2a52b"
+    );
+    lamp(ctx, ox, oy, "left", 0.6, 1.8, 7.6);
+    // Stripes where the lorries back in
+    extra(() => {
+      for (let x = 0.31; x < 0.55; x += 0.06) {
+        panel(ctx, ox, oy, "left", x, x + 0.03, 1.8, 7, 7.8, "#e2a52b");
+      }
+    });
+    deck(ctx, ox, oy, 0.2, 0.65, 1.38, 1.8, 19, "#6f7379");
+    for (const x of [0.3, 0.6, 0.9]) {
+      cooler(ctx, ox, oy, x, 0.8, 19, 0.16);
+      skylight(ctx, ox, oy, x, 1.2, x + 0.2, 1.56, 19);
+    }
+    vent(ctx, ox, oy, 1.24, 0.9, 19, 3);
+    vent(ctx, ox, oy, 1.24, 1.1, 19, 3);
+    vent(ctx, ox, oy, 1.24, 1.3, 19, 3);
+    extra(() => {
+      // The pipe from the boiler house to its chimney
+      box(ctx, ox, oy, 0.4, 0.44, 0.46, 0.66, 14, 16, "#7b8189");
+    });
     // Tyres, in stacks
     const stacks: [number, number, number][] = [
       [1.64, 0.42, 4],
@@ -6107,11 +8463,32 @@ const INDUSTRY_ARTISTS: Record<
       }
       const top = (count - 1) * 3.2 + 2.8;
       cylinder(ctx, ox, oy, x, y, 0.05, top, top, "#8d9399", "#8d9399");
+      // The tread of every tyre, and the light on its wall
+      const rings: number[] = [];
+      for (let tyre = 0; tyre < count; tyre++) {
+        rings.push(tyre * 3.2 + 0.9, tyre * 3.2 + 1.9);
+      }
+      hoops(ctx, ox, oy, x, y, 0.11, rings, "#17171a", 0.3);
+      staves(ctx, ox, oy, x, y, 0.11, 0, top, "#1d1d20", 12, 0.25);
+      hoops(ctx, ox, oy, x, y, 0.085, [top], "#55565c", 0.5);
     }
+    lorry(ctx, ox, oy, 0.5, 1.83, true, "#e2a52b", "#2b2b2e");
+    lorry(ctx, ox, oy, 0.9, 1.83, true, "#3f8fbf");
+    pallets(ctx, ox, oy, 1.6, 0.98, 1, "#8a6642", 0.14);
+    lamppost(ctx, ox, oy, 1.9, 1.0, 10);
+    fenced(ctx, ox, oy, "#7f858c", [0.84, 1.14]);
   },
 
   cocoa_farm(ctx, ox, oy) {
     ground(ctx, ox, oy, "#6aa84f");
+    // Paths between the trees, and the yard where the beans are dried
+    for (const at of [0.46, 0.86]) {
+      lay(ctx, ox, oy, at, 0.08, at + 0.05, 1.9, "#79b45c");
+    }
+    lay(ctx, ox, oy, 0.08, 0.5, 1.28, 0.55, "#79b45c");
+    lay(ctx, ox, oy, 0.08, 1.0, 1.28, 1.05, "#79b45c");
+    lay(ctx, ox, oy, 1.34, 0.16, 1.92, 1.04, "#c9b98a");
+    lay(ctx, ox, oy, 1.42, 1.72, 1.56, 1.96, "#c9b98a");
     // Low trees, with the pods growing straight from their trunks
     for (let row = 0; row < 3; row++) {
       for (let column = 0; column < 3; column++) {
@@ -6134,70 +8511,603 @@ const INDUSTRY_ARTISTS: Record<
     // Beans drying in the sun
     box(ctx, ox, oy, 1.42, 0.24, 1.84, 0.56, 0, 2.5, "#b9a27c", "#6b3f24");
     box(ctx, ox, oy, 1.42, 0.64, 1.84, 0.96, 0, 2.5, "#b9a27c", "#7a4a2b");
+    extra(() => {
+      // The beans are raked into rows, and the tables stand on legs
+      for (const [y0, y1, color] of [
+        [0.24, 0.56, "#8a5634"],
+        [0.64, 0.96, "#96603a"],
+      ] as const) {
+        for (let x = 1.46; x < 1.84; x += 0.045) {
+          line(
+            ctx,
+            ox,
+            oy,
+            [
+              [x, y0 + 0.02, 2.5],
+              [x, y1 - 0.02, 2.5],
+            ],
+            color,
+            0.4
+          );
+        }
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [1.42, y0, 2.5],
+            [1.42, y1, 2.5],
+            [1.84, y1, 2.5],
+            [1.84, y0, 2.5],
+            [1.42, y0, 2.5],
+          ],
+          "#8f7a56",
+          0.5
+        );
+        // A rake, left on the beans
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [1.5, y1 - 0.06, 2.6],
+            [1.72, y0 + 0.08, 2.6],
+          ],
+          "#e9dcc3",
+          0.4
+        );
+      }
+    });
     box(ctx, ox, oy, 1.2, 1.24, 1.78, 1.72, 0, 8, "#d9b98c");
+    cladding(ctx, ox, oy, 1.2, 1.24, 1.78, 1.72, 0, 8, "#d9b98c", "boards");
     windowBand(ctx, ox, oy, "left", 1.4, 1.56, 1.72, 0, 6, DOOR);
+    inset(ctx, ox, oy, "left", 1.26, 1.36, 1.72, 2.8, 5.8, GLASS);
+    inset(ctx, ox, oy, "left", 1.61, 1.72, 1.72, 2.8, 5.8, GLASS);
+    inset(ctx, ox, oy, "right", 1.32, 1.44, 1.78, 2.8, 5.8, GLASS);
+    inset(ctx, ox, oy, "right", 1.52, 1.64, 1.78, 2.8, 5.8, GLASS);
     hipRoof(ctx, ox, oy, 1.13, 1.17, 1.85, 1.79, 8, 9, "#c9a85a");
     cylinder(ctx, ox, oy, 0.98, 1.62, 0.08, 0, 5, "#c9b48a");
     cylinder(ctx, ox, oy, 0.8, 1.7, 0.08, 0, 5, "#bfa878");
+    extra(() => {
+      // The sacks are tied at the neck, and one more lies beside them
+      for (const [x, y, color] of [
+        [0.98, 1.62, "#a8946a"],
+        [0.8, 1.7, "#9e8a5e"],
+      ] as const) {
+        const { px, py } = spot(ox, oy, x, y);
+        oval(ctx, px, py - 5.6, 1.6, 1, color);
+        ctx.strokeStyle = ink("#6b4a2b");
+        ctx.lineWidth = 0.4;
+        ctx.beginPath();
+        ctx.moveTo(px - 2.4, py - 3.4);
+        ctx.lineTo(px + 2.4, py - 3.4);
+        ctx.stroke();
+      }
+      box(ctx, ox, oy, 0.86, 1.82, 1.04, 1.9, 0, 2, "#c9b48a");
+      // Baskets of pods, not yet split
+      for (const [x, y] of [
+        [0.62, 1.84],
+        [0.5, 1.8],
+      ]) {
+        cylinder(ctx, ox, oy, x, y, 0.045, 0, 2.2, "#a67c52", "#e2b93b");
+      }
+      // A cart
+      box(ctx, ox, oy, 1.62, 1.84, 1.86, 1.94, 1.2, 3, "#8a6642", "#6b3f24");
+      panel(ctx, ox, oy, "left", 1.65, 1.71, 1.94, 0, 1.6, "#3a3d42");
+      panel(ctx, ox, oy, "left", 1.77, 1.83, 1.94, 0, 1.6, "#3a3d42");
+    });
+    fence(ctx, ox, oy, 0.06, 1.95, 1.36, 1.95, "#8a6642", 2.2);
+    fence(ctx, ox, oy, 1.95, 0.06, 1.95, 1.2, "#8a6642", 2.2);
   },
 
   chocolate_factory(ctx, ox, oy) {
     ground(ctx, ox, oy, "#a8a49c");
+    paved(ctx, ox, oy, "#a8a49c");
     cylinder(ctx, ox, oy, 0.42, 0.36, 0.1, 0, 44, "#b9785a", "#4a3a35");
     cylinder(ctx, ox, oy, 0.42, 0.36, 0.1, 34, 37, "#f3ead9");
+    stack(ctx, ox, oy, 0.42, 0.36, 0.1, 44, "#b9785a");
     cylinder(ctx, ox, oy, 1.6, 0.48, 0.22, 0, 16, "#e9dcc3", "#c9b99a");
+    tank(ctx, ox, oy, 1.6, 0.48, 0.22, 16, "#e9dcc3");
     box(ctx, ox, oy, 0.2, 0.65, 1.35, 1.8, 0, 18, "#7a4a2b", "#8e9296");
+    cladding(ctx, ox, oy, 0.2, 0.65, 1.35, 1.8, 0, 18, "#7a4a2b", "bricks");
     box(ctx, ox, oy, 0.2, 0.65, 1.35, 1.8, 18, 20, "#f3ead9", "#8e9296");
     for (const z of [4, 11]) {
       windowBand(ctx, ox, oy, "left", 0.3, 1.25, 1.8, z, z + 4, "#f3d9a0");
       windowBand(ctx, ox, oy, "right", 0.75, 1.7, 1.35, z, z + 4, "#f3d9a0");
+      extra(() => {
+        // Piers of brick between the windows, with sills and lintels of
+        // stone, and a bar across every one
+        for (const [side, from, to, at, dim] of [
+          ["left", 0.3, 1.25, 1.8, 0.84],
+          ["right", 0.75, 1.7, 1.35, 0.66],
+        ] as const) {
+          for (let along = from + 0.13; along < to - 0.05; along += 0.158) {
+            panel(
+              ctx,
+              ox,
+              oy,
+              side,
+              along,
+              along + 0.03,
+              at,
+              z,
+              z + 4,
+              shade("#7a4a2b", dim)
+            );
+          }
+          seams(
+            ctx,
+            ox,
+            oy,
+            side,
+            from,
+            to,
+            at,
+            z,
+            z + 4,
+            shade("#b98f4a", dim),
+            0.0527,
+            0.3
+          );
+          courses(
+            ctx,
+            ox,
+            oy,
+            side,
+            from,
+            to,
+            at,
+            z,
+            z + 4,
+            shade("#b98f4a", dim),
+            2,
+            0.3
+          );
+          panel(
+            ctx,
+            ox,
+            oy,
+            side,
+            from,
+            to,
+            at,
+            z - 0.6,
+            z,
+            shade("#f3ead9", dim)
+          );
+          panel(
+            ctx,
+            ox,
+            oy,
+            side,
+            from,
+            to,
+            at,
+            z + 4,
+            z + 4.5,
+            shade("#f3ead9", dim)
+          );
+        }
+      });
     }
     windowBand(ctx, ox, oy, "left", 0.68, 0.9, 1.8, 0, 8, "#3f2616");
+    extra(() => {
+      // The doors, with a fan of glass over them and a step
+      doors(ctx, ox, oy, "left", 0.7, 0.88, 1.8, 6);
+      panel(ctx, ox, oy, "left", 0.7, 0.88, 1.8, 6.4, 7.6, "#f3d9a0");
+      box(ctx, ox, oy, 0.66, 1.8, 0.92, 1.85, 0, 0.7, "#cdc8bc");
+      box(ctx, ox, oy, 0.64, 1.8, 0.94, 1.88, 8.2, 9, "#f3ead9");
+      // Its name, along the top of the wall
+      for (let x = 0.5; x < 1.08; x += 0.06) {
+        panel(ctx, ox, oy, "left", x, x + 0.035, 1.8, 18.4, 19.6, "#7a4a2b");
+      }
+    });
+    lamp(ctx, ox, oy, "left", 0.62, 1.8, 8.6);
+    lamp(ctx, ox, oy, "left", 0.96, 1.8, 8.6);
+    deck(ctx, ox, oy, 0.2, 0.65, 1.35, 1.8, 20, "#8e9296");
+    for (const x of [0.32, 0.62, 0.92]) {
+      skylight(ctx, ox, oy, x, 1.14, x + 0.2, 1.56, 20);
+      vent(ctx, ox, oy, x + 0.1, 0.86, 20, 3);
+    }
+    cooler(ctx, ox, oy, 1.14, 0.8, 20, 0.14);
+    extra(() => {
+      // The pipe that the chocolate goes to the vat in
+      box(ctx, ox, oy, 1.35, 0.6, 1.5, 0.66, 11, 12.6, "#b9bec4");
+    });
     box(ctx, ox, oy, 1.35, 1.1, 1.82, 1.8, 0, 10, "#f3ead9", "#9a9ea2");
+    cladding(ctx, ox, oy, 1.35, 1.1, 1.82, 1.8, 0, 10, "#f3ead9", "blocks");
     windowBand(ctx, ox, oy, "right", 1.2, 1.7, 1.82, 3, 7, "#c8553d");
+    extra(() => {
+      // The red band is an awning over the shop, with stripes, and the
+      // window under it is full of boxes
+      for (let y = 1.2; y < 1.7; y += 0.1) {
+        panel(ctx, ox, oy, "right", y, y + 0.05, 1.82, 5.4, 7, "#f3ead9");
+      }
+      panel(ctx, ox, oy, "right", 1.2, 1.7, 1.82, 1.4, 5.4, shade(GLASS, 0.8));
+      seams(
+        ctx,
+        ox,
+        oy,
+        "right",
+        1.2,
+        1.7,
+        1.82,
+        1.4,
+        5.4,
+        "#e6dfd0",
+        0.125,
+        0.35
+      );
+      wares(ctx, ox, oy, "right", 1.2, 1.7, 1.82, 1.6);
+    });
+    inset(ctx, ox, oy, "left", 1.42, 1.52, 1.8, 0, 6, DOOR);
+    inset(ctx, ox, oy, "left", 1.58, 1.76, 1.8, 2.6, 6, GLASS);
+    deck(ctx, ox, oy, 1.35, 1.1, 1.82, 1.8, 10, "#9a9ea2");
+    cooler(ctx, ox, oy, 1.44, 1.24, 10, 0.12);
+    lorry(ctx, ox, oy, 0.3, 1.83, true, "#7a4a2b");
+    pallets(ctx, ox, oy, 1.02, 1.84, 2, "#c9a36b", 0.11);
+    barrel(ctx, ox, oy, 1.9, 0.9, "#7a4a2b");
+    barrel(ctx, ox, oy, 1.9, 1.0, "#7a4a2b");
+    lamppost(ctx, ox, oy, 1.2, 1.9, 10);
+    fenced(ctx, ox, oy, "#7f858c", [0.74, 1.04]);
   },
 
   gem_mine(ctx, ox, oy) {
     ground(ctx, ox, oy, "#8a9a6a");
     mound(ctx, ox, oy, 0.6, 0.58, 0.46, 26, "#6f7a66");
     // The way into the hill, and the rails that come out of it
+    extra(() => {
+      // Rock shows through the grass of the hill, and a path goes up it
+      const { px, py } = spot(ox, oy, 0.6, 0.58);
+      ctx.strokeStyle = ink("#5d6857");
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      for (const [x, y, w] of [
+        [-12, -8, 6],
+        [-4, -16, 7],
+        [6, -10, 6],
+        [-9, -1, 5],
+        [10, -2, 5],
+        [1, -21, 4],
+      ]) {
+        ctx.moveTo(px + x, py + y);
+        ctx.lineTo(px + x + w * 0.5, py + y - 1.6);
+        ctx.lineTo(px + x + w, py + y + 0.4);
+      }
+      ctx.stroke();
+    });
+    // The spoil from the mine, tipped beside the rails
+    lay(ctx, ox, oy, 0.6, 1.0, 0.98, 1.84, "#7f8a70");
     box(ctx, ox, oy, 0.64, 0.9, 0.94, 1, 0, 9, "#6b4a2b", "#4a3a2c");
     windowBand(ctx, ox, oy, "left", 0.71, 0.87, 1, 0, 7, "#1f1c1a");
+    extra(() => {
+      // The props and the beam that hold the roof of the way in, and a
+      // lamp over it
+      panel(ctx, ox, oy, "left", 0.69, 0.72, 1, 0, 7.6, "#8a6642");
+      panel(ctx, ox, oy, "left", 0.86, 0.89, 1, 0, 7.6, "#8a6642");
+      panel(ctx, ox, oy, "left", 0.67, 0.91, 1, 7, 8.2, "#9a744a");
+      courses(ctx, ox, oy, "left", 0.64, 0.69, 1, 0, 9, "#553a22", 1.5, 0.3);
+      courses(ctx, ox, oy, "left", 0.89, 0.94, 1, 0, 9, "#553a22", 1.5, 0.3);
+    });
+    lamp(ctx, ox, oy, "left", 0.79, 1, 8.4);
     flat(ctx, ox, oy, 0.75, 1, 0.83, 1.8, "#6f6a60");
+    track(ctx, ox, oy, 0.75, 1, 0.83, 1.8);
     box(ctx, ox, oy, 0.71, 1.4, 0.87, 1.6, 1, 5, "#8d9399", "#2fae77");
+    extra(() => {
+      // The wheels of the cart, and the bands round it
+      for (const y of [1.44, 1.56]) {
+        const { px, py } = spot(ox, oy, 0.87, y);
+        oval(ctx, px, py - 1, 0.8, 1.1, "#2a2c30");
+      }
+      for (const x of [0.74, 0.84]) {
+        const { px, py } = spot(ox, oy, x, 1.6);
+        oval(ctx, px, py - 1, 0.8, 1.1, "#2a2c30");
+      }
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [0.71, 1.6, 4.2],
+          [0.87, 1.6, 4.2],
+          [0.87, 1.4, 4.2],
+        ],
+        "#5f656b",
+        0.4
+      );
+    });
     const vein = spot(ox, oy, 1.5, 0.52);
     mound(ctx, ox, oy, 1.5, 0.52, 0.26, 7, "#7d8778");
     gem(ctx, vein.px - 6, vein.py - 1, 5, "#2fae77");
     gem(ctx, vein.px + 1, vein.py - 3, 7.5, "#27a06c");
     gem(ctx, vein.px + 8, vein.py + 1, 4, "#3cc48a");
     box(ctx, ox, oy, 1.24, 1.2, 1.8, 1.7, 0, 9, "#b08a5e");
+    cladding(ctx, ox, oy, 1.24, 1.2, 1.8, 1.7, 0, 9, "#b08a5e", "boards");
     windowBand(ctx, ox, oy, "left", 1.44, 1.6, 1.7, 0, 6, DOOR);
+    inset(ctx, ox, oy, "left", 1.3, 1.4, 1.7, 3, 6.4, GLASS);
+    inset(ctx, ox, oy, "left", 1.64, 1.75, 1.7, 3, 6.4, GLASS);
+    inset(ctx, ox, oy, "right", 1.3, 1.42, 1.8, 3, 6.4, GLASS);
+    inset(ctx, ox, oy, "right", 1.5, 1.62, 1.8, 3, 6.4, GLASS);
+    lamp(ctx, ox, oy, "left", 1.62, 1.7, 7);
     gableRoof(ctx, ox, oy, 1.2, 1.16, 1.84, 1.74, 9, 6, "#5f7a4a", "#b08a5e");
+    extra(() => {
+      box(ctx, ox, oy, 1.36, 1.5, 1.41, 1.55, 11, 16, "#3a3d42");
+      box(ctx, ox, oy, 1.35, 1.49, 1.42, 1.56, 16, 16.8, "#55595f");
+    });
     const heap = spot(ox, oy, 0.36, 1.6);
     mound(ctx, ox, oy, 0.36, 1.6, 0.18, 5, "#7d8778");
     gem(ctx, heap.px, heap.py, 4, "#2fae77");
+    extra(() => {
+      // More stones in the heap, and a table that they are sorted at
+      gem(ctx, heap.px - 4, heap.py + 1.4, 2.4, "#3cc48a");
+      gem(ctx, heap.px + 4.4, heap.py + 1, 2.8, "#27a06c");
+      box(ctx, ox, oy, 1.0, 1.78, 1.3, 1.9, 2.4, 3, "#9a744a");
+      for (const [x, y] of [
+        [1.01, 1.88],
+        [1.28, 1.88],
+        [1.28, 1.79],
+      ]) {
+        line(
+          ctx,
+          ox,
+          oy,
+          [
+            [x, y, 0],
+            [x, y, 2.4],
+          ],
+          "#6b4a2b",
+          0.5
+        );
+      }
+      for (const [x, color] of [
+        [1.06, "#2fae77"],
+        [1.13, "#3cc48a"],
+        [1.2, "#27a06c"],
+      ] as const) {
+        const { px, py } = spot(ox, oy, x, 1.84);
+        gem(ctx, px, py - 3, 1.6, color);
+      }
+      // A pick and a shovel, against the wall
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [1.27, 1.72, 0],
+          [1.29, 1.7, 5.4],
+        ],
+        "#6b4a2b",
+        0.4
+      );
+      line(
+        ctx,
+        ox,
+        oy,
+        [
+          [1.26, 1.7, 5],
+          [1.32, 1.7, 5.6],
+        ],
+        "#55595f",
+        0.5
+      );
+    });
+    crate(ctx, ox, oy, 1.02, 1.54, 0.12);
+    barrel(ctx, ox, oy, 1.1, 1.36, "#55595f");
+    fence(ctx, ox, oy, 1.95, 0.9, 1.95, 1.95, "#8a6642", 2.2);
+    fence(ctx, ox, oy, 1.0, 1.95, 1.95, 1.95, "#8a6642", 2.2);
   },
 
   jeweller(ctx, ox, oy) {
     ground(ctx, ox, oy, "#b9b5ab");
+    paved(ctx, ox, oy, "#b9b5ab");
     flat(ctx, ox, oy, 0.2, 1.5, 1.8, 1.9, "#cdc8bc");
+    joints(ctx, ox, oy, 0.2, 1.5, 1.8, 1.9, "#bdb8ab", 0.1);
+    // A carpet from the kerb to the doors
+    lay(ctx, ox, oy, 0.94, 1.46, 1.06, 1.9, "#1f6b4d");
+    lay(ctx, ox, oy, 0.94, 1.46, 0.955, 1.9, "#d9b44a");
+    lay(ctx, ox, oy, 1.045, 1.46, 1.06, 1.9, "#d9b44a");
     box(ctx, ox, oy, 0.3, 0.3, 1.7, 1.45, 0, 20, "#f1ebe0");
+    ashlar(ctx, ox, oy, 0.3, 0.3, 1.7, 1.45, 0, 20, "#f1ebe0");
     // Shop windows under an awning
     windowBand(ctx, ox, oy, "left", 0.4, 0.82, 1.45, 2, 9, "#bfe3ee");
     windowBand(ctx, ox, oy, "left", 0.92, 1.08, 1.45, 0, 9, "#3a4a3f");
     windowBand(ctx, ox, oy, "left", 1.18, 1.6, 1.45, 2, 9, "#bfe3ee");
     windowBand(ctx, ox, oy, "right", 0.45, 1.3, 1.7, 2, 9, "#bfe3ee");
+    extra(() => {
+      // Every window has a frame of brass, a cloth of velvet at its foot,
+      // and jewels laid out on it
+      for (const [side, from, to, at, dim] of [
+        ["left", 0.4, 0.82, 1.45, 1],
+        ["left", 1.18, 1.6, 1.45, 1],
+        ["right", 0.45, 1.3, 1.7, 0.8],
+      ] as const) {
+        panel(ctx, ox, oy, side, from, to, at, 2, 3.4, shade("#2a3a4a", dim));
+        wares(ctx, ox, oy, side, from, to, at, 3.4);
+        seams(
+          ctx,
+          ox,
+          oy,
+          side,
+          from,
+          to,
+          at,
+          2,
+          9,
+          shade("#c9a23a", dim),
+          0.14,
+          0.4
+        );
+        panel(ctx, ox, oy, side, from, to, at, 8.6, 9, shade("#c9a23a", dim));
+        panel(ctx, ox, oy, side, from, to, at, 1.4, 2, shade("#d8d2c4", dim));
+        // Lights over the jewels
+        for (let along = from + 0.07; along < to; along += 0.14) {
+          panel(
+            ctx,
+            ox,
+            oy,
+            side,
+            along - 0.012,
+            along + 0.012,
+            at,
+            7.8,
+            8.4,
+            "#fff3c4"
+          );
+        }
+      }
+      doors(ctx, ox, oy, "left", 0.94, 1.06, 1.45, 7.4);
+      panel(ctx, ox, oy, "left", 0.94, 1.06, 1.45, 7.8, 8.8, "#bfe3ee");
+      panel(ctx, ox, oy, "left", 0.995, 1.005, 1.45, 2.6, 4.4, "#d9b44a");
+      // Columns on either side of the doors
+      for (const x of [0.86, 1.1]) {
+        box(ctx, ox, oy, x, 1.45, x + 0.04, 1.49, 0, 10, "#e4ddd0");
+      }
+    });
     box(ctx, ox, oy, 0.34, 1.45, 1.66, 1.56, 10, 12, "#1f6b4d", "#2a8a63");
+    signboard(
+      ctx,
+      ox,
+      oy,
+      "left",
+      0.76,
+      1.24,
+      1.56,
+      10.2,
+      11.8,
+      "#1f6b4d",
+      "#d9b44a"
+    );
+    extra(() => {
+      // The awning is edged with gold
+      panel(ctx, ox, oy, "left", 0.34, 1.66, 1.56, 10, 10.3, "#d9b44a");
+      panel(ctx, ox, oy, "right", 1.45, 1.56, 1.66, 10, 10.3, "#b8962f");
+    });
     for (const from of [0.45, 0.88, 1.31]) {
       windowBand(ctx, ox, oy, "left", from, from + 0.24, 1.45, 14, 18, GLASS);
+      extra(() => {
+        panel(
+          ctx,
+          ox,
+          oy,
+          "left",
+          from - 0.02,
+          from + 0.26,
+          1.45,
+          18,
+          18.7,
+          "#d8d2c4"
+        );
+        panel(
+          ctx,
+          ox,
+          oy,
+          "left",
+          from - 0.02,
+          from + 0.26,
+          1.45,
+          13.3,
+          14,
+          "#d8d2c4"
+        );
+      });
     }
     windowBand(ctx, ox, oy, "right", 0.45, 0.8, 1.7, 14, 18, GLASS);
     windowBand(ctx, ox, oy, "right", 0.95, 1.3, 1.7, 14, 18, GLASS);
+    extra(() => {
+      for (const from of [0.45, 0.95]) {
+        panel(
+          ctx,
+          ox,
+          oy,
+          "right",
+          from - 0.02,
+          from + 0.37,
+          1.7,
+          18,
+          18.7,
+          "#aaa59a"
+        );
+        panel(
+          ctx,
+          ox,
+          oy,
+          "right",
+          from - 0.02,
+          from + 0.37,
+          1.7,
+          13.3,
+          14,
+          "#aaa59a"
+        );
+      }
+    });
     box(ctx, ox, oy, 0.26, 0.26, 1.74, 1.49, 20, 22, "#d8d2c4");
+    extra(() => {
+      // Teeth under the cornice
+      for (let along = 0.3; along < 1.7; along += 0.07) {
+        panel(
+          ctx,
+          ox,
+          oy,
+          "left",
+          along,
+          along + 0.035,
+          1.49,
+          20,
+          20.8,
+          "#b3ad9f"
+        );
+      }
+      for (let along = 0.3; along < 1.45; along += 0.07) {
+        panel(
+          ctx,
+          ox,
+          oy,
+          "right",
+          along,
+          along + 0.035,
+          1.74,
+          20,
+          20.8,
+          "#8f8a7f"
+        );
+      }
+    });
+    deck(ctx, ox, oy, 0.26, 0.26, 1.74, 1.49, 22, "#bdb8ab");
+    skylight(ctx, ox, oy, 0.42, 0.6, 0.72, 1.2, 22);
+    skylight(ctx, ox, oy, 1.28, 0.6, 1.58, 1.2, 22);
+    cooler(ctx, ox, oy, 0.5, 0.4, 22, 0.12);
     // An emerald the size of a car, up on the roof
     box(ctx, ox, oy, 0.9, 0.78, 1.1, 0.98, 22, 25, "#8d9399");
     const sign = spot(ox, oy, 1, 0.88);
     gem(ctx, sign.px, sign.py - 25, 11, "#2fae77");
+    extra(() => {
+      // Light in the facets of the emerald
+      ctx.strokeStyle = ink("#8fe6c0");
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      ctx.moveTo(sign.px - 6.8, sign.py - 38.75);
+      ctx.lineTo(sign.px + 6.8, sign.py - 38.75);
+      ctx.moveTo(sign.px - 3.7, sign.py - 43.7);
+      ctx.lineTo(sign.px - 2.2, sign.py - 38.75);
+      ctx.lineTo(sign.px, sign.py - 25);
+      ctx.moveTo(sign.px + 3.7, sign.py - 43.7);
+      ctx.lineTo(sign.px + 2.2, sign.py - 38.75);
+      ctx.lineTo(sign.px, sign.py - 25);
+      ctx.stroke();
+    });
+    // Trees in tubs, lamps and a bench on the pavement
+    for (const x of [0.36, 1.64]) {
+      extra(() => {
+        box(ctx, ox, oy, x - 0.04, 1.6, x + 0.04, 1.68, 0, 2, "#3a4a3f");
+      });
+      shrub(ctx, ox, oy, x, 1.64, 0.9);
+    }
+    lamppost(ctx, ox, oy, 0.6, 1.86, 9);
+    lamppost(ctx, ox, oy, 1.4, 1.86, 9);
+    bench(ctx, ox, oy, 0.72, 1.74);
+    bench(ctx, ox, oy, 1.2, 1.74);
+    car(ctx, ox, oy, 1.84, 0.7, false, "#1f1f23");
   },
 };
 
