@@ -27,7 +27,6 @@ import {
   TAKE_OFF_MS,
   TAXI_SPEED,
   TILE_H,
-  TILE_W,
   TRAIN_ACCELERATION,
   VEHICLE_LENGTH,
 } from "./constants";
@@ -83,26 +82,14 @@ export function runningCostOf(model: Model, cars: number) {
 // wide. Two turns one after the other, and so on, make a diagonal line.
 const DIAGONAL = Math.SQRT1_2;
 
-// A train is measured as the map shows it instead. The map looks down at
-// the ground from a side, so the same piece of diagonal track is twice as
-// long on the screen when it runs across the screen as when it runs up it.
-// A train measured on the ground would get longer and shorter, and faster
-// and slower, with every turn it takes. These are how long the two pieces
-// look next to a tile of straight track, which looks the same both ways.
-const ACROSS = TILE_W / Math.hypot(TILE_W, TILE_H);
-const UP = TILE_H / Math.hypot(TILE_W, TILE_H);
-
 // For the path of a train, a ship or a plane that turns somewhere: how far
 // it is on the ground from the start of the path to where each of its tiles
-// starts, and to the end of the path as the last entry. For a train that is
-// how far it looks, not how far it is. Null for a path that never turns,
-// where a tile is a tile.
+// starts, and to the end of the path as the last entry. Null for a path that never
+// turns, where a tile is a tile.
 const groundTables = new WeakMap<readonly number[], Float64Array | null>();
-const seenTables = new WeakMap<readonly number[], Float64Array | null>();
 
-function groundTable(path: readonly number[], seen = false) {
-  const tables = seen ? seenTables : groundTables;
-  let table = tables.get(path);
+function groundTable(path: readonly number[]) {
+  let table = groundTables.get(path);
   if (table !== undefined) {
     return table;
   }
@@ -119,30 +106,14 @@ function groundTable(path: readonly number[], seen = false) {
     // tiles between
     table[1] = 0.5;
     for (let index = 1; index < last; index++) {
-      const before = path[index] - path[index - 1];
-      const after = path[index + 1] - path[index];
-      // A diagonal piece runs up the screen when x and y both grow along
-      // it, or both shrink
-      const diagonal = !seen
-        ? DIAGONAL
-        : before > 0 === after > 0
-          ? UP
-          : ACROSS;
-      table[index + 1] = table[index] + (before !== after ? diagonal : 1);
+      const turns =
+        path[index] - path[index - 1] !== path[index + 1] - path[index];
+      table[index + 1] = table[index] + (turns ? DIAGONAL : 1);
     }
     table[last + 1] = table[last] + 0.5;
   }
-  tables.set(path, table);
+  groundTables.set(path, table);
   return table;
-}
-
-type OnPath = Pick<Vehicle, "kind" | "path">;
-
-// The table that a kind of vehicle is measured with
-function tableOf(vehicle: OnPath) {
-  return cutsCorners(vehicle.kind)
-    ? groundTable(vehicle.path, vehicle.kind === "rail")
-    : null;
 }
 
 // Where along the path tile `index` starts, and how much of the path it
@@ -192,12 +163,14 @@ function fromGround(table: Float64Array, ground: number) {
   );
 }
 
+type OnPath = Pick<Vehicle, "kind" | "path">;
+
 // The distance along a vehicle's path that is `ground` tiles further on
 // than `distance`, measured on the ground, or further back if `ground` is
 // negative. Only for a road vehicle, and on a path without turns, is that
-// the sum of the two. For a train it is measured as the map shows it.
+// the sum of the two.
 export function along(vehicle: OnPath, distance: number, ground: number) {
-  const table = tableOf(vehicle);
+  const table = cutsCorners(vehicle.kind) ? groundTable(vehicle.path) : null;
   return table
     ? fromGround(table, toGround(table, distance) + ground)
     : distance + ground;
@@ -205,7 +178,7 @@ export function along(vehicle: OnPath, distance: number, ground: number) {
 
 // How far it is on the ground between two distances along a vehicle's path
 export function groundBetween(vehicle: OnPath, from: number, to: number) {
-  const table = tableOf(vehicle);
+  const table = cutsCorners(vehicle.kind) ? groundTable(vehicle.path) : null;
   return table ? toGround(table, to) - toGround(table, from) : to - from;
 }
 

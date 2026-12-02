@@ -82,7 +82,6 @@ import {
   orientedProfile,
   type Point3,
   quad,
-  sameLength,
   shade,
   SHADOW_ALPHA,
   SHADOW_SOFT,
@@ -2178,23 +2177,17 @@ export class Renderer {
         dynamics.push({
           depth: depthOf("rail", x, y, point.dx, point.dy, 0.3),
           draw: lifted("rail", point.x, point.y, point.dx, point.dy, () => {
-            sameLength(x, y, dx, dy, () =>
-              drawTrainCar(
-                ctx,
-                x,
-                y,
-                dx,
-                dy,
-                color,
-                model,
-                car === 0
-                  ? "engine"
-                  : car === vehicle.cars
-                    ? "last"
-                    : "carriage",
-                !wreck && route.passengers && (!route.freight || car === 1),
-                wreck ? null : cargo
-              )
+            drawTrainCar(
+              ctx,
+              x,
+              y,
+              dx,
+              dy,
+              color,
+              model,
+              car === 0 ? "engine" : car === vehicle.cars ? "last" : "carriage",
+              !wreck && route.passengers && (!route.freight || car === 1),
+              wreck ? null : cargo
             );
             if (smoke !== null) {
               drawSmoke(ctx, x, y, smoke);
