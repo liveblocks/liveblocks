@@ -2716,22 +2716,18 @@ function floodlight(
   if (!towardCamera) {
     return;
   }
-  const lamp = (wide * 2 - 0.03) / 3;
-  for (let column = 0; column < 3; column++) {
-    const from = y - wide + 0.02 + column * lamp;
-    windowBand(
-      ctx,
-      ox,
-      oy,
-      "right",
-      from,
-      from + lamp - 0.014,
-      x + thin,
-      z0 + 1.5,
-      z1 - 1.5,
-      "#fbf6d8"
-    );
-  }
+  windowBand(
+    ctx,
+    ox,
+    oy,
+    "right",
+    y - wide + 0.02,
+    y + wide - 0.02,
+    x + thin,
+    z0 + 1.5,
+    z1 - 1.5,
+    "#fbf6d8"
+  );
 }
 
 // Stands on all four sides of a pitch. The two at the back are tall, with
