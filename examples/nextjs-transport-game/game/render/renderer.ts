@@ -4004,8 +4004,8 @@ function drawBulletCar(
   nose: boolean
 ) {
   const shell = "#f0f2f5";
-  // Carriages meet end to end
-  const back = -0.21;
+  // As long as any other carriage, so there is a gap to the next one
+  const back = -0.18;
   // The car between two heights
   const layer = (z0: number, z1: number, side: string, top = side) =>
     orientedProfile(
@@ -4031,7 +4031,19 @@ function drawBulletCar(
       side,
       top
     );
-  orientedBox(ctx, x, y, dx, dy, 0.41, 0.18, 0.8, 2.5, "#2f3237");
+  const reach = nose ? 0.02 : 0;
+  orientedBox(
+    ctx,
+    x + (dx * reach) / 2,
+    y + (dy * reach) / 2,
+    dx,
+    dy,
+    0.36 + reach,
+    0.18,
+    0.8,
+    2.5,
+    "#2f3237"
+  );
   layer(2.5, 4, shell);
   layer(4, 5.1, color);
   layer(5.1, 6.2, shell);
