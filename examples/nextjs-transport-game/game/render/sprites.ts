@@ -4,6 +4,7 @@ import type { Climate } from "../climate";
 import type { IndustryType } from "../world";
 import { grainPicture } from "./effects";
 import {
+  ball,
   box,
   cast,
   castShadows,
@@ -407,10 +408,22 @@ function trunk(
   );
 }
 
-// The crown of a tree: six sides that lean out from under it to its middle
-// and back in to a flat top. It is `wide` pixels across at its middle, `z`
-// pixels up, and `tall` pixels from there to its top.
-// `cap` is the color of its top, where that isn't the color of the rest.
+// The trunk of a tree with a round crown: as round as the crown
+function stem(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  height: number,
+  scale: number,
+  color = BARK
+) {
+  cylinder(ctx, x, y, 0, 0, out(1.2 * scale), 0, height * scale, color, color);
+}
+
+// The crown of a tree: a smooth ball, `wide` pixels from its middle to its
+// side and `tall` pixels from its middle to its top, with its middle `z`
+// pixels up and `aside` pixels to the right. `cap` is the color of the top
+// of it, where that isn't the color of the rest.
 function crown(
   ctx: Ctx,
   x: number,
@@ -420,21 +433,18 @@ function crown(
   tall: number,
   scale: number,
   color: string,
-  cap = color
+  cap: string | null = null,
+  aside = 0
 ) {
-  const far = out(wide * scale);
-  turned(
+  ball(
     ctx,
-    x,
+    x + aside * scale,
     y,
-    [
-      [(z - tall * 0.85) * scale, far * 0.5],
-      [(z + tall * 0.05) * scale, far],
-      [(z + tall) * scale, far * 0.5],
-    ],
-    (band) => (band === 1 ? cap : color),
-    6,
-    shade(cap, 1.04)
+    z * scale,
+    wide * scale,
+    tall * scale,
+    color,
+    cap
   );
 }
 
@@ -478,9 +488,9 @@ function tiers(
   }
 }
 
-// The kinds of tree that are built as solids, in the map's perspective,
-// from the same few shapes as buildings: a post, a ball with flat sides,
-// cones and blocks. Each side is as light as the way it faces.
+// The kinds of tree that are built as solids, in the map's perspective: a
+// trunk with a smooth ball for a crown, cones for a conifer and blocks for a
+// cactus. Each is as light as the way it faces.
 function solidTree(
   ctx: Ctx,
   x: number,
@@ -512,38 +522,40 @@ function solidTree(
   switch (kind) {
     case "round":
     case "roundAutumn":
-      trunk(ctx, x, y, 6, scale);
-      crown(ctx, x, y, 10.5, 6.5, 5.6, scale, color);
+      stem(ctx, x, y, 6, scale);
+      crown(ctx, x, y, 10.5, 6.5, 6.5, scale, color);
       return true;
     case "roundSnowCap":
-      trunk(ctx, x, y, 6, scale);
-      crown(ctx, x, y, 10.5, 6.5, 5.6, scale, color, SNOW);
+      stem(ctx, x, y, 6, scale);
+      crown(ctx, x, y, 10.5, 6.5, 6.5, scale, color, SNOW);
       return true;
     case "roundDark":
-      trunk(ctx, x, y, 6, scale);
-      crown(ctx, x, y, 10.5, 6.8, 5.8, scale, color);
+      stem(ctx, x, y, 6, scale);
+      crown(ctx, x, y, 10.5, 6.8, 6.8, scale, color);
       return true;
     case "emergent":
-      trunk(ctx, x, y, 15, scale);
-      crown(ctx, x, y, 20, 7.5, 6, scale, color);
+      stem(ctx, x, y, 15, scale);
+      crown(ctx, x, y, 20, 7.5, 7.5, scale, color);
       return true;
     case "birch":
-      trunk(ctx, x, y, 8, scale, "#e8e4dc");
+      stem(ctx, x, y, 8, scale, "#e8e4dc");
       crown(ctx, x, y, 12, 4.4, 6, scale, color);
       return true;
     case "poplar":
-      trunk(ctx, x, y, 7, scale);
-      crown(ctx, x, y, 13.5, 3.1, 8.5, scale, color);
+      stem(ctx, x, y, 6, scale);
+      crown(ctx, x, y, 12.5, 3.9, 8, scale, color);
       return true;
     case "bush":
-      crown(ctx, x, y, 3.2, 5.5, 3.6, scale, color);
+      crown(ctx, x, y, 3.6, 5, 4.2, scale, color);
+      crown(ctx, x, y, 2.4, 3, 2.8, scale, color, null, 3.6);
       return true;
     case "snowBush":
-      crown(ctx, x, y, 3.2, 5.5, 3.6, scale, color, SNOW);
+      crown(ctx, x, y, 3.6, 5, 4.2, scale, color, SNOW);
+      crown(ctx, x, y, 2.4, 3, 2.8, scale, color, SNOW, 3.6);
       return true;
     case "acacia":
-      trunk(ctx, x, y, 10, scale);
-      crown(ctx, x, y, 11.5, 9, 2.6, scale, color);
+      stem(ctx, x, y, 10, scale);
+      crown(ctx, x, y, 12, 8.5, 4.6, scale, color);
       return true;
     case "conifer":
       trunk(ctx, x, y, 4, scale);
@@ -565,24 +577,9 @@ function solidTree(
       block(-1.2, 1.6, 1.2, 4.6, 4, 6);
       block(-1.2, 3, 1.2, 5.4, 6, 9.5);
       return true;
-    case "barrelCactus": {
-      const far = out(4 * scale);
-      turned(
-        ctx,
-        x,
-        y,
-        [
-          [0, far * 0.7],
-          [3 * scale, far],
-          [8 * scale, far],
-          [11 * scale, far * 0.55],
-        ],
-        () => color,
-        8,
-        shade(color, 1.04)
-      );
+    case "barrelCactus":
+      crown(ctx, x, y, 5.5, 4, 5.6, scale, color);
       return true;
-    }
     default:
       return false;
   }

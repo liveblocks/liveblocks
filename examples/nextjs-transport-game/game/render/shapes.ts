@@ -1124,6 +1124,89 @@ export function turned(
   }
 }
 
+// A smooth ball, like the crown of a tree, or one that is taller or flatter
+// than it is wide. Its middle is `z` pixels above (x, y) on the screen, and
+// it looks `wide` pixels from its middle to its side and `tall` pixels from
+// its middle to its top. It is light where the sun is, up and to the left,
+// and gets darker around to the other side. With `cap`, the part of it
+// above `from`, between -1 at its bottom and 1 at its top, is that color.
+export function ball(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  z: number,
+  wide: number,
+  tall: number,
+  color: string,
+  cap: string | null = null,
+  from = 0.3
+) {
+  // Seen from above at the map's angle, a ball that is `wide` across looks
+  // at least half as tall: the rest is how high it really is
+  const high = Math.sqrt(Math.max(0, tall * tall - (wide * wide) / 4));
+  if (casting) {
+    const rings: Point3[] = [];
+    const radius = wide / (HALF_W * Math.SQRT2);
+    for (let ring = -3; ring <= 3; ring++) {
+      const up = Math.sin((ring * Math.PI) / 6);
+      const far = radius * Math.cos((ring * Math.PI) / 6);
+      for (let step = 0; step < 12; step++) {
+        const angle = (step * Math.PI) / 6;
+        rings.push([
+          far * Math.cos(angle),
+          far * Math.sin(angle),
+          z + high * up,
+        ]);
+      }
+    }
+    cast(x, y, rings, true);
+    return;
+  }
+  const middle = y - z;
+  const light = (paint: string) => {
+    // Drawn as a circle that is squeezed to the shape of the ball
+    const glow = ctx.createRadialGradient(
+      -0.38 * wide,
+      -0.42 * wide,
+      0.05 * wide,
+      -0.38 * wide,
+      -0.42 * wide,
+      1.62 * wide
+    );
+    glow.addColorStop(0, ink(shade(paint, 1.06)));
+    glow.addColorStop(0.35, ink(shade(paint, 0.94)));
+    glow.addColorStop(0.7, ink(shade(paint, 0.78)));
+    glow.addColorStop(1, ink(shade(paint, 0.6)));
+    return glow;
+  };
+  ctx.save();
+  ctx.translate(x, middle);
+  ctx.scale(1, tall / wide);
+  ctx.beginPath();
+  ctx.arc(0, 0, wide, 0, Math.PI * 2);
+  ctx.fillStyle = light(color);
+  ctx.fill();
+  if (cap !== null) {
+    // Everything above the ring around it at that height
+    const ring = wide * Math.sqrt(1 - from * from);
+    const at = ((-high * from) / tall) * wide;
+    ctx.save();
+    ctx.clip();
+    ctx.beginPath();
+    ctx.rect(-wide, -wide, wide * 2, wide + at);
+    ctx.ellipse(0, at, ring, ((ring / 2) * wide) / tall, 0, 0, Math.PI);
+    ctx.fillStyle = light(cap);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+  if (currentTheme().outline) {
+    ctx.beginPath();
+    ctx.ellipse(x, middle, wide, tall, 0, 0, Math.PI * 2);
+    outline(ctx);
+  }
+}
+
 // How many steps of light there are on a tube between dark and its color
 const LIGHTS = 20;
 
