@@ -3227,7 +3227,7 @@ const CATAMARAN_HEIGHT = 3;
 // How far up its mast goes above the deck, and how far the boom of its
 // sail swings out from the line of the hull
 const MAST = 27;
-const BOOM_SWING = Math.PI / 9;
+const BOOM_SWING = Math.PI / 8;
 const SAILCLOTH = "#f7f4ea";
 const FOAM = "rgba(255, 255, 255, 0.4)";
 const HULL_PAINT = "#2b3440";
@@ -3488,10 +3488,10 @@ function drawShip(
     solid(CATAMARAN_HULL, 0, deck - 1.2, "#eef1f4", "#eef1f4");
     solid(CATAMARAN_HULL, deck - 1.2, deck, color, "#dfd2ae");
 
-    // The boom swings out to the side on which the camera sees the most
-    // of the sail, which never shows its edge that way. The sail is as
-    // light as the way it faces.
-    const swing = (dx - dy) * (dx + dy) < 0 ? -1 : 1;
+    // The boom is always out to the same side of the boat, far enough that
+    // the sail doesn't show only its edge on any of the eight courses. The
+    // sail is as light as the way it faces.
+    const swing = 1;
     const mast = 0.07;
     const foot = deck + 4.5;
     const reach = 0.36;
