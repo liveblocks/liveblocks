@@ -207,7 +207,8 @@ export function buildNetwork(
   for (const [key, depot] of Object.entries(depots)) {
     depotMap.set(Number(key), depot);
   }
-  const bridgeMap = new Map<number, BridgeData>();
+  // The bridges of towns, and those of companies
+  const bridgeMap = new Map<number, BridgeData>(world.townBridges);
   for (const [key, bridge] of Object.entries(bridges)) {
     bridgeMap.set(Number(key), bridge);
   }

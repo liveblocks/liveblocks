@@ -201,7 +201,7 @@ function liveView(root: Root, world: World): TileView {
           (depot?.kind === "rail" && depot.side === opposite(side))
         );
       }),
-    bridge: (tile) => bridges.get(String(tile)),
+    bridge: (tile) => bridges.get(String(tile)) ?? world.townBridges.get(tile),
   };
 }
 

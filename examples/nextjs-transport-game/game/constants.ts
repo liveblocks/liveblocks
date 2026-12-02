@@ -139,6 +139,11 @@ export const INDUSTRY_MAX_LEVEL = 3;
 export const BRIDGE_MULTIPLIER = 5;
 // How many tiles long a bridge can be, with its two ramps
 export const MAX_BRIDGE_TILES = 24;
+// A town takes a street over a railway on a bridge of its own, if the
+// railway is no more than this many tracks wide. Such a bridge isn't in
+// Storage, and belongs to no company.
+export const TOWN_BRIDGE_SPAN = 3;
+export const TOWN_OWNER = "town";
 // What taking away a tile of a town's street costs
 export const STREET_REMOVAL_COST = 250;
 // The longest side of the area that the bulldozer clears in one go, in tiles

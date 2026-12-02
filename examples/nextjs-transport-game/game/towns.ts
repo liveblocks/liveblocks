@@ -7,13 +7,16 @@ import {
   SIGHTS,
   STADIUM,
   TEMPLE,
+  TOWN_BRIDGE_SPAN,
   TOWN_GROWTH_PER_STATION,
   TOWN_MAX_STATIONS,
+  TOWN_OWNER,
   TOWN_RADIUS,
 } from "./constants";
+import { EAST, neighbor as tileNextTo, NORTH, SOUTH, WEST } from "./network";
 import { createRng, hashInt } from "./rng";
 import type { Stations } from "./stations";
-import type { TownGrowth, Vehicle } from "./types";
+import type { BridgeData, TownGrowth, Vehicle } from "./types";
 import {
   buildingTiles,
   fitChurches,
@@ -451,12 +454,97 @@ function planTown(world: World, town: Town) {
 // stations and docks), and tiles that players cleared of a house or a street
 export type Built = {
   tracks: ReadonlySet<number>;
-  // The ones of those that are railways, and the ones that are canals
+  // The ones of those that are roads, railways and canals
+  roads: ReadonlySet<number>;
   rails: ReadonlySet<number>;
   canals: ReadonlySet<number>;
   noStreets: ReadonlySet<number>;
+  // Where no part of a bridge can be: stations, depots and the tile that
+  // each opens onto, signals, and the bridges of players
+  noBridges: ReadonlySet<number>;
   demolished: ReadonlySet<number>;
 };
+
+// A town lays no street on a railway: where one of its streets comes to a
+// railway, it builds a bridge over it, once it has a street on the other
+// side too. `crossings` are the railway tiles that a street of a town would
+// be on, and `townRoads` the streets that there are. Like a bridge of a
+// company, one runs straight from a ramp to a ramp, which both stand on a
+// straight piece of street: no bridge starts at a corner. Where a company
+// laid a road across its railway there is a level crossing, which is left
+// alone.
+function townBridges(
+  world: World,
+  townRoads: Uint8Array,
+  crossings: ReadonlySet<number>,
+  built: Built
+) {
+  const { size } = world;
+  const bridges = new Map<number, BridgeData>();
+  const isRoad = (tile: number) =>
+    townRoads[tile] === 1 || built.roads.has(tile);
+
+  // The tiles of a bridge through `tile` that runs that way, from ramp to
+  // ramp, or null if there can't be one
+  const span = (tile: number, alongX: boolean) => {
+    const [back, ahead] = alongX ? [WEST, EAST] : [NORTH, SOUTH];
+    const across = alongX ? [NORTH, SOUTH] : [WEST, EAST];
+    const isRamp = (at: number) =>
+      at >= 0 &&
+      townRoads[at] === 1 &&
+      !built.rails.has(at) &&
+      !built.canals.has(at) &&
+      world.terrain[at] !== WATER &&
+      across.every((side) => {
+        const beside = tileNextTo(size, at, side);
+        return beside < 0 || !isRoad(beside);
+      });
+
+    const over = [tile];
+    const ramps: number[] = [];
+    for (const side of [back, ahead]) {
+      let at = tileNextTo(size, tile, side);
+      while (at >= 0 && crossings.has(at)) {
+        over.push(at);
+        at = tileNextTo(size, at, side);
+      }
+      if (!isRamp(at)) {
+        return null;
+      }
+      ramps.push(at);
+    }
+    const tiles = [ramps[0], ...over.sort((a, b) => a - b), ramps[1]];
+    return over.length > TOWN_BRIDGE_SPAN ||
+      tiles.some((at) => built.noBridges.has(at) || bridges.has(at))
+      ? null
+      : tiles;
+  };
+
+  for (const tile of crossings) {
+    if (bridges.has(tile)) {
+      continue;
+    }
+    const [alongX, alongY] = [span(tile, true), span(tile, false)];
+    // Where streets come to the railway from all sides, there is no telling
+    // which of them would go over it
+    const tiles = alongX && alongY ? null : (alongX ?? alongY);
+    if (!tiles) {
+      continue;
+    }
+    const [back, ahead] = alongX ? [WEST, EAST] : [NORTH, SOUTH];
+    tiles.forEach((at, index) => {
+      const low =
+        index === 0 ? back : index === tiles.length - 1 ? ahead : undefined;
+      bridges.set(at, {
+        owner: TOWN_OWNER,
+        kind: "road",
+        alongX: alongX !== null,
+        ...(low === undefined ? {} : { low }),
+      });
+    });
+  }
+  return bridges;
+}
 
 // The world, with each town grown by the given number of steps. Players
 // always win over towns: nothing appears where they built, and a house or a
@@ -475,6 +563,19 @@ export function growWorld(
   const trees = world.trees.slice();
   const tiers = new Int8Array(size * size).fill(-1);
   const townOf = new Uint8Array(size * size);
+  // The railway tiles that a street would be on, if a town laid streets on
+  // railways: see `townBridges`. A street that a player cleared away for a
+  // railway is one of them.
+  const crossings = new Set<number>();
+  const isCrossing = (tile: number) =>
+    built.rails.has(tile) &&
+    !built.roads.has(tile) &&
+    !built.noStreets.has(tile);
+  for (const tile of built.demolished) {
+    if (world.townRoads[tile] === 1 && isCrossing(tile)) {
+      crossings.add(tile);
+    }
+  }
 
   for (const house of world.houses) {
     const tile = house.y * size + house.x;
@@ -523,13 +624,18 @@ export function growWorld(
       const step = plan[index];
       const { kind, tile } = step;
       if (kind === "street") {
-        // A town lays no street across a railway. Where a railway was
-        // laid across a street, the road under it is the company's.
-        if (
+        // A town lays no street across a railway: it goes over it on a
+        // bridge. Where a railway was laid across a street, the road under
+        // it is the company's.
+        if (alongCanal(tile)) {
+          continue;
+        }
+        if (isCrossing(tile)) {
+          crossings.add(tile);
+        } else if (
           !built.noStreets.has(tile) &&
           !built.demolished.has(tile) &&
-          !built.rails.has(tile) &&
-          !alongCanal(tile)
+          !built.rails.has(tile)
         ) {
           townRoads[tile] = 1;
           trees[tile] = 0;
@@ -580,7 +686,15 @@ export function growWorld(
 
   fitChurches(houses, towns.length);
 
-  return { ...world, townRoads, trees, houseAt, houses, towns };
+  return {
+    ...world,
+    townRoads,
+    townBridges: townBridges(world, townRoads, crossings, built),
+    trees,
+    houseAt,
+    houses,
+    towns,
+  };
 }
 
 // Whether a tile this far from the center of a town is inside the circle

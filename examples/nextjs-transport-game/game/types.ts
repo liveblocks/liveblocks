@@ -110,6 +110,7 @@ export type DepotData = {
 // straight, and its first and last tile are the ramps up to it: there,
 // `low` is the side of the tile where the ramp is down on the ground.
 export type BridgeData = {
+  // The company it belongs to, or `TOWN_OWNER` for one that a town built
   owner: string;
   kind: TrackKind;
   // Whether it runs east to west, or else north to south

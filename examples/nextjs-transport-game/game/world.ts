@@ -18,7 +18,7 @@ import {
   STADIUM,
 } from "./constants";
 import { createRng, hashInt, type Rng } from "./rng";
-import type { Cargo } from "./types";
+import type { BridgeData, Cargo } from "./types";
 
 export const WATER = 0;
 export const GRASS = 1;
@@ -205,6 +205,9 @@ export type World = {
   trees: Uint8Array;
   // Streets that belong to towns. Anyone can drive on them.
   townRoads: Uint8Array;
+  // Tile → the bridge that a town built there, to take a street over a
+  // railway: see `growWorld`. A map has none to start with.
+  townBridges: ReadonlyMap<number, BridgeData>;
   // Index into `houses` / `industries`, or -1
   houseAt: Int16Array;
   industryAt: Int16Array;
@@ -773,6 +776,7 @@ export function generateWorld(
     shade,
     trees,
     townRoads,
+    townBridges: new Map(),
     houseAt,
     industryAt,
     towns,

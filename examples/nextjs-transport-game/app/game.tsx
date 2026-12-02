@@ -68,6 +68,7 @@ import {
   STEP_MS,
   BRIDGE_MULTIPLIER,
   STORAGE_VERSION,
+  TOWN_OWNER,
   STREET_REMOVAL_COST,
   TRACK,
   TRANSPORT,
@@ -79,7 +80,7 @@ import {
   getStationInfo,
   nothingToCarry,
 } from "@/game/economy";
-import { buildNetwork, type Network } from "@/game/network";
+import { buildNetwork, neighbor, type Network } from "@/game/network";
 import { hangarOf } from "@/game/air";
 import { isHost, newMemory } from "@/game/simulation";
 import { groupStations, type Stations } from "@/game/stations";
@@ -301,6 +302,17 @@ function Board() {
   const airportKeys = [...stations]
     .flatMap(([key, station]) => (station.kind === "air" ? [key] : []))
     .join();
+  // A town's bridge keeps clear of every station, of depots and the tile
+  // that each opens onto, of signals, and of the bridges of players
+  const noBridgeKeys = [
+    ...stations.keys(),
+    ...Object.entries(depots).flatMap(([key, depot]) => [
+      key,
+      neighbor(size, Number(key), depot.side),
+    ]),
+    ...Object.keys(signals),
+    ...Object.keys(bridges),
+  ].join();
   const built = useMemo<Built>(
     () => ({
       // Towns don't build on an airport either
@@ -310,9 +322,11 @@ function Board() {
           .map(Number),
         ...toTiles(airportKeys),
       ]),
+      roads: new Set(Object.keys(roads).map(Number)),
       rails: new Set(Object.keys(rails).map(Number)),
       canals: new Set(Object.keys(canals).map(Number)),
       noStreets: new Set(toTiles(noStreetKeys)),
+      noBridges: new Set(toTiles(noBridgeKeys)),
       demolished: new Set(Object.keys(demolished).map(Number)),
     }),
     [
@@ -323,6 +337,7 @@ function Board() {
       bridges,
       airportKeys,
       noStreetKeys,
+      noBridgeKeys,
       demolished,
     ]
   );
@@ -1996,6 +2011,9 @@ function describe({
     return `${world.towns[house.town].name} · ${BUILDINGS[house.variant].label} · Supplies and accepts passengers`;
   }
   const over = network.bridges.get(hover);
+  if (over?.owner === TOWN_OWNER) {
+    return "Town bridge · Anyone can drive over it · The town built it to get its street across the railway";
+  }
   if (over) {
     return `${over.kind === "rail" ? "Railway bridge" : "Road bridge"} · ${companies.get(over.owner)?.name ?? "Unknown"}`;
   }
