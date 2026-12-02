@@ -186,8 +186,10 @@ export function fitPlaces(
   shops.forEach((ofTown, town) => {
     const { x, y } = towns[town];
     const far = (shop: House) => Math.hypot(shop.x - x, shop.y - y);
+    // Shops that are as far out are taken in the order of the map, which
+    // is the same however the buildings were listed
     ofTown
-      .sort((a, b) => far(a) - far(b))
+      .sort((a, b) => far(a) - far(b) || a.y - b.y || a.x - b.x)
       .forEach((shop, index) => {
         const bigger = SHOP_POPULATIONS.filter(
           ({ first, each }) => people[town] >= first + each * index
