@@ -600,6 +600,57 @@ export function cylinder(
   outline(ctx);
 }
 
+// How many pixels up the screen something is that is as high as a tile is
+// long: the map is seen from as far above as makes a tile half as tall on
+// the screen as it is wide
+const TILE_RISE = Math.sqrt(2 * (HALF_W ** 2 - HALF_H ** 2));
+
+// What stands on a slope, like a vehicle on the ramp of a bridge, is drawn
+// tilted: turned around (x, y) on the ground, nose up for a slope that
+// rises in the direction (dx, dy)
+let slope: {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  cos: number;
+  sin: number;
+} | null = null;
+
+// Draws everything that `draw` draws with `orientedBox` on a slope that is
+// `rise` pixels higher for every tile in the direction (dx, dy)
+export function onSlope(
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  rise: number,
+  draw: () => void
+) {
+  if (rise === 0) {
+    draw();
+    return;
+  }
+  const angle = Math.atan2(rise, TILE_RISE);
+  slope = { x, y, dx, dy, cos: Math.cos(angle), sin: Math.sin(angle) };
+  try {
+    draw();
+  } finally {
+    slope = null;
+  }
+}
+
+// Where a point `z` pixels above (x, y) is on that slope
+function tilted(x: number, y: number, z: number): Point3 {
+  if (!slope) {
+    return [x, y, z];
+  }
+  const { dx, dy, cos, sin } = slope;
+  const ahead = ((x - slope.x) * dx + (y - slope.y) * dy) * TILE_RISE;
+  const moved = (ahead * cos - z * sin - ahead) / TILE_RISE;
+  return [x + dx * moved, y + dy * moved, ahead * sin + z * cos];
+}
+
 // A block rotated to face any direction (dx, dy), used for vehicles. Only
 // the sides that face the camera are drawn.
 export function orientedBox(
@@ -656,10 +707,10 @@ export function orientedBox(
         0,
         0,
         [
-          [a[0], a[1], z1],
-          [b[0], b[1], z1],
-          [b[0], b[1], z0],
-          [a[0], a[1], z0],
+          tilted(a[0], a[1], z1),
+          tilted(b[0], b[1], z1),
+          tilted(b[0], b[1], z0),
+          tilted(a[0], a[1], z0),
         ],
         shade(color, 0.75 + 0.09 * (ny - nx))
       );
@@ -670,7 +721,7 @@ export function orientedBox(
     ctx,
     0,
     0,
-    corners.map(([x, y]) => [x, y, z1] as const),
+    corners.map(([x, y]) => tilted(x, y, z1)),
     topColor
   );
 }

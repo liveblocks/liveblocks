@@ -72,6 +72,7 @@ import {
   gableRoof,
   HALF_H,
   HALF_W,
+  onSlope,
   orientedBox,
   type Point3,
   quad,
@@ -385,6 +386,9 @@ const RAIL_STROKES: readonly Stroke[] = [
 // thick
 const BRIDGE_HEIGHT = 15;
 const BRIDGE_THICKNESS = 3;
+// How far ahead of its middle and behind it a vehicle stands on its wheels,
+// in tiles
+const AXLE_REACH = 0.14;
 // Bridge decks and the vehicles on them are drawn this much later than what
 // is on the ground of their tile, so that they cover it
 const BRIDGE_DEPTH = 1;
@@ -1921,15 +1925,33 @@ export class Renderer {
       }
       return onBridge >= 0 ? onBridge : depth;
     };
-    const lifted = (lift: number | null, draw: () => void) =>
-      lift
-        ? () => {
-            ctx.save();
-            ctx.translate(0, -lift);
-            draw();
-            ctx.restore();
-          }
-        : draw;
+    // Draws a road vehicle or a carriage where a bridge holds it up: each of
+    // its ends is as high as the bridge is under it. So on a ramp it tilts,
+    // nose first as it comes onto it, and each carriage of a train by
+    // itself. (dx, dy) is the way that the road or the track goes.
+    const lifted = (
+      kind: Transport,
+      x: number,
+      y: number,
+      dx: number,
+      dy: number,
+      draw: () => void
+    ) => {
+      const heightAt = (ahead: number) =>
+        bridgeLift(network, kind, x + dx * ahead, y + dy * ahead, dx, dy) ?? 0;
+      const front = heightAt(AXLE_REACH);
+      const back = heightAt(-AXLE_REACH);
+      if (front === 0 && back === 0) {
+        return draw;
+      }
+      const rise = (front - back) / (2 * AXLE_REACH);
+      return () => {
+        ctx.save();
+        ctx.translate(0, -(front + back) / 2);
+        onSlope(x, y, dx, dy, rise, draw);
+        ctx.restore();
+      };
+    };
 
     for (const [tile, depot] of scene.network.depots) {
       const x = tile % size;
@@ -2058,10 +2080,9 @@ export class Renderer {
         // Keep to the right, so vehicles going opposite ways don't overlap
         const x = point.x - dy * 0.11;
         const y = point.y + dx * 0.11;
-        const lift = bridgeLift(scene.network, "road", x, y, dx, dy);
         dynamics.push({
           depth: depthOf("road", x, y, dx, dy, 0.25),
-          draw: lifted(lift, () =>
+          draw: lifted("road", x, y, dx, dy, () =>
             drawRoadVehicle(ctx, x, y, dx, dy, color, passengers, cargo, model)
           ),
         });
@@ -2087,17 +2108,9 @@ export class Renderer {
           y += Math.cos(turn * 5) * 0.08;
         }
         const smoke = wreck && car % 2 === 0 ? now / 1000 + car : null;
-        const lift = bridgeLift(
-          scene.network,
-          "rail",
-          point.x,
-          point.y,
-          point.dx,
-          point.dy
-        );
         dynamics.push({
           depth: depthOf("rail", x, y, point.dx, point.dy, 0.3),
-          draw: lifted(lift, () => {
+          draw: lifted("rail", point.x, point.y, point.dx, point.dy, () => {
             drawTrainCar(
               ctx,
               x,
