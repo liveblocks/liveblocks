@@ -1123,8 +1123,6 @@ function drawCottage(
       color % 2 === 1 ? look.conifer.color : look.leafy.color,
       0.7
     );
-    box(ctx, ox, oy, 0.08, 0.9, 0.94, 0.94, 0, 2.5, "#3f8a3a");
-    box(ctx, ox, oy, 0.9, 0.08, 0.94, 0.9, 0, 2.5, "#3f8a3a");
   } else {
     box(ctx, ox, oy, 0.24, 0.24, 0.76, 0.76, 0, 8, wall);
     windowBand(ctx, ox, oy, "left", 0.44, 0.56, 0.76, 0, 5, DOOR);
