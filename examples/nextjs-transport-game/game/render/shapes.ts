@@ -60,6 +60,9 @@ export function shade(color: string, factor: number) {
 // canvas that nobody looks at, so only these shapes have a shadow.
 let casting: Ctx | null = null;
 
+// What has no shadow doesn't have to be drawn at all while shadows are cast
+export const castingShadows = () => casting !== null;
+
 // Where the shadow of a point falls: this far to the right and down the
 // screen for every pixel that it is above the ground. The sun is low and on
 // the left, the side of the walls that are painted light. It is also a

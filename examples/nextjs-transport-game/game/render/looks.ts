@@ -40,6 +40,8 @@ export type Look = {
   roofs: string[];
   // Houses have flat roofs instead of pitched ones
   flatRoofs: boolean;
+  // Houses are built of boards, not of brick or mud
+  timber: boolean;
   // The two kinds of tree that grow here. Woods are a mix of both.
   leafy: { kind: TreeKind; color: string };
   conifer: { kind: TreeKind; color: string };
@@ -56,6 +58,7 @@ export const LOOKS: Record<Climate, Look> = {
     walls: ["#f3ead9", "#e6d3b8", "#f7f2e8", "#dcb99c"],
     roofs: ["#b4533c", "#8c5a44", "#5f6b7a", "#a8452f"],
     flatRoofs: false,
+    timber: false,
     leafy: { kind: "round", color: "#4f9a3f" },
     conifer: { kind: "conifer", color: "#2f7a4a" },
     trees: [
@@ -77,6 +80,7 @@ export const LOOKS: Record<Climate, Look> = {
     walls: ["#b9543f", "#d9b48c", "#ece4d6", "#8a6a55"],
     roofs: ["#f6f9fb", "#e7eef4", "#f6f9fb", "#dce6ee"],
     flatRoofs: false,
+    timber: true,
     leafy: { kind: "snowy", color: "#3c7d5c" },
     conifer: { kind: "snowy", color: "#2b6a4b" },
     trees: [
@@ -98,6 +102,7 @@ export const LOOKS: Record<Climate, Look> = {
     walls: ["#f4e6c8", "#e2c296", "#f9f1df", "#d3a074"],
     roofs: ["#dcbd92", "#c7946a", "#e8d6b2", "#b67c54"],
     flatRoofs: true,
+    timber: false,
     leafy: { kind: "palm", color: "#5a9a45" },
     conifer: { kind: "cactus", color: "#5c9458" },
     trees: [
@@ -119,6 +124,7 @@ export const LOOKS: Record<Climate, Look> = {
     walls: ["#d8b688", "#f0e3c2", "#c38e5e", "#e8d6a6"],
     roofs: ["#c4a45c", "#a98840", "#5f8c58", "#b5533c"],
     flatRoofs: false,
+    timber: true,
     leafy: { kind: "round", color: "#2f8f3c" },
     conifer: { kind: "palm", color: "#3f9a3f" },
     trees: [
