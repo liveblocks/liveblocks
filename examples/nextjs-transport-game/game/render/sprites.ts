@@ -25,6 +25,7 @@ import {
   soften,
   strut,
   TILE_RISE,
+  turned,
   upright,
   windowBand,
 } from "./shapes";
@@ -375,7 +376,220 @@ function treeShadow(kind: TreeKind, scale: number) {
   return 6 * scale;
 }
 
-// A tree is a flat picture that stands on the ground at (x, y)
+const BARK = "#6b4a2b";
+
+// How far out, in tiles, something is that is this many pixels to the side
+// of its middle on the screen
+const out = (pixels: number) => pixels / (HALF_W * Math.SQRT2);
+
+// The trunk of a tree: a thin post with four sides
+function trunk(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  height: number,
+  scale: number,
+  color = BARK
+) {
+  const half = out(1.5 * scale);
+  turned(
+    ctx,
+    x,
+    y,
+    [
+      [0, half],
+      [height * scale, half * 0.8],
+    ],
+    () => color,
+    4,
+    null,
+    Math.PI / 4
+  );
+}
+
+// The crown of a tree: six sides that lean out from under it to its middle
+// and back in to a flat top. It is `wide` pixels across at its middle, `z`
+// pixels up, and `tall` pixels from there to its top.
+// `cap` is the color of its top, where that isn't the color of the rest.
+function crown(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  z: number,
+  wide: number,
+  tall: number,
+  scale: number,
+  color: string,
+  cap = color
+) {
+  const far = out(wide * scale);
+  turned(
+    ctx,
+    x,
+    y,
+    [
+      [(z - tall * 0.85) * scale, far * 0.5],
+      [(z + tall * 0.05) * scale, far],
+      [(z + tall) * scale, far * 0.5],
+    ],
+    (band) => (band === 1 ? cap : color),
+    6,
+    shade(cap, 1.04)
+  );
+}
+
+// The tiers of a conifer: cones on top of each other, each smaller
+function tiers(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  count: number,
+  scale: number,
+  color: string,
+  snowy: boolean
+) {
+  for (let tier = 0; tier < count; tier++) {
+    const far = out((7 - tier * 1.6) * scale);
+    const base = (3.5 + tier * 5) * scale;
+    const tip = base + 9 * scale;
+    const green = shade(color, 0.92 + tier * 0.1);
+    turned(
+      ctx,
+      x,
+      y,
+      [
+        [base, far],
+        [tip, 0],
+      ],
+      () => green
+    );
+    if (snowy) {
+      turned(
+        ctx,
+        x,
+        y,
+        [
+          [base + 4 * scale, far * 0.6],
+          [tip + 0.3 * scale, 0],
+        ],
+        () => SNOW
+      );
+    }
+  }
+}
+
+// The kinds of tree that are built as solids, in the map's perspective,
+// from the same few shapes as buildings: a post, a ball with flat sides,
+// cones and blocks. Each side is as light as the way it faces.
+function solidTree(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  kind: TreeKind,
+  color: string,
+  scale: number
+): boolean {
+  const block = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    z0: number,
+    z1: number
+  ) =>
+    box(
+      ctx,
+      x,
+      y,
+      out(x0 * scale),
+      out(y0 * scale),
+      out(x1 * scale),
+      out(y1 * scale),
+      z0 * scale,
+      z1 * scale,
+      color
+    );
+  switch (kind) {
+    case "round":
+    case "roundAutumn":
+      trunk(ctx, x, y, 6, scale);
+      crown(ctx, x, y, 10.5, 6.5, 5.6, scale, color);
+      return true;
+    case "roundSnowCap":
+      trunk(ctx, x, y, 6, scale);
+      crown(ctx, x, y, 10.5, 6.5, 5.6, scale, color, SNOW);
+      return true;
+    case "roundDark":
+      trunk(ctx, x, y, 6, scale);
+      crown(ctx, x, y, 10.5, 6.8, 5.8, scale, color);
+      return true;
+    case "emergent":
+      trunk(ctx, x, y, 15, scale);
+      crown(ctx, x, y, 20, 7.5, 6, scale, color);
+      return true;
+    case "birch":
+      trunk(ctx, x, y, 8, scale, "#e8e4dc");
+      crown(ctx, x, y, 12, 4.4, 6, scale, color);
+      return true;
+    case "poplar":
+      trunk(ctx, x, y, 7, scale);
+      crown(ctx, x, y, 13.5, 3.1, 8.5, scale, color);
+      return true;
+    case "bush":
+      crown(ctx, x, y, 3.2, 5.5, 3.6, scale, color);
+      return true;
+    case "snowBush":
+      crown(ctx, x, y, 3.2, 5.5, 3.6, scale, color, SNOW);
+      return true;
+    case "acacia":
+      trunk(ctx, x, y, 10, scale);
+      crown(ctx, x, y, 11.5, 9, 2.6, scale, color);
+      return true;
+    case "conifer":
+      trunk(ctx, x, y, 4, scale);
+      tiers(ctx, x, y, 3, scale, color, false);
+      return true;
+    case "snowy":
+      trunk(ctx, x, y, 4, scale);
+      tiers(ctx, x, y, 3, scale, color, true);
+      return true;
+    case "tallSpruce":
+      trunk(ctx, x, y, 4, scale);
+      tiers(ctx, x, y, 4, scale, color, true);
+      return true;
+    case "cactus":
+      // The arm at the back, the stem, and the arm at the front
+      block(1.6, -1.2, 4.6, 1.2, 6, 8);
+      block(3, -1.2, 5.4, 1.2, 8, 11);
+      block(-1.6, -1.6, 1.6, 1.6, 0, 13);
+      block(-1.2, 1.6, 1.2, 4.6, 4, 6);
+      block(-1.2, 3, 1.2, 5.4, 6, 9.5);
+      return true;
+    case "barrelCactus": {
+      const far = out(4 * scale);
+      turned(
+        ctx,
+        x,
+        y,
+        [
+          [0, far * 0.7],
+          [3 * scale, far],
+          [8 * scale, far],
+          [11 * scale, far * 0.55],
+        ],
+        () => color,
+        8,
+        shade(color, 1.04)
+      );
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+// A tree stands on the ground at (x, y). Most kinds are solids. The rest,
+// which are made of leaves and twigs, are flat pictures that stand up.
 function drawTree(
   ctx: Ctx,
   x: number,
@@ -384,6 +598,10 @@ function drawTree(
   color: string,
   scale: number
 ) {
+  groundShadow(ctx, x, y, treeShadow(kind, scale));
+  if (solidTree(ctx, x, y, kind, color, scale)) {
+    return;
+  }
   upright(ctx, x, y, (onto) => paintTree(onto, x, y, kind, color, scale));
 }
 
@@ -395,8 +613,6 @@ function paintTree(
   color: string,
   scale: number
 ) {
-  groundShadow(ctx, x, y, treeShadow(kind, scale));
-
   if (kind === "cactus") {
     drawSaguaroCactus(ctx, x, y, color, scale);
     return;

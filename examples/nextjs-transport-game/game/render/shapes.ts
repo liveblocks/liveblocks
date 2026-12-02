@@ -1010,6 +1010,120 @@ export function orientedTube(
   }
 }
 
+// How high a ring of a turned solid is, in pixels, and how far out, in tiles
+export type Level = readonly [z: number, radius: number];
+
+// A solid that is round about an upright axis, like the crown of a tree: it
+// goes from one ring to the next, from the bottom up, with flat sides. The
+// axis stands at (x, y) on the screen. `paint` gives the color of each band
+// between two rings, and `top` that of the last ring, where it is open.
+// Only the sides that the camera sees are drawn, each as light as the way
+// it faces, like the walls and the roof of a building.
+export function turned(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  levels: readonly Level[],
+  paint: (band: number) => string,
+  sides = 6,
+  top: string | null = null,
+  twist = 0
+) {
+  const angle = (side: number) => twist + (side / sides) * Math.PI * 2;
+  if (casting) {
+    cast(
+      x,
+      y,
+      levels.flatMap(([z, radius]) =>
+        Array.from(
+          { length: sides },
+          (_, side): Point3 => [
+            radius * Math.cos(angle(side)),
+            radius * Math.sin(angle(side)),
+            z,
+          ]
+        )
+      ),
+      true
+    );
+    return;
+  }
+  const spots: Spot[][] = levels.map(([z, radius]) =>
+    Array.from({ length: sides }, (_, side): Spot => {
+      const gx = radius * Math.cos(angle(side));
+      const gy = radius * Math.sin(angle(side));
+      return [x + (gx - gy) * HALF_W, y + (gx + gy) * HALF_H - z];
+    })
+  );
+  const fills: [string, Spot[]][] = [];
+  for (let band = 0; band < levels.length - 1; band++) {
+    const [z0, r0] = levels[band];
+    const [z1, r1] = levels[band + 1];
+    // How much a side of this band leans out, and how much it looks up
+    const rise = z1 - z0;
+    const lean = (r0 - r1) * TILE_RISE;
+    const length = Math.hypot(rise, lean);
+    if (length === 0) {
+      continue;
+    }
+    const out = rise / length;
+    const up = lean / length;
+    for (let side = 0; side < sides; side++) {
+      const middle = angle(side + 0.5);
+      const [nx, ny] = [Math.cos(middle) * out, Math.sin(middle) * out];
+      if ((nx + ny) * TILE_RISE + up * TILE_H <= 0) {
+        continue;
+      }
+      const wall =
+        out > 0.001
+          ? 0.75 + 0.09 * (Math.sin(middle) - Math.cos(middle))
+          : 0.75;
+      const next = (side + 1) % sides;
+      fills.push([
+        shade(
+          paint(band),
+          Math.round(
+            (up > 0 ? wall + (1 - wall) * up : wall * (1 + 0.3 * up)) * LIGHTS
+          ) / LIGHTS
+        ),
+        [
+          spots[band][side],
+          spots[band][next],
+          spots[band + 1][next],
+          spots[band + 1][side],
+        ],
+      ]);
+    }
+  }
+  if (top !== null) {
+    fills.push([top, spots[spots.length - 1]]);
+  }
+  const trace = (corners: readonly Spot[]) => {
+    ctx.moveTo(corners[0][0], corners[0][1]);
+    for (let index = 1; index < corners.length; index++) {
+      ctx.lineTo(corners[index][0], corners[index][1]);
+    }
+    ctx.closePath();
+  };
+  // The whole of it first, so that nothing shows between its sides
+  const edge = around(spots.flat());
+  ctx.beginPath();
+  trace(edge);
+  ctx.fillStyle = ink(shade(paint((levels.length - 1) >> 1), 0.8));
+  ctx.fill();
+  for (const [color, corners] of fills) {
+    ctx.beginPath();
+    trace(corners);
+    ctx.fillStyle = ink(color);
+    ctx.fill();
+  }
+  if (currentTheme().outline) {
+    ctx.beginPath();
+    trace(edge);
+    outline(ctx);
+  }
+}
+
 // How many steps of light there are on a tube between dark and its color
 const LIGHTS = 20;
 
