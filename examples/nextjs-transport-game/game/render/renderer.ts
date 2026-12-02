@@ -36,6 +36,7 @@ import {
   neighbor,
   type Network,
   NORTH,
+  opposite,
   PIECES,
   roadSides,
   sidesOf,
@@ -378,6 +379,10 @@ const ROAD_STROKES: readonly Stroke[] = [
   [0.46, "#6d7179"],
   [0.42, "#7b8088"],
 ];
+// How far toward the edge of its tile the middle of a garage's drive goes
+// when no road meets it there, as a part of the way: the round end of the
+// road's widest stroke then reaches the edge
+const DRIVE_END = 0.4;
 const ROAD_LINE: Stroke = [0.028, "rgba(255, 255, 255, 0.75)", [0.14, 0.11]];
 const RAIL_STROKES: readonly Stroke[] = [
   [0.52, "#8f8674"],
@@ -1532,6 +1537,21 @@ export class Renderer {
     const isLand = (x: number, y: number) =>
       x >= 0 && y >= 0 && x < size && y < size && !network.water[y * size + x];
 
+    // The road that a garage faces has a turning to it. For each tile of
+    // road, the sides that it has one on.
+    const drives = new Map<number, number>();
+    for (const [tile, depot] of network.depots) {
+      const exit = neighbor(size, tile, depot.side);
+      if (
+        depot.kind === "road" &&
+        exit >= 0 &&
+        network.road[exit] &&
+        !network.bridges.has(exit)
+      ) {
+        drives.set(exit, (drives.get(exit) ?? 0) | opposite(depot.side));
+      }
+    }
+
     for (let tile = 0; tile < size * size; tile++) {
       const x = tile % size;
       const y = Math.floor(tile / size);
@@ -1574,7 +1594,7 @@ export class Renderer {
       // The road or railway on a ramp is drawn with its bridge
       const ramp = network.bridges.get(tile)?.low !== undefined;
       if (network.road[tile] && !ramp) {
-        const mask = roadSides(network, tile);
+        const mask = roadSides(network, tile) | (drives.get(tile) ?? 0);
         if (addTrackTile(this.roadPath, x, y, mask)) {
           addTrackTile(this.roadLinePath, x, y, mask);
         }
@@ -1593,16 +1613,21 @@ export class Renderer {
     }
 
     // The track that runs from the railway into each engine shed, up to
-    // its doors
+    // its doors, and the drive from the road into each garage. A garage
+    // that no road runs past keeps a drive that ends at the edge of its
+    // tile.
     for (const [tile, depot] of network.depots) {
       const exit = neighbor(size, tile, depot.side);
+      const x = tile % size;
+      const y = Math.floor(tile / size);
       if (depot.kind === "rail" && exit >= 0 && network.rail[exit]) {
-        addRailTile(
-          this.railPath,
-          tile % size,
-          Math.floor(tile / size),
-          stubAt(depot.side)
-        );
+        addRailTile(this.railPath, x, y, stubAt(depot.side));
+      }
+      if (depot.kind === "road") {
+        const [dx, dy] = EDGE_OFFSETS[depot.side];
+        const reach = exit >= 0 && drives.has(exit) ? 1 : DRIVE_END;
+        this.roadPath.moveTo(x + 0.5, y + 0.5);
+        this.roadPath.lineTo(x + 0.5 + dx * reach, y + 0.5 + dy * reach);
       }
     }
 
@@ -2902,8 +2927,9 @@ function drawDepot(
     x1 = x + 0.7;
     strip = [x1, y + 0.29, x + 1, y + 0.71];
   }
-  // A train comes out over its track, which is drawn with the railways
-  if (kind !== "rail") {
+  // A train comes out over its track and a road vehicle over its drive,
+  // which are drawn with the railways and the roads
+  if (kind === "water") {
     quad(
       ctx,
       0,
