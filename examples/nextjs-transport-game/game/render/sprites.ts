@@ -307,6 +307,157 @@ function coniferTiers(
   }
 }
 
+// Trees are lit from the upper left, like everything else that stands on the
+// map: `lit` is how much of the light a part of a tree catches.
+
+// A clump of leaves, as a ball with its shaded side toward the lower right
+function leafBall(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+  lit: number
+) {
+  circle(ctx, x, y, radius, shade(color, 0.7 * lit));
+  for (const [inset, tone] of [
+    [0.2, 0.87],
+    [0.56, 1],
+  ]) {
+    // Each ring touches the ball's upper left edge from the inside
+    ctx.beginPath();
+    ctx.arc(
+      x - radius * inset * 0.62,
+      y - radius * inset * 0.78,
+      radius * (1 - inset),
+      0,
+      Math.PI * 2
+    );
+    ctx.fillStyle = ink(shade(color, tone * lit));
+    ctx.fill();
+  }
+}
+
+// A trunk that is wider at its foot, with its shaded side to the right
+function trunk(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  height: number,
+  width: number,
+  color: string
+) {
+  const [foot, top] = [width * 0.7, width * 0.4];
+  ctx.beginPath();
+  ctx.moveTo(x - foot, y);
+  ctx.lineTo(x - top, y - height);
+  ctx.lineTo(x + top, y - height);
+  ctx.lineTo(x + foot, y);
+  ctx.closePath();
+  ctx.fillStyle = ink(color);
+  ctx.fill();
+  outline(ctx);
+  ctx.beginPath();
+  ctx.moveTo(x + foot * 0.1, y);
+  ctx.lineTo(x + top * 0.1, y - height);
+  ctx.lineTo(x + top, y - height);
+  ctx.lineTo(x + foot, y);
+  ctx.closePath();
+  ctx.fillStyle = ink(shade(color, 0.7));
+  ctx.fill();
+}
+
+// A crown of leaves made of clumps, the ones at the back first: [across, up,
+// radius, lit], in units of `scale`
+const CROWN: readonly (readonly [number, number, number, number])[] = [
+  [1, 14.3, 3.5, 0.94],
+  [3.7, 10.6, 3.6, 0.78],
+  [-3.6, 10.4, 3.6, 1],
+  [0.2, 10.6, 5, 0.9],
+  [-1.8, 13.2, 3.4, 1.08],
+  [1.5, 7.9, 3.2, 0.84],
+  [-2.2, 8.3, 2.7, 0.96],
+];
+
+function leafyTree(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  color: string,
+  scale: number
+) {
+  trunk(ctx, x, y, 7 * scale, 2 * scale, "#6b4a2b");
+  for (const [across, up, radius, lit] of CROWN) {
+    leafBall(
+      ctx,
+      x + across * scale,
+      y - up * scale,
+      radius * scale,
+      color,
+      lit
+    );
+  }
+}
+
+// A conifer as cones that stand in each other, seen from above like the rest
+// of the map: the foot of each cone is a curve, and its right side is shaded
+function coneTree(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  color: string,
+  scale: number,
+  tiers: number
+) {
+  trunk(ctx, x, y, 4 * scale, 2.4 * scale, "#6b4a2b");
+  for (let tier = 0; tier < tiers; tier++) {
+    const half = (6.8 - tier * 1.6) * scale;
+    const sag = half * 0.3;
+    const foot = y - (3.2 + tier * 4.8) * scale;
+    const tip = foot - (9 + tier * 0.4) * scale;
+    const tone = 0.9 + tier * 0.08;
+
+    // What shows of the cone's underside, below its foot
+    ctx.beginPath();
+    ctx.ellipse(x, foot + 0.7 * scale, half * 0.86, sag, 0, 0, Math.PI);
+    ctx.fillStyle = ink(shade(color, 0.5));
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(x, tip);
+    ctx.lineTo(x - half, foot);
+    ctx.ellipse(x, foot, half, sag, 0, Math.PI, 0, true);
+    ctx.closePath();
+    ctx.fillStyle = ink(shade(color, tone));
+    ctx.fill();
+    outline(ctx);
+
+    // The shaded side: from the tip down to the front of the foot, and round
+    // the foot to the right
+    ctx.beginPath();
+    ctx.moveTo(x, tip);
+    ctx.quadraticCurveTo(
+      x + half * 0.34,
+      foot - 3 * scale,
+      x + half * 0.3,
+      foot + sag * 0.95
+    );
+    ctx.ellipse(x, foot, half, sag, 0, Math.PI * 0.4, 0, true);
+    ctx.closePath();
+    ctx.fillStyle = ink(shade(color, tone * 0.72));
+    ctx.fill();
+
+    // And where the light falls the fullest
+    ctx.beginPath();
+    ctx.moveTo(x - half * 0.08, tip + 2.2 * scale);
+    ctx.lineTo(x - half * 0.72, foot + sag * 0.5);
+    ctx.lineTo(x - half * 0.36, foot + sag * 0.86);
+    ctx.closePath();
+    ctx.fillStyle = ink(shade(color, tone * 1.14));
+    ctx.fill();
+  }
+}
+
 function palmFronds(
   ctx: Ctx,
   x: number,
@@ -601,6 +752,16 @@ function paintTree(
     return;
   }
 
+  if (kind === "round" || kind === "roundAutumn") {
+    leafyTree(ctx, x, y, color, scale);
+    return;
+  }
+
+  if (kind === "conifer") {
+    coneTree(ctx, x, y, color, scale, 3);
+    return;
+  }
+
   const trunkBrown = kind === "birch" ? "#e8e4dc" : "#6b4a2b";
   const trunkH =
     kind === "poplar"
@@ -617,12 +778,6 @@ function paintTree(
     for (const mark of [-4, -2, 0]) {
       ctx.fillRect(x - 0.4 * scale, y + mark * scale, 0.8 * scale, 0.6 * scale);
     }
-  }
-
-  if (kind === "round" || kind === "roundAutumn") {
-    circle(ctx, x, y - 10 * scale, 6.5 * scale, shade(color, 0.85));
-    circle(ctx, x - 1.5 * scale, y - 11.5 * scale, 4.2 * scale, color);
-    return;
   }
 
   if (kind === "roundSnowCap") {
@@ -676,11 +831,6 @@ function paintTree(
     circle(ctx, x, y - 20 * scale, 7.5 * scale, shade(color, 0.82));
     circle(ctx, x - 2 * scale, y - 21.5 * scale, 5.5 * scale, color);
     circle(ctx, x + 2.5 * scale, y - 19 * scale, 4 * scale, shade(color, 1.08));
-    return;
-  }
-
-  if (kind === "conifer") {
-    coniferTiers(ctx, x, y, color, scale, 3, false);
     return;
   }
 
