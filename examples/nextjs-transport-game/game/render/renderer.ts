@@ -733,11 +733,38 @@ function addSignalArrow(
   path.closePath();
 }
 
+// A point on a crop row: `across` is from one edge of the tile to the other,
+// `along` is from the near edge to the far edge of that row.
+function cropRowStart(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  across: number
+) {
+  return [px - ax * across * HALF_W, py + ay * across * HALF_H] as const;
+}
+
+function cropRowPoint(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  across: number,
+  along: number
+) {
+  const [sx, sy] = cropRowStart(px, py, ax, ay, across);
+  return [sx + ax * HALF_W * along, sy + ay * HALF_H * along] as const;
+}
+
 // A square piece of the ground, of `TERRAIN_CHUNK` tiles on each side
 type TerrainChunk = {
   // Every tile of the same color, as one shape
   ground: { color: string; path: Path2D }[];
-  // The rows of crops in the fields
+  // Standing crop between the furrows, and short strokes on top
+  cropBands: { color: string; path: Path2D }[];
+  cropStalks: { color: string; path: Path2D }[];
+  // The furrows between crop bands
   rows: { color: string; path: Path2D }[];
   grid: Path2D;
   ripples: Path2D;
@@ -749,9 +776,13 @@ type TerrainChunk = {
 };
 
 const TERRAIN_CHUNK = 16;
-// Furrows on a field tile are very faint and thin
-const CROP_ROW_WIDTH = 0.45;
-const CROP_ROW_ALPHA = 0.11;
+// Row crop: wide bands, stalk strokes, darker furrows
+const CROP_BAND_INSET = 0.06;
+const CROP_BAND_ALPHA = 0.78;
+const CROP_STALK_ALPHA = 0.45;
+const CROP_STALK_WIDTH = 1.45;
+const CROP_FURROW_ALPHA = 0.34;
+const CROP_FURROW_WIDTH = 0.48;
 // From far away the ground is drawn from a picture of the whole map, which
 // is no wider than this
 const FAR_PICTURE_WIDTH = 4096;
@@ -775,6 +806,8 @@ function buildTerrainChunk(world: World, x0: number, y0: number): TerrainChunk {
   const y1 = Math.min(size, y0 + TERRAIN_CHUNK);
   const look = LOOKS[world.climate];
   const ground = new Map<string, Path2D>();
+  const cropBands = new Map<string, Path2D>();
+  const cropStalks = new Map<string, Path2D>();
   const rows = new Map<string, Path2D>();
   const grid = new Path2D();
   const ripples = new Path2D();
@@ -825,29 +858,52 @@ function buildTerrainChunk(world: World, x0: number, y0: number): TerrainChunk {
 
       if (crop) {
         const h = hashInt(tile + world.seed);
-        // Most tiles have no furrows at all; the rest have one or two,
-        // spaced unevenly.
-        if (h % 3 !== 0) {
-          const lines = pathOf(rows, crop.soil);
-          const [ax, ay] = rowsNorthSouth(field) ? [-1, 1] : [1, 1];
-          const count = 1 + (h % 2);
-          let t = ((h >> 3) % 11) / 36;
-          for (let row = 0; row < count; row++) {
-            const step =
-              (1.4 + ((h >> (row * 5 + 6)) & 15) / 9) / (6 + count * 2.6);
-            t += step;
-            if (t > 0.9) {
-              break;
-            }
-            const across = t - step * 0.42;
-            if (across < 0.08 || across > 0.92) {
-              continue;
-            }
-            const sx = px - ax * across * HALF_W;
-            const sy = py + ay * across * HALF_H;
-            lines.moveTo(sx, sy);
-            lines.lineTo(sx + ax * HALF_W, sy + ay * HALF_H);
+        const [ax, ay] = rowsNorthSouth(field) ? [-1, 1] : [1, 1];
+        const bandCount = 3 + (h % 2);
+        const inset = CROP_BAND_INSET / bandCount;
+        const bands = pathOf(cropBands, crop.crop);
+        const stalks = pathOf(cropStalks, shade(crop.crop, 0.92));
+        const furrows = pathOf(rows, crop.furrow);
+        for (let band = 0; band < bandCount; band++) {
+          const t0 = band / bandCount + inset;
+          const t1 = (band + 1) / bandCount - inset;
+          const [s0x, s0y] = cropRowStart(px, py, ax, ay, t0);
+          const [e0x, e0y] = cropRowPoint(px, py, ax, ay, t0, 1);
+          const [e1x, e1y] = cropRowPoint(px, py, ax, ay, t1, 1);
+          const [s1x, s1y] = cropRowStart(px, py, ax, ay, t1);
+          bands.moveTo(s0x, s0y);
+          bands.lineTo(e0x, e0y);
+          bands.lineTo(e1x, e1y);
+          bands.lineTo(s1x, s1y);
+          bands.closePath();
+
+          const across = (t0 + t1) / 2;
+          const stalkN = 4 + ((h >> (band * 3)) & 3);
+          for (let s = 0; s < stalkN; s++) {
+            const along =
+              0.08 + ((h >> (s * 5 + band * 7)) & 63) / (stalkN + 5);
+            const length = 0.14 + ((h >> (s * 4 + 2)) & 19) / 90;
+            const acrossJ =
+              across + (((h >> (s * 3 + 1)) & 7) - 3) / (bandCount * 28);
+            const [x0, y0] = cropRowPoint(px, py, ax, ay, acrossJ, along);
+            const [x1, y1] = cropRowPoint(
+              px,
+              py,
+              ax,
+              ay,
+              acrossJ,
+              Math.min(0.98, along + length)
+            );
+            stalks.moveTo(x0, y0);
+            stalks.lineTo(x1, y1);
           }
+        }
+        for (let f = 1; f < bandCount; f++) {
+          const t = f / bandCount;
+          const [sx, sy] = cropRowStart(px, py, ax, ay, t);
+          const [ex, ey] = cropRowPoint(px, py, ax, ay, t, 1);
+          furrows.moveTo(sx, sy);
+          furrows.lineTo(ex, ey);
         }
       }
 
@@ -860,6 +916,8 @@ function buildTerrainChunk(world: World, x0: number, y0: number): TerrainChunk {
 
   return {
     ground: [...ground].map(([color, path]) => ({ color, path })),
+    cropBands: [...cropBands].map(([color, path]) => ({ color, path })),
+    cropStalks: [...cropStalks].map(([color, path]) => ({ color, path })),
     rows: [...rows].map(([color, path]) => ({ color, path })),
     grid,
     ripples,
@@ -1583,8 +1641,25 @@ export class Renderer {
       }
     }
     ctx.save();
-    ctx.globalAlpha = CROP_ROW_ALPHA;
-    ctx.lineWidth = Math.max(CROP_ROW_WIDTH, 0.5 / zoom);
+    ctx.globalAlpha = CROP_BAND_ALPHA;
+    for (const chunk of visible) {
+      for (const { color, path } of chunk.cropBands) {
+        ctx.fillStyle = ink(color);
+        ctx.fill(path);
+      }
+    }
+    ctx.globalAlpha = CROP_STALK_ALPHA;
+    ctx.lineWidth = Math.max(CROP_STALK_WIDTH, 0.85 / zoom);
+    ctx.lineCap = "round";
+    for (const chunk of visible) {
+      for (const { color, path } of chunk.cropStalks) {
+        ctx.strokeStyle = ink(color);
+        ctx.stroke(path);
+      }
+    }
+    ctx.globalAlpha = CROP_FURROW_ALPHA;
+    ctx.lineWidth = Math.max(CROP_FURROW_WIDTH, 0.5 / zoom);
+    ctx.lineCap = "butt";
     for (const chunk of visible) {
       for (const { color, path } of chunk.rows) {
         ctx.strokeStyle = ink(color);

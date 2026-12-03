@@ -35,9 +35,9 @@ export type Look = {
   sand: string;
   water: string;
   lawn: string;
-  // What grows on farmland, one for each of the `CROPS` in `fields.ts`: the
-  // color of a field of it, and of the rows it is in.
-  crops: { soil: string; rows: string }[];
+  // What grows on farmland, one for each of the `CROPS` in `fields.ts`: bare
+  // soil, the standing crop between furrows, and the darker furrow itself.
+  crops: { soil: string; crop: string; furrow: string }[];
   // Houses and small blocks of flats pick their colors from these
   walls: string[];
   roofs: string[];
@@ -56,12 +56,12 @@ export const LOOKS: Record<Climate, Look> = {
     sand: "#e3d4a2",
     water: "#4b90d2",
     lawn: "#93cf6b",
-    // Yellow straw and grain: only a little warmer than the grass
+    // Yellow grain and corn: warm soil, gold bands, darker furrows
     crops: [
-      { soil: "#93c858", rows: "#88be52" },
-      { soil: "#98cb5c", rows: "#8ec156" },
-      { soil: "#9bcd5e", rows: "#91c358" },
-      { soil: "#90c656", rows: "#86bc50" },
+      { soil: "#8eb852", crop: "#b8dc62", furrow: "#6f9838" },
+      { soil: "#92bc56", crop: "#bcde66", furrow: "#739e3c" },
+      { soil: "#94be58", crop: "#bee068", furrow: "#75a03e" },
+      { soil: "#8cb654", crop: "#b6dc60", furrow: "#6e9a3a" },
     ],
     walls: ["#f3ead9", "#e6d3b8", "#f7f2e8", "#dcb99c"],
     roofs: ["#b4533c", "#8c5a44", "#5f6b7a", "#a8452f"],
@@ -85,10 +85,10 @@ export const LOOKS: Record<Climate, Look> = {
     water: "#4f86bd",
     lawn: "#e8eff3",
     crops: [
-      { soil: "#ecefa8", rows: "#e6e9a2" },
-      { soil: "#eef1aa", rows: "#e8eba4" },
-      { soil: "#e8eba4", rows: "#e2e49e" },
-      { soil: "#eaeca6", rows: "#e4e6a0" },
+      { soil: "#ecefa8", crop: "#f4f0b0", furrow: "#d8dcb0" },
+      { soil: "#eef1aa", crop: "#f6f2b2", furrow: "#dadeb2" },
+      { soil: "#e8eba4", crop: "#f0ecb0", furrow: "#d4d8ae" },
+      { soil: "#eaeca6", crop: "#f2eeae", furrow: "#d6d8b0" },
     ],
     walls: ["#b9543f", "#d9b48c", "#ece4d6", "#8a6a55"],
     roofs: ["#f6f9fb", "#e7eef4", "#f6f9fb", "#dce6ee"],
@@ -112,10 +112,10 @@ export const LOOKS: Record<Climate, Look> = {
     water: "#3f9fc4",
     lawn: "#b9c77a",
     crops: [
-      { soil: "#e6cf90", rows: "#dfc988" },
-      { soil: "#e8d194", rows: "#e1cb8c" },
-      { soil: "#e4cd8c", rows: "#ddc784" },
-      { soil: "#e2cb88", rows: "#dbc582" },
+      { soil: "#e6cf90", crop: "#ecdc98", furrow: "#c8b878" },
+      { soil: "#e8d194", crop: "#eede9c", furrow: "#caba7c" },
+      { soil: "#e4cd8c", crop: "#eadc94", furrow: "#c6b674" },
+      { soil: "#e2cb88", crop: "#e8da92", furrow: "#c4b472" },
     ],
     walls: ["#f4e6c8", "#e2c296", "#f9f1df", "#d3a074"],
     roofs: ["#dcbd92", "#c7946a", "#e8d6b2", "#b67c54"],
@@ -139,10 +139,10 @@ export const LOOKS: Record<Climate, Look> = {
     water: "#3a94b5",
     lawn: "#7cc45c",
     crops: [
-      { soil: "#6fbe52", rows: "#69b84e" },
-      { soil: "#71c054", rows: "#6bba50" },
-      { soil: "#6dbc50", rows: "#67b64c" },
-      { soil: "#70bf53", rows: "#6ab94f" },
+      { soil: "#6fbe52", crop: "#7ed05c", furrow: "#4a9438" },
+      { soil: "#71c054", crop: "#80d25e", furrow: "#4c963a" },
+      { soil: "#6dbc50", crop: "#7cce58", furrow: "#489436" },
+      { soil: "#70bf53", crop: "#7fd15b", furrow: "#4b9739" },
     ],
     walls: ["#d8b688", "#f0e3c2", "#c38e5e", "#e8d6a6"],
     roofs: ["#c4a45c", "#a98840", "#5f8c58", "#b5533c"],
