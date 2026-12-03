@@ -15,6 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import type { SerializedCrdt } from "@liveblocks/core";
 import {
   ClientMsgCode,
   CrdtType,
@@ -454,6 +455,121 @@ describe("fetching storage", () => {
       ],
     });
     expect(JSON.parse(end!)).toEqual({
+      type: ServerMsgCode.STORAGE_STREAM_END,
+    });
+  });
+
+  async function fetchStorageFrames(
+    initialNodes: [string, SerializedCrdt][]
+  ): Promise<string[]> {
+    const storage = makeNewInMemoryDriver({ initialNodes });
+    const room = new Room("fetch-storage-frames", { storage });
+    const ticket = room.createTicket();
+    const socket = new MockServerWebSocket();
+    const send = vi.spyOn(socket, "send");
+    room.startBrowserSession(ticket, socket);
+    send.mockClear();
+
+    await room.handleData(
+      ticket.sessionKey,
+      JSON.stringify([{ type: ClientMsgCode.FETCH_STORAGE }])
+    );
+    return send.mock.calls.map(([data]) => data);
+  }
+
+  test("sends a frame that's mostly above U+00FF as-is, since escaping would make it bigger", async () => {
+    const [chunk] = await fetchStorageFrames([
+      ["root", { type: CrdtType.OBJECT, data: {} }],
+      [
+        "0:1",
+        {
+          type: CrdtType.OBJECT,
+          parentId: "root",
+          parentKey: "note",
+          data: {
+            text: "これは会議のメモです。明日の予定を確認してください。",
+          },
+        },
+      ],
+      [
+        "0:2",
+        {
+          type: CrdtType.OBJECT,
+          parentId: "root",
+          parentKey: "other",
+          data: { text: "It’s short" },
+        },
+      ],
+    ]);
+
+    // Not even the ’ in the other node gets escaped: the frame is two-byte
+    // anyway
+    expect(chunk).toBe(
+      String.raw`{"type":210,"nodes":[["root",{}],["0:1",0,"root","note",{"text":"これは会議のメモです。明日の予定を確認してください。"}],["0:2",0,"root","other",{"text":"It’s short"}]]}`
+    );
+  });
+
+  test("escapes all nodes in a frame that's mostly below U+0100, even ones that are mostly above it", async () => {
+    const [chunk] = await fetchStorageFrames([
+      [
+        "root",
+        {
+          type: CrdtType.OBJECT,
+          data: {
+            text: "This frame is mostly made of plain English text, so escaping the few characters above U+00FF in it makes the frame smaller.",
+          },
+        },
+      ],
+      [
+        "0:1",
+        {
+          type: CrdtType.OBJECT,
+          parentId: "root",
+          parentKey: "note",
+          data: { text: "日本語" },
+        },
+      ],
+    ]);
+
+    expect(chunk).toBe(
+      String.raw`{"type":210,"nodes":[["root",{"text":"This frame is mostly made of plain English text, so escaping the few characters above U+00FF in it makes the frame smaller."}],["0:1",0,"root","note",{"text":"\u65e5\u672c\u8a9e"}]]}`
+    );
+  });
+
+  test("sends large storage in frames of at most 1 MB", async () => {
+    // 6,000 nodes of ~1 KB each, so ~6 MB of storage in total
+    const filler = "x".repeat(1000);
+    const children: [string, SerializedCrdt][] = Array.from(
+      { length: 6000 },
+      (_, i) => [
+        `0:${i + 1}`,
+        {
+          type: CrdtType.OBJECT,
+          parentId: "root",
+          parentKey: `key${i}`,
+          data: { filler },
+        },
+      ]
+    );
+    const frames = await fetchStorageFrames([
+      ["root", { type: CrdtType.OBJECT, data: {} }],
+      ...children,
+    ]);
+
+    const chunks = frames.slice(0, -1);
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(1024 * 1024 + 100);
+    }
+
+    // Every node still arrives exactly once
+    const nodeIds = chunks.flatMap((chunk) =>
+      (JSON.parse(chunk) as { nodes: [string, ...unknown[]][] }).nodes.map(
+        ([id]) => id
+      )
+    );
+    expect(nodeIds.length).toBe(6001);
+    expect(new Set(nodeIds).size).toBe(6001);
+    expect(JSON.parse(frames[frames.length - 1]!)).toEqual({
       type: ServerMsgCode.STORAGE_STREAM_END,
     });
   });

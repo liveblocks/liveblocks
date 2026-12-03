@@ -105,24 +105,16 @@ const BLACK_HOLE = new Logger([
 function groupNodesForWebSocketMessages(
   input: Iterable<jstring<CompactNode>>
 ): Iterable<jstring<CompactNode>[]> {
-  // Cap each outgoing WebSocket message at 16 MB. CF's 32 MB message size
-  // limit only applies inbound, so the real constraint here is memory
-  // pressure: the worker has 128 MB total, and stringifying a 16 MB message
-  // costs roughly that much again in transient allocations.
-  const MAX_SIZE = 16 * MB;
+  // Cap each outgoing WebSocket message at 1 MB (measured before escaping).
+  // Each frame gets built as one big string, so smaller frames keep the heap
+  // needed to build them down. The outgoing queue still ends up holding all
+  // frames, though, since they're sent in one synchronous loop.
+  const MAX_SIZE = 1 * MB;
 
-  // Chunk to form ideal message sizes, per chunk:
-  //   chunks 0..2 → 1 MB each (fast start)
-  //   chunks 3..9 → 2, 3, 4, 5, 6, 7, 8 MB (slowly ramp up)
-  //   chunks 10+  → 8 MB (steady state)
-  const idealSize = (chunkIndex: number): number =>
-    chunkIndex < 3 ? 1 * MB : Math.min(8, chunkIndex - 1) * MB;
-
-  return chunkedByCost(
-    imap(input, toOneByteJson),
-    (tup) => tup.length,
-    MAX_SIZE,
-    idealSize
+  return imap(
+    // +1 for the comma that joins each node to the next one in the frame
+    chunkedByCost(input, (tup) => tup.length + 1, MAX_SIZE),
+    toOneByteChunk
   );
 }
 
@@ -138,9 +130,34 @@ const utf8Decoder = new TextDecoder();
  * such node would double the memory of the entire STORAGE_CHUNK frame it ends
  * up in.
  *
- * Escaping those characters as \uXXXX keeps every frame one-byte. The escapes
+ * Escaping those characters as \uXXXX keeps the frame one-byte. The escapes
  * are plain JSON, so clients parse them back into the exact same values.
+ *
+ * An escape takes 6 bytes, though, so a frame that's mostly made of such
+ * characters (CJK text, for example) is sent as-is: escaping would make it
+ * bigger, not smaller. This has to be decided for the frame as a whole,
+ * because a single unescaped node makes the entire frame two-byte again.
  */
+function toOneByteChunk(nodes: jstring<CompactNode>[]): jstring<CompactNode>[] {
+  let length = 0;
+  let escapeCount = 0;
+  for (const node of nodes) {
+    length += node.length;
+    if (ABOVE_LATIN1.test(node)) {
+      escapeCount += node.match(ABOVE_LATIN1_G)?.length ?? 0;
+    }
+  }
+
+  // As a two-byte string, the frame takes 2 bytes per character. Escaped, it
+  // takes 1 byte per character, plus 5 more for each escaped one. That's only
+  // smaller while fewer than 1 in 5 characters need escaping.
+  if (escapeCount === 0 || escapeCount * 5 >= length) {
+    return nodes;
+  }
+
+  return nodes.map(toOneByteJson);
+}
+
 function toOneByteJson(json: jstring<CompactNode>): jstring<CompactNode> {
   if (!ABOVE_LATIN1.test(json)) {
     return json;
