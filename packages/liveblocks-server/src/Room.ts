@@ -34,7 +34,7 @@ import {
 } from "@liveblocks/core";
 import { Mutex, tryAcquire } from "async-mutex";
 import { array, formatInline } from "decoders";
-import { chunkedByCost } from "itertools";
+import { chunkedByCost, imap } from "itertools";
 import { nanoid } from "nanoid";
 
 import type { Guid } from "~/decoders";
@@ -118,7 +118,48 @@ function groupNodesForWebSocketMessages(
   const idealSize = (chunkIndex: number): number =>
     chunkIndex < 3 ? 1 * MB : Math.min(8, chunkIndex - 1) * MB;
 
-  return chunkedByCost(input, (tup) => tup.length, MAX_SIZE, idealSize);
+  return chunkedByCost(
+    imap(input, toOneByteJson),
+    (tup) => tup.length,
+    MAX_SIZE,
+    idealSize
+  );
+}
+
+const ABOVE_LATIN1 = /[\u0100-\uffff]/;
+const ABOVE_LATIN1_G = /[\u0100-\uffff]/g;
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder();
+
+/**
+ * V8 stores a string in two bytes per character as soon as it contains a
+ * single character above U+00FF (emoji, typographic quotes, CJK, ...), and
+ * joining it with other strings makes the joined result two-byte too. One
+ * such node would double the memory of the entire STORAGE_CHUNK frame it ends
+ * up in.
+ *
+ * Escaping those characters as \uXXXX keeps every frame one-byte. The escapes
+ * are plain JSON, so clients parse them back into the exact same values.
+ */
+function toOneByteJson(json: jstring<CompactNode>): jstring<CompactNode> {
+  if (!ABOVE_LATIN1.test(json)) {
+    return json;
+  }
+
+  // Such characters can only occur inside JSON string literals, where a
+  // \uXXXX escape per UTF-16 code unit is always valid (surrogate pairs
+  // included)
+  const escaped = json.replace(
+    ABOVE_LATIN1_G,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+
+  // The result of .replace() on a two-byte string is two-byte as well, even
+  // though all of its characters now fit in one byte. Decoding it from UTF-8
+  // makes V8 allocate a fresh one-byte string.
+  return utf8Decoder.decode(
+    utf8Encoder.encode(escaped)
+  ) as jstring<CompactNode>;
 }
 
 export type ActorID = Brand<number, "ActorID">;

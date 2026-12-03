@@ -408,6 +408,57 @@ describe("room", () => {
   });
 });
 
+describe("fetching storage", () => {
+  test("escapes characters above U+00FF so storage frames stay one-byte", async () => {
+    const storage = makeNewInMemoryDriver({
+      initialNodes: [
+        ["root", { type: CrdtType.OBJECT, data: { title: "Café ’quote’ 🎉" } }],
+        [
+          "0:1",
+          {
+            type: CrdtType.OBJECT,
+            parentId: "root",
+            parentKey: "日本",
+            data: { plain: "ascii only" },
+          },
+        ],
+      ],
+    });
+    const room = new Room("fetch-storage-escaping", { storage });
+    const ticket = room.createTicket();
+    const socket = new MockServerWebSocket();
+    const send = vi.spyOn(socket, "send");
+    room.startBrowserSession(ticket, socket);
+    send.mockClear();
+
+    await room.handleData(
+      ticket.sessionKey,
+      JSON.stringify([{ type: ClientMsgCode.FETCH_STORAGE }])
+    );
+
+    const frames = send.mock.calls.map(([data]) => data);
+    expect(frames.length).toBe(2);
+    const [chunk, end] = frames;
+
+    // Characters above U+00FF get escaped, Latin-1 ones (é) are left as-is
+    expect(chunk).toBe(
+      String.raw`{"type":210,"nodes":[["root",{"title":"Café \u2019quote\u2019 \ud83c\udf89"}],["0:1",0,"root","\u65e5\u672c",{"plain":"ascii only"}]]}`
+    );
+
+    // Clients still parse the exact same values
+    expect(JSON.parse(chunk!)).toEqual({
+      type: ServerMsgCode.STORAGE_CHUNK,
+      nodes: [
+        ["root", { title: "Café ’quote’ 🎉" }],
+        ["0:1", CrdtType.OBJECT, "root", "日本", { plain: "ascii only" }],
+      ],
+    });
+    expect(JSON.parse(end!)).toEqual({
+      type: ServerMsgCode.STORAGE_STREAM_END,
+    });
+  });
+});
+
 describe("maintenance mode", () => {
   test("isInMaintenance is false by default", () => {
     const room = new Room("test-room");
