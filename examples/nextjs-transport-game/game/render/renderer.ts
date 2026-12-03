@@ -1971,6 +1971,77 @@ export class Renderer {
       ctx.fill();
       ctx.stroke();
     }
+    // A pair of parallel platforms makes one island between its tracks.
+    // Draw each shared platform once, after the individual pads.
+    for (const [key, station] of scene.stations) {
+      if (station.kind !== "rail") {
+        continue;
+      }
+      const tile = Number(key);
+      const { alongX, before, after } = platformAt(scene, size, tile);
+      const side = platformPairSide(scene, size, tile, alongX);
+      const other = side === null ? -1 : neighbor(size, tile, side);
+      if (side === null || tile > other || before) {
+        continue;
+      }
+      const across = alongX ? NORTH | SOUTH : EAST | WEST;
+      const trackSides =
+        sidesOf(scene.network.track[tile]) |
+        sidesOf(scene.network.track[other]);
+      if (trackSides & across) {
+        continue;
+      }
+
+      // Draw a whole straight run as one slab so it has no seams between
+      // station tiles. Keep the island platform inset from both ends.
+      let endTile = tile;
+      let currentTile = tile;
+      let currentOther = other;
+      let continues = after;
+      while (continues) {
+        const direction = alongX ? EAST : SOUTH;
+        const nextTile = neighbor(size, currentTile, direction);
+        const nextOther = neighbor(size, currentOther, direction);
+        const nextStation =
+          nextTile >= 0 ? scene.stations.get(String(nextTile)) : undefined;
+        const nextOtherStation =
+          nextOther >= 0 ? scene.stations.get(String(nextOther)) : undefined;
+        if (
+          nextStation?.kind !== "rail" ||
+          nextStation.owner !== station.owner ||
+          nextOtherStation?.kind !== "rail" ||
+          nextOtherStation.owner !== station.owner
+        ) {
+          break;
+        }
+        const next = platformAt(scene, size, nextTile);
+        const nextSide = platformPairSide(scene, size, nextTile, alongX);
+        const nextMask =
+          sidesOf(scene.network.track[nextTile]) |
+          sidesOf(scene.network.track[nextOther]);
+        if (
+          !next.before ||
+          next.alongX !== alongX ||
+          nextSide !== side ||
+          nextMask & across
+        ) {
+          break;
+        }
+        endTile = nextTile;
+        currentTile = nextTile;
+        currentOther = nextOther;
+        continues = next.after;
+      }
+      drawIslandPlatform(
+        ctx,
+        tile % size,
+        Math.floor(tile / size),
+        endTile % size,
+        Math.floor(endTile / size),
+        alongX,
+        side
+      );
+    }
     // The ground in front of a hangar is part of its airport
     for (const [tile, depot] of scene.network.depots) {
       if (depot.kind === "air") {
@@ -2070,9 +2141,20 @@ export class Renderer {
       }
       if (kind === "rail") {
         const { alongX, before, after } = platformAt(scene, size, tile);
+        const pair = platformPairSide(scene, size, tile, alongX);
         dynamics.push({
           depth: x + y + 0.55,
-          draw: () => drawPlatform(ctx, x, y, alongX, before, after, color),
+          draw: () =>
+            drawPlatform(
+              ctx,
+              x,
+              y,
+              alongX,
+              before,
+              after,
+              color,
+              pair === null ? null : opposite(pair)
+            ),
         });
         continue;
       }
@@ -2121,11 +2203,16 @@ export class Renderer {
         if (!bridge) {
           continue;
         }
-        const deck = tileX + tileY + BRIDGE_DEPTH;
+        const bridgeDepth = tileX + tileY + BRIDGE_DEPTH;
         if (bridgeLift(network, kind, atX, atY, dx, dy) !== null) {
-          onBridge = Math.max(onBridge, deck + 0.005);
+          // Keep depth continuous along a bridge so carriages on the same
+          // tile don't tie and draw over one another.
+          onBridge = Math.max(
+            onBridge,
+            atX + atY + BRIDGE_DEPTH + 0.005
+          );
         } else if (bridge.low === undefined) {
-          depth = Math.min(depth, deck - 0.01);
+          depth = Math.min(depth, bridgeDepth - 0.01);
         }
       }
       return onBridge >= 0 ? onBridge : depth;
@@ -2948,6 +3035,78 @@ function platformAt(scene: Scene, size: number, tile: number) {
   };
 }
 
+// The side of a station tile with another parallel platform of the same
+// station, if it has one.
+function platformPairSide(
+  scene: Scene,
+  size: number,
+  tile: number,
+  alongX: boolean
+) {
+  const owner = scene.stations.get(String(tile))?.owner;
+  if (owner === undefined) {
+    return null;
+  }
+  for (const side of alongX ? [NORTH, SOUTH] : [EAST, WEST]) {
+    const other = neighbor(size, tile, side);
+    const station = other >= 0 ? scene.stations.get(String(other)) : undefined;
+    if (station?.kind !== "rail" || station.owner !== owner) {
+      continue;
+    }
+    const mask = sidesOf(scene.network.track[other]);
+    const otherAlongX = mask === 0 || (mask & (EAST | WEST)) !== 0;
+    if (otherAlongX === alongX) {
+      return side;
+    }
+  }
+  return null;
+}
+
+// A low island platform in the gap between two parallel tracks
+function drawIslandPlatform(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  endX: number,
+  endY: number,
+  alongX: boolean,
+  side: number
+) {
+  const from = 0.2;
+  const to = 0.8;
+  if (alongX) {
+    const boundary = side === SOUTH ? y + 1 : y;
+    box(
+      ctx,
+      0,
+      0,
+      x + from,
+      boundary - 0.06,
+      endX + to,
+      boundary + 0.06,
+      0,
+      2.5,
+      "#b7b0a3",
+      "#d8d1c4"
+    );
+  } else {
+    const boundary = side === EAST ? x + 1 : x;
+    box(
+      ctx,
+      0,
+      0,
+      boundary - 0.06,
+      y + from,
+      boundary + 0.06,
+      endY + to,
+      0,
+      2.5,
+      "#b7b0a3",
+      "#d8d1c4"
+    );
+  }
+}
+
 function drawRoadStop(
   ctx: Ctx,
   x: number,
@@ -2987,9 +3146,8 @@ function drawRoadStop(
 }
 
 // One tile of a train station: a building along the back of the platform,
-// under a roof in the company's color. Where the platform goes on over the
-// next tile, the building runs up to the edge of this one, so that a long
-// station is one long building.
+// under a roof in the company's color. A joined parallel platform moves
+// that building to the outside edge.
 function drawPlatform(
   ctx: Ctx,
   x: number,
@@ -2997,63 +3155,72 @@ function drawPlatform(
   alongX: boolean,
   before: boolean,
   after: boolean,
-  color: string
+  color: string,
+  outside: number | null
 ) {
   const roof = shade(color, 0.8);
   const from = (gap: number) => (before ? 0 : gap);
   const to = (gap: number) => (after ? 1 : 1 - gap);
   if (alongX) {
+    const south = outside === SOUTH;
+    const wallHeight = south ? 6 : 12;
     box(
       ctx,
       0,
       0,
       x + from(0.08),
-      y + 0.03,
+      y + (south ? 0.78 : 0.03),
       x + to(0.08),
-      y + 0.22,
+      y + (south ? 0.97 : 0.22),
       0,
-      12,
+      wallHeight,
       "#efe6d6",
-      roof
+      south ? "#efe6d6" : roof
     );
-    box(
-      ctx,
-      0,
-      0,
-      x + from(0.04),
-      y + 0.01,
-      x + to(0.04),
-      y + 0.3,
-      12,
-      14,
-      color
-    );
+    if (!south) {
+      box(
+        ctx,
+        0,
+        0,
+        x + from(0.04),
+        y + 0.01,
+        x + to(0.04),
+        y + 0.3,
+        wallHeight,
+        wallHeight + 2,
+        color
+      );
+    }
   } else {
+    const east = outside === EAST;
+    const wallHeight = east ? 6 : 12;
     box(
       ctx,
       0,
       0,
-      x + 0.03,
+      x + (east ? 0.78 : 0.03),
       y + from(0.08),
-      x + 0.22,
+      x + (east ? 0.97 : 0.22),
       y + to(0.08),
       0,
-      12,
+      wallHeight,
       "#efe6d6",
-      roof
+      east ? "#efe6d6" : roof
     );
-    box(
-      ctx,
-      0,
-      0,
-      x + 0.01,
-      y + from(0.04),
-      x + 0.3,
-      y + to(0.04),
-      12,
-      14,
-      color
-    );
+    if (!east) {
+      box(
+        ctx,
+        0,
+        0,
+        x + 0.01,
+        y + from(0.04),
+        x + 0.3,
+        y + to(0.04),
+        wallHeight,
+        wallHeight + 2,
+        color
+      );
+    }
   }
 }
 

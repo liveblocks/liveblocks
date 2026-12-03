@@ -129,7 +129,7 @@ export const TOWN_MAX_STATIONS = 4;
 // How far from its center a town can grow, in every direction, and how
 // close a station has to be to make it grow
 export const TOWN_RADIUS = 12;
-export const MAX_VEHICLES_PER_COMPANY = 30;
+export const MAX_VEHICLES_PER_COMPANY = 300;
 
 // How every company is doing is written down this often, for the graphs in
 // the statistics window, and kept for this many times: an hour of play

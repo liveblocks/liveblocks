@@ -206,9 +206,8 @@ function serving(world: World, tiles: number | readonly number[]) {
         .join(" · ");
 }
 
-// The tools that lay track, and what they lay it for. A right-click with
-// one of them takes a piece away again: that first, on a tile where a road
-// and a railway cross.
+// The tools that lay track, and what they lay it for. A right-click takes
+// away one of the company's pieces, or a town street with the road tool.
 const TRACK_TOOLS: { [tool in Tool]?: Transport } = {
   road: "road",
   rail: "rail",
@@ -552,7 +551,11 @@ function Board() {
       const { company: id } = self.presence;
       return id === null
         ? NO_COMPANY
-        : bulldoze(storage, world, id, [tile], { own: true, prefer });
+        : bulldoze(storage, world, id, [tile], {
+            own: true,
+            prefer,
+            removeTownRoad: prefer === "road",
+          });
     },
     [world]
   );

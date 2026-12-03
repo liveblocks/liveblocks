@@ -257,8 +257,8 @@ function spend(root: Root, companyId: string, amount: number) {
 }
 
 // Returns why a road, railway or canal can't go on a tile, or null if it
-// can. Roads and railways can be built across a canal, and a canal can be
-// dug under them: either way, the crossing becomes a bridge.
+// can. Roads and railways cross water on bridges, and a canal can be dug
+// under an existing road only where that road is already on a bridge.
 export function trackProblem(
   world: World,
   view: TileView,
@@ -269,6 +269,20 @@ export function trackProblem(
   const bridge = view.bridge(tile);
   if (bridge?.low !== undefined && bridge.kind !== kind) {
     return "There's a bridge in the way";
+  }
+  if (
+    kind !== "canal" &&
+    view.isWater(tile) &&
+    (bridge?.kind !== kind || bridge.low !== undefined)
+  ) {
+    return "Water is crossed with a bridge";
+  }
+  if (
+    kind === "canal" &&
+    view.hasRoad(tile) &&
+    bridge?.kind !== "road"
+  ) {
+    return "Build a road bridge before digging a canal under a road";
   }
   if (hasTrack(view, kind, tile)) {
     return null;
@@ -282,9 +296,6 @@ export function trackProblem(
   const station = view.stationKind(tile);
   if (station && station !== kind) {
     return "There's a station in the way";
-  }
-  if (kind !== "canal" && world.terrain[tile] === WATER) {
-    return "Water is crossed with a bridge";
   }
   return null;
 }
@@ -1392,14 +1403,19 @@ function removeRail(root: Root, size: number, tile: number) {
 // streets for a price. On one tile, one thing is removed at a time: a
 // signal or a station first, then the track it was on, and a bridge before
 // the canal under it. On more than one, everything of the company's goes.
-// With `own`, what a town built is left alone, so nothing costs money, and
-// with `prefer`, a road, railway or canal of that kind goes before another.
+// With `own`, what a town built is left alone, so nothing costs money,
+// except a town road when `removeTownRoad` is set. With `prefer`, a road,
+// railway or canal of that kind goes before another.
 export function bulldoze(
   root: Root,
   world: World,
   companyId: string,
   tiles: number[],
-  { own = false, prefer }: { own?: boolean; prefer?: Transport } = {}
+  {
+    own = false,
+    prefer,
+    removeTownRoad = false,
+  }: { own?: boolean; prefer?: Transport; removeTownRoad?: boolean } = {}
 ): ActionResult {
   const { size } = world;
   const roads = root.get("roads");
@@ -1563,7 +1579,7 @@ export function bulldoze(
       removed++;
       return true;
     } else if (
-      townToo &&
+      (townToo || removeTownRoad) &&
       hasLooseStreet(world, view, tile) &&
       (roads.get(key) ?? companyId) === companyId
     ) {

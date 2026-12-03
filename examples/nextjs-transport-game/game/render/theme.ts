@@ -95,7 +95,7 @@ export const THEMES: Theme[] = [
     name: "Pixel",
     description:
       "Chunky pixels and fewer colors, like a game from the nineties",
-    pixel: 2,
+    pixel: 1.5,
   },
   {
     ...PLAIN,

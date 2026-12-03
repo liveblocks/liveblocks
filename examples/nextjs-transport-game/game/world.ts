@@ -233,7 +233,7 @@ export type World = {
   // Streets that belong to towns. Anyone can drive on them.
   townRoads: Uint8Array;
   // Tile → the bridge that a town built there, to take a street over a
-  // railway: see `growWorld`. A map has none to start with.
+  // railway or a canal: see `growWorld`. A map has none to start with.
   townBridges: ReadonlyMap<number, BridgeData>;
   // Index into `houses` / `industries`, or -1
   houseAt: Int16Array;

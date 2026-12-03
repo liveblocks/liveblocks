@@ -465,14 +465,13 @@ export type Built = {
   demolished: ReadonlySet<number>;
 };
 
-// A town lays no street on a railway: where one of its streets comes to a
-// railway, it builds a bridge over it, once it has a street on the other
-// side too. `crossings` are the railway tiles that a street of a town would
-// be on, and `townRoads` the streets that there are. Like a bridge of a
-// company, one runs straight from a ramp to a ramp, which both stand on a
-// straight piece of street: no bridge starts at a corner. Where a company
-// laid a road across its railway there is a level crossing, which is left
-// alone.
+// A town lays no street on a railway or canal: where one of its streets
+// crosses either, it builds a bridge once it has a street on the other side
+// too. `crossings` are the tiles the town road would pass over, and
+// `townRoads` the streets on the ground. Like a company bridge, one runs
+// straight from a ramp to a ramp, each on a straight piece of street. Where
+// a company laid a road across its railway there is a level crossing, which
+// is left alone.
 function townBridges(
   world: World,
   townRoads: Uint8Array,
@@ -614,6 +613,19 @@ export function growWorld(
     );
   };
 
+  // A canal may have been dug under a street that was already there. Towns
+  // bridge the crossing where they can, and don't leave a street on the
+  // water where they can't.
+  for (const tile of built.canals) {
+    if (
+      townRoads[tile] === 1 &&
+      !alongCanal(tile) &&
+      !built.demolished.has(tile)
+    ) {
+      crossings.add(tile);
+    }
+  }
+
   world.towns.forEach((_, town) => {
     const wanted = Math.floor(steps[town] ?? 0);
     if (wanted <= 0) {
@@ -625,12 +637,17 @@ export function growWorld(
       const step = plan[index];
       const { kind, tile } = step;
       if (kind === "street") {
-        // A town lays no street across a railway: it goes over it on a
-        // bridge. Where a railway was laid across a street, the road under
-        // it is the company's.
         if (alongCanal(tile)) {
           continue;
         }
+        if (built.canals.has(tile)) {
+          if (!built.demolished.has(tile)) {
+            crossings.add(tile);
+          }
+          continue;
+        }
+        // Where a railway was laid across a street, the road under it is
+        // the company's. Otherwise the town takes its street over the rail.
         if (isCrossing(tile)) {
           crossings.add(tile);
         } else if (
@@ -690,10 +707,17 @@ export function growWorld(
 
   fitPlaces(houses, towns);
 
+  const bridges = townBridges(world, townRoads, crossings, built);
+  // Bridge decks take the place of ground roads on canal tiles. If no
+  // bridge could be built, the town leaves the tile clear.
+  for (const tile of built.canals) {
+    townRoads[tile] = 0;
+  }
+
   return {
     ...world,
     townRoads,
-    townBridges: townBridges(world, townRoads, crossings, built),
+    townBridges: bridges,
     trees,
     fields,
     houseAt,
