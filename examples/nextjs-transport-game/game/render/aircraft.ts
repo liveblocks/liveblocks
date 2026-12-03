@@ -1,3 +1,4 @@
+import { AIRPORT_WIDTH } from "../constants";
 import type { Ctx, Point3, Ring } from "./shapes";
 import {
   GLASS,
@@ -618,16 +619,27 @@ function runwayGround(
 
   quad(ctx, 0, 0, [at(0, 0, 0), at(1, 0, 0), at(1, 1, 0), at(0, 1, 0)], TARMAC);
 
-  for (let t = 0.22; t <= 0.78; t += 0.14) {
+  const dashStep = 0.14;
+  const dashLen = 0.07;
+  const markNarrow = 0.48;
+  const markWide = 0.52;
+  for (let along = 0; along < AIRPORT_WIDTH; along += dashStep) {
+    const start = along - column;
+    const end = start + dashLen;
+    const t0 = Math.max(0, start);
+    const t1 = Math.min(1, end);
+    if (t1 <= t0) {
+      continue;
+    }
     quad(
       ctx,
       0,
       0,
       [
-        at(t, 0.48, 0.02),
-        at(t + 0.07, 0.48, 0.02),
-        at(t + 0.07, 0.52, 0.02),
-        at(t, 0.52, 0.02),
+        at(t0, markNarrow, 0.02),
+        at(t1, markNarrow, 0.02),
+        at(t1, markWide, 0.02),
+        at(t0, markWide, 0.02),
       ],
       RUNWAY_MARK
     );
@@ -657,15 +669,17 @@ function runwayGround(
     stripe(0.92, 0.98);
   }
 
+  const markA0 = column === 0 ? 0.01 : 0;
+  const markA1 = column === AIRPORT_WIDTH - 1 ? 0.99 : 1;
   quad(
     ctx,
     0,
     0,
     [
-      at(0.01, 0.02, 0.02),
-      at(0.99, 0.02, 0.02),
-      at(0.99, 0.05, 0.02),
-      at(0.01, 0.05, 0.02),
+      at(markA0, 0.02, 0.02),
+      at(markA1, 0.02, 0.02),
+      at(markA1, 0.05, 0.02),
+      at(markA0, 0.05, 0.02),
     ],
     RUNWAY_MARK
   );
@@ -674,10 +688,10 @@ function runwayGround(
     0,
     0,
     [
-      at(0.01, 0.95, 0.02),
-      at(0.99, 0.95, 0.02),
-      at(0.99, 0.98, 0.02),
-      at(0.01, 0.98, 0.02),
+      at(markA0, 0.95, 0.02),
+      at(markA1, 0.95, 0.02),
+      at(markA1, 0.98, 0.02),
+      at(markA0, 0.98, 0.02),
     ],
     RUNWAY_MARK
   );
