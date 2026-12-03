@@ -408,16 +408,29 @@ function trunk(
   );
 }
 
-// The trunk of a tree with a round crown: as round as the crown
+// The trunk of a tree with a round crown: as round as the crown, and thin.
+// A birch has dark marks on its bark.
 function stem(
   ctx: Ctx,
   x: number,
   y: number,
   height: number,
   scale: number,
-  color = BARK
+  color = BARK,
+  marks = false
 ) {
-  cylinder(ctx, x, y, 0, 0, out(1.2 * scale), 0, height * scale, color, color);
+  cylinder(ctx, x, y, 0, 0, out(0.85 * scale), 0, height * scale, color, color);
+  if (marks) {
+    ctx.fillStyle = ink("#3a3a3a");
+    for (const mark of [1.2, 2.9, 4.4]) {
+      ctx.fillRect(
+        x - 0.75 * scale,
+        y - mark * scale,
+        (mark === 2.9 ? 1.5 : 1) * scale,
+        0.55 * scale
+      );
+    }
+  }
 }
 
 // The crown of a tree: a smooth ball, `wide` pixels from its middle to its
@@ -523,27 +536,27 @@ function solidTree(
     case "round":
     case "roundAutumn":
       stem(ctx, x, y, 6, scale);
-      crown(ctx, x, y, 10.5, 6.5, 6.5, scale, color);
+      crown(ctx, x, y, 10.2, 7, 7, scale, color);
       return true;
     case "roundSnowCap":
       stem(ctx, x, y, 6, scale);
-      crown(ctx, x, y, 10.5, 6.5, 6.5, scale, color, SNOW);
+      crown(ctx, x, y, 10.2, 7, 7, scale, color, SNOW);
       return true;
     case "roundDark":
       stem(ctx, x, y, 6, scale);
-      crown(ctx, x, y, 10.5, 6.8, 6.8, scale, color);
+      crown(ctx, x, y, 10.4, 7.2, 7.2, scale, color);
       return true;
     case "emergent":
       stem(ctx, x, y, 15, scale);
       crown(ctx, x, y, 20, 7.5, 7.5, scale, color);
       return true;
     case "birch":
-      stem(ctx, x, y, 8, scale, "#e8e4dc");
-      crown(ctx, x, y, 12, 4.4, 6, scale, color);
+      stem(ctx, x, y, 8, scale, "#ece8e0", true);
+      crown(ctx, x, y, 12.2, 4.7, 6.4, scale, color);
       return true;
     case "poplar":
-      stem(ctx, x, y, 6, scale);
-      crown(ctx, x, y, 12.5, 3.9, 8, scale, color);
+      stem(ctx, x, y, 5, scale);
+      crown(ctx, x, y, 12, 4, 9, scale, color);
       return true;
     case "bush":
       crown(ctx, x, y, 3.6, 5, 4.2, scale, color);

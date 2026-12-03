@@ -1124,6 +1124,35 @@ export function turned(
   }
 }
 
+// What the sun adds to the color of leaves, and what the shade does: leaves
+// in the sun are yellower, not only paler, and leaves in the shade are bluer
+const SUNLIT = [255, 242, 160];
+const SHADED = [18, 44, 78];
+
+// The color of something leafy where it is this light: 1 is its own color
+function leafy(color: string, light: number) {
+  const value = parseInt(color.slice(1), 16);
+  const [toward, amount] =
+    light > 1 ? [SUNLIT, (light - 1) * 1.5] : [SHADED, 1 - light];
+  const channels = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map(
+    (channel, index) =>
+      Math.round(channel + (toward[index] - channel) * Math.min(1, amount))
+  );
+  return `#${channels
+    .map((channel) => channel.toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
+// How light a ball is from where the sun is on it to the far side
+const BALL_LIGHT: readonly (readonly [at: number, light: number])[] = [
+  [0, 1.24],
+  [0.2, 1.14],
+  [0.4, 1.02],
+  [0.58, 0.86],
+  [0.78, 0.72],
+  [1, 0.62],
+];
+
 // A smooth ball, like the crown of a tree, or one that is taller or flatter
 // than it is wide. Its middle is `z` pixels above (x, y) on the screen, and
 // it looks `wide` pixels from its middle to its side and `tall` pixels from
@@ -1163,20 +1192,23 @@ export function ball(
     return;
   }
   const middle = y - z;
-  const light = (paint: string) => {
-    // Drawn as a circle that is squeezed to the shape of the ball
+  const light = (paint: string, sunny = true) => {
+    // Drawn as a circle that is squeezed to the shape of the ball. The sun
+    // is on it up and to the left, and the far side is that far away.
     const glow = ctx.createRadialGradient(
-      -0.38 * wide,
-      -0.42 * wide,
-      0.05 * wide,
-      -0.38 * wide,
-      -0.42 * wide,
-      1.62 * wide
+      -0.36 * wide,
+      -0.44 * wide,
+      0,
+      -0.36 * wide,
+      -0.44 * wide,
+      1.58 * wide
     );
-    glow.addColorStop(0, ink(shade(paint, 1.06)));
-    glow.addColorStop(0.35, ink(shade(paint, 0.94)));
-    glow.addColorStop(0.7, ink(shade(paint, 0.78)));
-    glow.addColorStop(1, ink(shade(paint, 0.6)));
+    for (const [at, amount] of BALL_LIGHT) {
+      glow.addColorStop(
+        at,
+        ink(leafy(paint, sunny ? amount : Math.min(1, amount)))
+      );
+    }
     return glow;
   };
   ctx.save();
@@ -1195,7 +1227,8 @@ export function ball(
     ctx.beginPath();
     ctx.rect(-wide, -wide, wide * 2, wide + at);
     ctx.ellipse(0, at, ring, ((ring / 2) * wide) / tall, 0, 0, Math.PI);
-    ctx.fillStyle = light(cap);
+    // Snow, which the sun doesn't turn yellow
+    ctx.fillStyle = light(cap, false);
     ctx.fill();
     ctx.restore();
   }
