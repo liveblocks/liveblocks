@@ -55,7 +55,7 @@ export const CLIMATES: Record<
       "oil_wells",
     ],
     farms: ["farm"],
-    farmland: 8,
+    farmland: 5,
     dry: false,
   },
   // Each of the other climates has industries of its own, next to one or
@@ -77,7 +77,7 @@ export const CLIMATES: Record<
       "ice_quarry",
     ],
     farms: [],
-    farmland: 4,
+    farmland: 2,
     dry: false,
   },
   desert: {
@@ -97,7 +97,7 @@ export const CLIMATES: Record<
       "water_supply",
     ],
     farms: ["water_supply"],
-    farmland: 5,
+    farmland: 2,
     dry: true,
   },
   jungle: {
@@ -117,7 +117,7 @@ export const CLIMATES: Record<
       "gem_mine",
     ],
     farms: ["rubber_plantation", "cocoa_farm", "plantation"],
-    farmland: 4,
+    farmland: 2,
     dry: false,
   },
 };

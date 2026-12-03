@@ -737,9 +737,8 @@ function addSignalArrow(
 type TerrainChunk = {
   // Every tile of the same color, as one shape
   ground: { color: string; path: Path2D }[];
-  // What grows in the fields, in rows, and the hedges around them
+  // The rows of crops in the fields
   rows: { color: string; path: Path2D }[];
-  hedges: Path2D;
   grid: Path2D;
   ripples: Path2D;
   // The part of the map it covers, in world coordinates
@@ -750,11 +749,9 @@ type TerrainChunk = {
 };
 
 const TERRAIN_CHUNK = 16;
-// How many rows of a crop there are on a tile, and how wide a row and a
-// hedge are
-const CROP_ROWS = 3;
-const CROP_ROW_WIDTH = 1.5;
-const HEDGE_WIDTH = 1.6;
+// Furrows on a field tile are very faint and thin
+const CROP_ROW_WIDTH = 0.45;
+const CROP_ROW_ALPHA = 0.11;
 // From far away the ground is drawn from a picture of the whole map, which
 // is no wider than this
 const FAR_PICTURE_WIDTH = 4096;
@@ -779,7 +776,6 @@ function buildTerrainChunk(world: World, x0: number, y0: number): TerrainChunk {
   const look = LOOKS[world.climate];
   const ground = new Map<string, Path2D>();
   const rows = new Map<string, Path2D>();
-  const hedges = new Path2D();
   const grid = new Path2D();
   const ripples = new Path2D();
   const pathOf = (paths: Map<string, Path2D>, color: string) => {
@@ -790,9 +786,6 @@ function buildTerrainChunk(world: World, x0: number, y0: number): TerrainChunk {
     }
     return path;
   };
-  const fieldAt = (x: number, y: number) =>
-    x >= 0 && y >= 0 && x < size && y < size ? world.fields[y * size + x] : 0;
-
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
       const tile = y * size + x;
@@ -831,30 +824,31 @@ function buildTerrainChunk(world: World, x0: number, y0: number): TerrainChunk {
       path.closePath();
 
       if (crop) {
-        const lines = pathOf(rows, crop.rows);
-        const [ax, ay] = rowsNorthSouth(field) ? [-1, 1] : [1, 1];
-        for (let row = 0; row < CROP_ROWS; row++) {
-          const across = (row + 0.5) / CROP_ROWS;
-          const sx = px - ax * across * HALF_W;
-          const sy = py + ay * across * HALF_H;
-          lines.moveTo(sx, sy);
-          lines.lineTo(sx + ax * HALF_W, sy + ay * HALF_H);
-        }
-        // A hedge runs along every side where the next tile is another
-        // field, or isn't one. Between two fields, the first draws it.
-        const sides = [
-          [x, y - 1, px, py, px + HALF_W, py + HALF_H],
-          [x - 1, y, px, py, px - HALF_W, py + HALF_H],
-          [x + 1, y, px + HALF_W, py + HALF_H, px, py + TILE_H],
-          [x, y + 1, px - HALF_W, py + HALF_H, px, py + TILE_H],
-        ];
-        sides.forEach(([nx, ny, fromX, fromY, toX, toY], side) => {
-          const next = fieldAt(nx, ny);
-          if (next !== field && (next === 0 || side >= 2)) {
-            hedges.moveTo(fromX, fromY);
-            hedges.lineTo(toX, toY);
+        const h = hashInt(tile + world.seed);
+        // Most tiles have no furrows at all; the rest have one or two,
+        // spaced unevenly.
+        if (h % 3 !== 0) {
+          const lines = pathOf(rows, crop.soil);
+          const [ax, ay] = rowsNorthSouth(field) ? [-1, 1] : [1, 1];
+          const count = 1 + (h % 2);
+          let t = ((h >> 3) % 11) / 36;
+          for (let row = 0; row < count; row++) {
+            const step =
+              (1.4 + ((h >> (row * 5 + 6)) & 15) / 9) / (6 + count * 2.6);
+            t += step;
+            if (t > 0.9) {
+              break;
+            }
+            const across = t - step * 0.42;
+            if (across < 0.08 || across > 0.92) {
+              continue;
+            }
+            const sx = px - ax * across * HALF_W;
+            const sy = py + ay * across * HALF_H;
+            lines.moveTo(sx, sy);
+            lines.lineTo(sx + ax * HALF_W, sy + ay * HALF_H);
           }
-        });
+        }
       }
 
       // A faint grid helps with lining things up
@@ -867,7 +861,6 @@ function buildTerrainChunk(world: World, x0: number, y0: number): TerrainChunk {
   return {
     ground: [...ground].map(([color, path]) => ({ color, path })),
     rows: [...rows].map(([color, path]) => ({ color, path })),
-    hedges,
     grid,
     ripples,
     left: worldX(x0, y1) - 1,
@@ -988,7 +981,6 @@ export class Renderer {
       if (fields[tile] === before[tile]) {
         continue;
       }
-      // The hedges of the tiles next to it change too
       const x = tile % size;
       const y = Math.floor(tile / size);
       for (const [dx, dy] of Object.values(EDGE_OFFSETS)) {
@@ -1590,19 +1582,16 @@ export class Renderer {
         ctx.fill(path);
       }
     }
-    // From far away the rows run into each other, as they do
-    ctx.lineWidth = CROP_ROW_WIDTH;
+    ctx.save();
+    ctx.globalAlpha = CROP_ROW_ALPHA;
+    ctx.lineWidth = Math.max(CROP_ROW_WIDTH, 0.5 / zoom);
     for (const chunk of visible) {
       for (const { color, path } of chunk.rows) {
         ctx.strokeStyle = ink(color);
         ctx.stroke(path);
       }
     }
-    ctx.lineWidth = Math.max(HEDGE_WIDTH, 1 / zoom);
-    ctx.strokeStyle = ink(LOOKS[this.world.climate].hedge);
-    for (const chunk of visible) {
-      ctx.stroke(chunk.hedges);
-    }
+    ctx.restore();
     // Both stay one pixel wide on screen. They go on top of all the ground,
     // as tiles are drawn a little over their edges.
     ctx.lineWidth = 1 / zoom;

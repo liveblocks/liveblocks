@@ -18,9 +18,9 @@ export function rowsNorthSouth(field: number) {
 }
 
 // The share of the plots of a farm that are left as they were
-const FALLOW = 0.1;
+const FALLOW = 0.2;
 // Farms that aren't around an industry are at least this far apart
-const FARM_GAP = 9;
+const FARM_GAP = 12;
 
 type Land = {
   seed: number;
@@ -59,17 +59,17 @@ export function layFields({
     let crop = Math.floor(rng() * CROPS);
     let a = -reach - Math.floor(rng() * 2);
     while (a <= reach) {
-      const wide = 2 + Math.floor(rng() * 2);
-      let b = -reach - Math.floor(rng() * 3);
+      const wide = 2;
+      let b = -reach - Math.floor(rng() * 2);
       while (b <= reach) {
-        const long = 2 + Math.floor(rng() * 3);
+        const long = 2;
         // Never the same crop as the plot before it in the strip
         crop = (crop + 1 + Math.floor(rng() * (CROPS - 1))) % CROPS;
         const field = 1 + crop + (rng() < 0.5 ? CROPS : 0);
         const far = Math.hypot(a + wide / 2, b + long / 2);
         const fallow = rng() < FALLOW;
         // The edge of the farm is ragged
-        if (!fallow && far <= reach * (0.7 + rng() * 0.5)) {
+        if (!fallow && far <= reach * (0.62 + rng() * 0.38)) {
           const tiles: number[] = [];
           for (let i = 0; i < wide; i++) {
             for (let j = 0; j < long; j++) {
@@ -102,7 +102,7 @@ export function layFields({
   };
 
   for (const { x, y } of farms) {
-    farm(x, y, 4 + Math.floor(rng() * 3));
+    farm(x, y, 3 + Math.floor(rng() * 2));
   }
 
   const wanted = Math.round(CLIMATES[climate].farmland * scale);
@@ -114,7 +114,7 @@ export function layFields({
       site(x, y) &&
       middles.every((other) => Math.hypot(other.x - x, other.y - y) >= FARM_GAP)
     ) {
-      farm(x, y, 2 + Math.floor(rng() * 3));
+      farm(x, y, 2 + Math.floor(rng() * 2));
       made++;
     }
   }
