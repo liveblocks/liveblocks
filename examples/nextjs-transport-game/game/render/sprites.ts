@@ -3085,10 +3085,6 @@ function lattice(
   z1: number,
   color: string
 ) {
-  if (z0 === 0) {
-    const { px, py } = spot(ox, oy, cx, cy);
-    groundShadow(ctx, px, py, base * 3 * HALF_W);
-  }
   const SIGNS = [
     [-1, -1],
     [1, -1],
@@ -3564,12 +3560,7 @@ const INDUSTRY_ARTISTS: Record<
       [1.45, 0.62],
       [0.62, 1.42],
     ];
-    // What was spilled, and the pipes from the wells to the tank
-    for (const [x, y] of wells) {
-      const { px, py } = spot(ox, oy, x + 0.08, y + 0.08);
-      oval(ctx, px, py, 11, 5.5, "#8f8468");
-      oval(ctx, px + 1.5, py + 0.5, 5, 2.5, "#6f6753");
-    }
+    // The pipes from the wells to the tank
     for (const [x, y] of wells) {
       strut(ctx, ox, oy, [x, y, 1], [x, 1.2, 1], 1.4, "#6f757c");
       strut(ctx, ox, oy, [x, 1.2, 1], [1.3, 1.2, 1], 1.4, "#6f757c");

@@ -2123,5 +2123,8 @@ function describe({
   if (world.terrain[hover] === WATER) {
     return "Water · Ships sail on it from dock to dock, and roads and railways cross it on bridges";
   }
+  if (world.fields[hover] > 0) {
+    return "Farmland";
+  }
   return world.trees[hover] > 0 ? "Woodland" : "Open land";
 }

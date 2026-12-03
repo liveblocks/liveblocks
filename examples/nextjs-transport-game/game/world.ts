@@ -19,6 +19,7 @@ import {
   SIGHTS,
   STADIUM,
 } from "./constants";
+import { layFields } from "./fields";
 import { createRng, hashInt, type Rng } from "./rng";
 import type { BridgeData, Cargo } from "./types";
 
@@ -227,6 +228,8 @@ export type World = {
   shade: Uint8Array;
   // Number of trees on each tile
   trees: Uint8Array;
+  // What is grown on each tile that is part of a field: see `fields.ts`
+  fields: Uint8Array;
   // Streets that belong to towns. Anyone can drive on them.
   townRoads: Uint8Array;
   // Tile → the bridge that a town built there, to take a street over a
@@ -795,6 +798,50 @@ export function generateWorld(
     }
   }
 
+  // Farmland, which keeps a little away from the towns as they are now.
+  // They grow over it.
+  const town = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    if (townRoads[i] || houseAt[i] >= 0) {
+      const x = i % size;
+      const y = Math.floor(i / size);
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (inBounds(x + dx, y + dy)) {
+            town[i + dy * size + dx] = 1;
+          }
+        }
+      }
+    }
+  }
+  const wet = (x: number, y: number) =>
+    inBounds(x, y) && terrain[y * size + x] === WATER;
+  const fields = layFields({
+    seed,
+    size,
+    climate,
+    scale,
+    farms: industries
+      .filter((industry) => country.farms.includes(industry.type))
+      .map(({ x, y }) => ({ x: x + 1, y: y + 1 })),
+    open: (tile) =>
+      terrain[tile] === GRASS && !town[tile] && industryAt[tile] < 0,
+    site: (x, y) => {
+      const tile = y * size + x;
+      const watered =
+        !country.dry ||
+        [-3, -2, -1, 0, 1, 2, 3].some((d) => wet(x + d, y) || wet(x, y + d));
+      return (
+        terrain[tile] === GRASS && trees[tile] === 0 && !town[tile] && watered
+      );
+    },
+  });
+  for (let i = 0; i < count; i++) {
+    if (fields[i]) {
+      trees[i] = 0;
+    }
+  }
+
   return {
     seed,
     generator,
@@ -804,6 +851,7 @@ export function generateWorld(
     terrain,
     shade,
     trees,
+    fields,
     townRoads,
     townBridges: new Map(),
     houseAt,
