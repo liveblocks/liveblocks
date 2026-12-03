@@ -17,6 +17,9 @@ export function rowsNorthSouth(field: number) {
   return field > CROPS;
 }
 
+// Set to true when the crop row artwork is ready to ship again.
+const FARMLAND_ENABLED = false;
+
 // The share of the plots of a farm that are left as they were
 const FALLOW = 0.2;
 // Farms that aren't around an industry are at least this far apart
@@ -46,6 +49,9 @@ export function layFields({
   site,
 }: Land) {
   const fields = new Uint8Array(size * size);
+  if (!FARMLAND_ENABLED) {
+    return fields;
+  }
   // Fields have their own dice, so that the rest of the map is the same as
   // it was before there were any
   const rng = createRng(hashInt(seed * 71 + 389));
