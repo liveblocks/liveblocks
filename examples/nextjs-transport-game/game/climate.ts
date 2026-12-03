@@ -30,6 +30,12 @@ export const CLIMATES: Record<
     // kind that is listed twice is on the map twice as often.
     consumers: IndustryType[];
     producers: IndustryType[];
+    // Farmland: there are fields around every industry in `farms`, and
+    // around `farmland` other places on the smallest map. Where it is
+    // `dry`, those places are by the water.
+    farms: IndustryType[];
+    farmland: number;
+    dry: boolean;
   }
 > = {
   normal: {
@@ -48,6 +54,9 @@ export const CLIMATES: Record<
       "farm",
       "oil_wells",
     ],
+    farms: ["farm"],
+    farmland: 8,
+    dry: false,
   },
   // Each of the other climates has industries of its own, next to one or
   // two that are found elsewhere too
@@ -67,6 +76,9 @@ export const CLIMATES: Record<
       "fishing_camp",
       "ice_quarry",
     ],
+    farms: [],
+    farmland: 4,
+    dry: false,
   },
   desert: {
     label: "Desert",
@@ -84,6 +96,9 @@ export const CLIMATES: Record<
       "sand_pit",
       "water_supply",
     ],
+    farms: ["water_supply"],
+    farmland: 5,
+    dry: true,
   },
   jungle: {
     label: "Jungle",
@@ -101,6 +116,9 @@ export const CLIMATES: Record<
       "plantation",
       "gem_mine",
     ],
+    farms: ["rubber_plantation", "cocoa_farm", "plantation"],
+    farmland: 4,
+    dry: false,
   },
 };
 

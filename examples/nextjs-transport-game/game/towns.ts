@@ -561,6 +561,7 @@ export function growWorld(
     townRoads[tile] = 0;
   }
   const trees = world.trees.slice();
+  const fields = world.fields.slice();
   const tiers = new Int8Array(size * size).fill(-1);
   const townOf = new Uint8Array(size * size);
   // The railway tiles that a street would be on, if a town laid streets on
@@ -639,12 +640,14 @@ export function growWorld(
         ) {
           townRoads[tile] = 1;
           trees[tile] = 0;
+          fields[tile] = 0;
         }
       } else if (kind === "house") {
         if (!built.tracks.has(tile) && !built.demolished.has(tile)) {
           tiers[tile] = 0;
           townOf[tile] = town;
           trees[tile] = 0;
+          fields[tile] = 0;
         }
       } else if (kind === "place") {
         const tiles = buildingTiles(size, tile, step.variant);
@@ -656,6 +659,7 @@ export function growWorld(
           for (const covered of tiles) {
             tiers[covered] = -1;
             trees[covered] = 0;
+            fields[covered] = 0;
           }
           tiers[tile] = step.variant;
           townOf[tile] = town;
@@ -691,6 +695,7 @@ export function growWorld(
     townRoads,
     townBridges: townBridges(world, townRoads, crossings, built),
     trees,
+    fields,
     houseAt,
     houses,
     towns,
