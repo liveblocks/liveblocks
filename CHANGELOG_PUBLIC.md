@@ -18,6 +18,40 @@ list and feel free to give them credit at the end of a line, e.g.:
 
 -->
 
+# Week 48 (2026-12-04)
+
+## v3.25.2
+
+### `@liveblocks/client`
+
+- Improved reconnection behavior on unstable networks. Connections that drop
+  shortly after opening now keep backing off instead of retrying almost
+  immediately.
+- Added random jitter to reconnection attempts, so many clients losing their
+  connection at the same time don't all reconnect at once.
+
+### `@liveblocks/node`
+
+- Hardened webhook signature verification in `WebhookHandler.verifyRequest()`.
+
+## Documentation
+
+- Updated the AI install prompt to point agents to relevant use case docs and
+  examples before configuring authentication.
+
+## Examples
+
+- Added the new [Support Inbox example](https://liveblocks.io/examples/support-inbox/nextjs-support-inbox),
+  showing how to build a collaborative customer-support inbox with Liveblocks,
+  Next.js, Tiptap, and Resend.
+- Improved the Social Media Calendar example's post loading state.
+- Fixed Vercel builds for several Next.js examples.
+- Simplified the Resend setup instructions in the Support Inbox example.
+
+## Contributors
+
+ctnicholas, nvie
+
 # Week 47 (2026-11-20)
 
 ## Infrastructure
