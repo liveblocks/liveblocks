@@ -53,13 +53,32 @@ import { fileSize, liveTextVersion } from "./numbers";
 
 type HasOpId = { opId: string };
 
+const MAX_STORAGE_KEY_LENGTH = 8192;
+
+/**
+ * A key in Storage: the name of a field in a LiveObject, a key in a LiveMap,
+ * or the position of an item in a LiveList.
+ */
+export const storageKey = sized(string, { max: MAX_STORAGE_KEY_LENGTH });
+
+/**
+ * The fields of a LiveObject. Only checks the object's own keys, not the keys
+ * nested inside its JSON values.
+ */
+const liveObjectData = jsonObjectYolo.refine(
+  (data) =>
+    Object.keys(data).every((key) => key.length <= MAX_STORAGE_KEY_LENGTH),
+  `Keys must be at most ${MAX_STORAGE_KEY_LENGTH} characters`
+);
+
 const intent = oneOf(["set", "push"]);
 const storageFileId = sized(startsWith("fl_"), { size: 24 });
+
 const updateObjectOp: Decoder<UpdateObjectOp & HasOpId> = object({
   type: constant(OpCode.UPDATE_OBJECT),
   opId: string,
   id: string,
-  data: jsonObjectYolo,
+  data: liveObjectData,
 });
 
 const createObjectOp: Decoder<CreateObjectOp & HasOpId> = object({
@@ -67,8 +86,8 @@ const createObjectOp: Decoder<CreateObjectOp & HasOpId> = object({
   opId: string,
   id: string,
   parentId: string,
-  parentKey: string,
-  data: jsonObjectYolo,
+  parentKey: storageKey,
+  data: liveObjectData,
   intent: optional(intent),
   deletedId: optional(string),
 });
@@ -78,7 +97,7 @@ const createListOp: Decoder<CreateListOp & HasOpId> = object({
   opId: string,
   id: string,
   parentId: string,
-  parentKey: string,
+  parentKey: storageKey,
   intent: optional(intent),
   deletedId: optional(string),
 });
@@ -88,7 +107,7 @@ const createMapOp: Decoder<CreateMapOp & HasOpId> = object({
   opId: string,
   id: string,
   parentId: string,
-  parentKey: string,
+  parentKey: storageKey,
   intent: optional(intent),
   deletedId: optional(string),
 });
@@ -98,7 +117,7 @@ const createRegisterOp: Decoder<CreateRegisterOp & HasOpId> = object({
   opId: string,
   id: string,
   parentId: string,
-  parentKey: string,
+  parentKey: storageKey,
   data: jsonYolo,
   intent: optional(intent),
   deletedId: optional(string),
@@ -136,7 +155,7 @@ const createTextOp: Decoder<CreateTextOp & HasOpId> = object({
   opId: string,
   id: string,
   parentId: string,
-  parentKey: string,
+  parentKey: storageKey,
   data: liveTextData,
   version: liveTextVersion,
   intent: optional(intent),
@@ -148,7 +167,7 @@ const createFileOp: Decoder<CreateFileOp & HasOpId> = object({
   opId: string,
   id: string,
   parentId: string,
-  parentKey: string,
+  parentKey: storageKey,
   data: object({
     id: storageFileId,
     name: string,
@@ -178,7 +197,7 @@ const setParentKeyOp: Decoder<SetParentKeyOp & HasOpId> = object({
   type: constant(OpCode.SET_PARENT_KEY),
   opId: string,
   id: string,
-  parentKey: string,
+  parentKey: storageKey,
 });
 
 const deleteObjectKeyOp: Decoder<DeleteObjectKeyOp & HasOpId> = object({

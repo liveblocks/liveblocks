@@ -313,6 +313,9 @@ export class BrowserSession<SM, CM extends JsonObject> {
   /** Updated on every incoming message (including pings) via handleData(). Used for idle timeout detection. */
   #_lastActiveAt: Millis;
 
+  /** @internal Message types not to broadcast to this session. Lazily computed by the room. */
+  deniedMsgTypes?: ReadonlySet<number>;
+
   // We keep a status in-memory in the session of whether we already sent a rejected ops message to the client.
   #_hasNotifiedClientStorageUpdateError: boolean;
 
@@ -478,6 +481,11 @@ type RoomOptions<SM, CM extends JsonObject, C> = {
       session: BrowserSession<SM, CM>
     ) => { allowed: true } | { allowed: false; reason: string };
 
+    /** Customize which types of broadcasted messages a session should not receive. Called at most once per session. */
+    getDeniedMsgTypes?: (
+      session: BrowserSession<SM, CM>
+    ) => ReadonlySet<number>;
+
     /** Called whenever the server acknowledged a ping with a pong */
     onDidPong?: (ctx?: C) => void | Promise<void>;
 
@@ -568,6 +576,8 @@ export class Room<RM, SM, CM extends JsonObject, C = undefined> {
       session: BrowserSession<SM, CM>
     ) => { allowed: true } | { allowed: false; reason: string };
 
+    getDeniedMsgTypes: (session: BrowserSession<SM, CM>) => ReadonlySet<number>;
+
     onDidPong?: (ctx?: C) => void | Promise<void>;
 
     onRoomWillUnload?: (ctx?: C) => void;
@@ -610,6 +620,8 @@ export class Room<RM, SM, CM extends JsonObject, C = undefined> {
             allowed: true,
           };
         }),
+
+      getDeniedMsgTypes: options?.hooks?.getDeniedMsgTypes ?? (() => new Set()),
 
       onRoomWillUnload: options?.hooks?.onRoomWillUnload,
 
@@ -1362,6 +1374,25 @@ export class Room<RM, SM, CM extends JsonObject, C = undefined> {
   }
 
   /**
+   * Sends only those messages that aren't denied for the session. Returns the
+   * result of the send, or -1 if there was nothing to send.
+   */
+  private sendAllowed(
+    session: BrowserSession<SM, CM>,
+    serverMsg: ServerMsg | readonly ServerMsg[],
+    serialized: jstring<ServerMsg>
+  ): number {
+    const denied = (session.deniedMsgTypes ??=
+      this.hooks.getDeniedMsgTypes(session));
+    if (denied.size === 0) {
+      return session.send(serialized);
+    }
+
+    const allowed = [serverMsg].flat().filter((msg) => !denied.has(msg.type));
+    return allowed.length > 0 ? session.send(allowed) : -1;
+  }
+
+  /**
    * Will send the given ServerMsg through all Session, except the Session
    * where the message originates from.
    */
@@ -1378,7 +1409,7 @@ export class Room<RM, SM, CM extends JsonObject, C = undefined> {
   ): void {
     const msg = serialize(serverMsg);
     for (const [key, session] of this.otherSessionEntries(sender)) {
-      const success = session.send(msg);
+      const success = this.sendAllowed(session, serverMsg, msg);
       if (success === 0) {
         // If there is a connection issue, terminate the session at once.
         // Note that in the case of -1 (= back pressure), we don't terminate
@@ -1409,7 +1440,7 @@ export class Room<RM, SM, CM extends JsonObject, C = undefined> {
   ): void {
     const msg = serialize(serverMsg);
     for (const [key, session] of this.sessions) {
-      const success = session.send(msg);
+      const success = this.sendAllowed(session, serverMsg, msg);
       if (success === 0) {
         // If there is a connection issue, terminate the session at once.
         // Note that in the case of -1 (= back pressure), we don't terminate
