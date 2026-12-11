@@ -20,14 +20,12 @@
 //
 export * from "~/decoders";
 export {
-  snapshotToLossyJson_eager,
-  snapshotToLossyJson_lazy,
+  snapshotToLossyJson,
 } from "~/formats/LossyJson";
 export { snapshotToNodeStream } from "~/formats/NodeStream";
 export {
   plainLsonToNodeStream,
-  snapshotToPlainLson_eager,
-  snapshotToPlainLson_lazy,
+  snapshotToPlainLson,
 } from "~/formats/PlainLson";
 export {
   hasUploadedLivefiles,

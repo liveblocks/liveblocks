@@ -1,5 +1,12 @@
 ## vNEXT (not yet released)
 
+- **Breaking:** Remove `snapshotToPlainLson_eager` and
+  `snapshotToLossyJson_eager`, and rename `snapshotToPlainLson_lazy` →
+  `snapshotToPlainLson` and `snapshotToLossyJson_lazy` → `snapshotToLossyJson`.
+  Serialization now always streams, which uses much less memory on large
+  documents.
+- Add `Storage.isEmpty()`.
+
 ## v1.9.0
 
 - Add `--persist` / `--no-persist` to `liveblocks dev`, making storage an

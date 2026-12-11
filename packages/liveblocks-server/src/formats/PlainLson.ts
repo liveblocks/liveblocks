@@ -36,6 +36,8 @@ import {
   makePosition,
 } from "@liveblocks/core";
 
+import type { SnapshotStyle } from "~/formats/streamSnapshot";
+import { streamSnapshot } from "~/formats/streamSnapshot";
 import type { IReadableSnapshot } from "~/interfaces";
 
 const SERVER_INIT_OP_PREFIX = "si";
@@ -236,180 +238,37 @@ export function* plainLsonToNodeStream(
 }
 
 // ---------------------------------------------------------------------------
-// Non-streaming serialization: builds a full PlainLsonObject in memory.
+// Serialization: yields string chunks that concatenate to JSON.
 // ---------------------------------------------------------------------------
 
-/**
- * Serialize a storage snapshot to "Plain LSON" format, returning a full
- * in-memory PlainLsonObject. Faster than snapshotToPlainLson_lazy for
- * small/medium documents because the result can be passed straight to
- * JSON.stringify().
- */
-export function snapshotToPlainLson_eager(
-  snapshot: IReadableSnapshot
-): PlainLsonObject {
-  try {
-    return buildObject(snapshot, "root", snapshot.get_root().data);
-  } finally {
-    snapshot.destroy();
-  }
-}
-
-function buildNode(snapshot: IReadableSnapshot, id: string): PlainLson {
-  const node = snapshot.get_node(id);
-  if (node.type === CrdtType.OBJECT) {
-    return buildObject(snapshot, id, node.data);
-  } else if (node.type === CrdtType.LIST) {
-    return buildList(snapshot, id);
-  } else if (node.type === CrdtType.MAP) {
-    return buildMap(snapshot, id);
-  } else if (node.type === CrdtType.TEXT) {
-    return {
-      liveblocksType: "LiveText",
-      data: node.data,
-    };
-  } else if (node.type === CrdtType.FILE) {
-    return { liveblocksType: "LiveFile", data: node.data };
-  } else {
-    // TEMPORARY: `?? null` is only here to project legacy KV rooms that
-    // contain data-less registers (under a LiveMap, representing `null`
-    // entries), so the KV projection matches how the SQLite migrator
-    // normalizes them. Remove once all rooms have been migrated to SQLite.
-    return node.data ?? null;
-  }
-}
-
-function buildObject(
-  snapshot: IReadableSnapshot,
-  id: string,
-  staticData: JsonObject
-): PlainLsonObject {
-  // Static data values are Json, which is a subset of PlainLson
-  const data: PlainLsonFields = Object.assign(
-    Object.create(null),
-    staticData
-  ) as PlainLsonFields;
-  for (const [key, childId] of snapshot.iter_children(id)) {
-    data[key] = buildNode(snapshot, childId);
-  }
-  return { liveblocksType: "LiveObject", data };
-}
-
-function buildList(snapshot: IReadableSnapshot, id: string): PlainLsonList {
-  const data: PlainLson[] = [];
-  for (const [_, childId] of snapshot.iter_children(id)) {
-    data.push(buildNode(snapshot, childId));
-  }
-  return { liveblocksType: "LiveList", data };
-}
-
-function buildMap(snapshot: IReadableSnapshot, id: string): PlainLsonMap {
-  const data = Object.create(null) as PlainLsonFields;
-  for (const [key, childId] of snapshot.iter_children(id)) {
-    data[key] = buildNode(snapshot, childId);
-  }
-  return { liveblocksType: "LiveMap", data };
-}
-
-// ---------------------------------------------------------------------------
-// Streaming serialization: yields string chunks that concatenate to JSON.
-// ---------------------------------------------------------------------------
-
-// Generator-of-strings type alias for brevity of signatures
-type StringGen = Generator<string, void, never>;
+const plainLsonStyle: SnapshotStyle = {
+  objectOpen: '{"liveblocksType":"LiveObject","data":{',
+  objectClose: "}}",
+  listOpen: '{"liveblocksType":"LiveList","data":[',
+  listClose: "]}",
+  mapOpen: '{"liveblocksType":"LiveMap","data":{',
+  mapClose: "}}",
+  leaf(node) {
+    switch (node.type) {
+      case CrdtType.REGISTER:
+        return JSON.stringify(node.data);
+      case CrdtType.TEXT:
+        return JSON.stringify({ liveblocksType: "LiveText", data: node.data });
+      case CrdtType.FILE:
+        return `{"liveblocksType":"LiveFile","data":${JSON.stringify(node.data)}}`;
+      default:
+        return assertNever(node, "Unknown node type");
+    }
+  },
+};
 
 /**
  * Serialize a storage snapshot to "Plain LSON" format. Yields string chunks
  * that, when concatenated, form a valid JSON string representing the storage
- * document. Slower than snapshotToPlainLson_eager but can stream documents
- * that don't fit entirely in memory.
+ * document.
  */
-export function* snapshotToPlainLson_lazy(
+export function snapshotToPlainLson(
   snapshot: IReadableSnapshot
-): StringGen {
-  try {
-    const staticJson = JSON.stringify(snapshot.get_root().data).slice(1, -1);
-    yield* emitObject(snapshot, "root", staticJson);
-  } finally {
-    snapshot.destroy();
-  }
-}
-
-function* emit(snapshot: IReadableSnapshot, id: string): StringGen {
-  const node = snapshot.get_node(id);
-  if (node.type === CrdtType.OBJECT) {
-    yield* emitObject(snapshot, id, JSON.stringify(node.data).slice(1, -1));
-  } else if (node.type === CrdtType.LIST) {
-    yield* emitList(snapshot, id);
-  } else if (node.type === CrdtType.MAP) {
-    yield* emitMap(snapshot, id);
-  } else if (node.type === CrdtType.REGISTER) {
-    // TEMPORARY: see buildNode — remove `?? null` once all rooms are
-    // migrated to SQLite.
-    yield JSON.stringify(node.data ?? null);
-  } else if (node.type === CrdtType.TEXT) {
-    yield JSON.stringify({
-      liveblocksType: "LiveText",
-      data: node.data,
-    });
-  } else if (node.type === CrdtType.FILE) {
-    yield '{"liveblocksType":"LiveFile","data":';
-    yield JSON.stringify(node.data);
-    yield "}";
-  }
-}
-
-/**
- * @param staticJson - The object's static (non-CRDT) properties as a raw JSON
- *   string without the surrounding braces, e.g. `"foo":1,"bar":"hi"`.
- *
- *   Children are emitted _after_ the static properties. If a child key
- *   collides with a static key (which shouldn't normally happen, but
- *   defensively), the child wins because JSON.parse keeps the last value
- *   for duplicate keys.
- */
-function* emitObject(
-  snapshot: IReadableSnapshot,
-  id: string,
-  staticJson: string
-): StringGen {
-  let comma = staticJson.length > 0;
-
-  yield '{"liveblocksType":"LiveObject","data":{';
-  yield staticJson;
-
-  for (const [key, childId] of snapshot.iter_children(id)) {
-    if (comma) yield ",";
-    else comma = true;
-
-    yield `${JSON.stringify(key)}:`;
-    yield* emit(snapshot, childId);
-  }
-  yield "}}";
-}
-
-function* emitList(snapshot: IReadableSnapshot, id: string): StringGen {
-  let comma = false;
-
-  yield '{"liveblocksType":"LiveList","data":[';
-  for (const [_, childId] of snapshot.iter_children(id)) {
-    if (comma) yield ",";
-    else comma = true;
-    yield* emit(snapshot, childId);
-  }
-  yield "]}";
-}
-
-function* emitMap(snapshot: IReadableSnapshot, id: string): StringGen {
-  let comma = false;
-
-  yield '{"liveblocksType":"LiveMap","data":{';
-  for (const [key, childId] of snapshot.iter_children(id)) {
-    if (comma) yield ",";
-    else comma = true;
-
-    yield `${JSON.stringify(key)}:`;
-    yield* emit(snapshot, childId);
-  }
-  yield "}}";
+): Generator<string, void, never> {
+  return streamSnapshot(snapshot, plainLsonStyle);
 }

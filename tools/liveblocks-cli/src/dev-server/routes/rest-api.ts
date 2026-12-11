@@ -31,12 +31,18 @@ import {
   jsonObjectYolo,
   Logger,
   ROOT_YDOC_ID,
-  snapshotToLossyJson_eager,
+  snapshotToLossyJson,
   snapshotToNodeStream,
-  snapshotToPlainLson_eager,
+  snapshotToPlainLson,
   transientClientMsgDecoder,
 } from "@liveblocks/server";
-import { abort, json, ndjsonStream, ZenRouter } from "@liveblocks/zenrouter";
+import {
+  abort,
+  json,
+  ndjsonStream,
+  textStream,
+  ZenRouter,
+} from "@liveblocks/zenrouter";
 import {
   array,
   constant,
@@ -317,15 +323,12 @@ zen.route("GET /v2/rooms/<roomId>/storage", ({ url, p }) => {
   const room = Rooms.getRoomInstance(p.roomId);
 
   const snapshot = room.storage.driver.get_snapshot(false);
-  const storage =
+  return textStream(
     format === SerializationFormat.LossyJson
-      ? snapshotToLossyJson_eager(snapshot)
-      : snapshotToPlainLson_eager(snapshot);
-
-  return new Response(JSON.stringify(storage), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  });
+      ? snapshotToLossyJson(snapshot)
+      : snapshotToPlainLson(snapshot),
+    { "Content-Type": "application/json" }
+  );
 });
 
 /**
@@ -349,11 +352,7 @@ zen.route(
 
     const room = Rooms.getRoomInstance(p.roomId);
 
-    // Check if storage already has data
-    const snapshot = room.storage.driver.get_snapshot(false);
-    const existingStorage = snapshotToPlainLson_eager(snapshot);
-
-    if (Object.keys(existingStorage.data).length > 0) {
+    if (!room.storage.isEmpty()) {
       return new Response(
         JSON.stringify({
           error: "CANNOT_UPDATE_EXISTING_STORAGE",

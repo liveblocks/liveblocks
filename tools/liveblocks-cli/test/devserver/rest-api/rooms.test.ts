@@ -397,4 +397,31 @@ describe("REST API - rooms", () => {
     expect(after.body.groupsAccesses).toEqual({});
     expect(after.body.usersAccesses).toEqual({});
   });
+
+  test.each([
+    {
+      name: "a child",
+      storage: {
+        liveblocksType: "LiveObject",
+        data: { items: { liveblocksType: "LiveList", data: ["a"] } },
+      },
+    },
+    {
+      name: "only static root fields",
+      storage: { liveblocksType: "LiveObject", data: { title: "x" } },
+    },
+  ])(
+    "initializing storage fails if the room's storage already has $name",
+    async ({ storage }) => {
+      const roomId = makeExternalRoomId();
+      await api("POST", "/v2/rooms", { id: roomId });
+
+      const first = await api("POST", `/v2/rooms/${roomId}/storage`, storage);
+      expect(first.status).toBe(200);
+
+      const second = await api("POST", `/v2/rooms/${roomId}/storage`, storage);
+      expect(second.status).toBe(409);
+      expect(second.body.error).toBe("CANNOT_UPDATE_EXISTING_STORAGE");
+    }
+  );
 });
