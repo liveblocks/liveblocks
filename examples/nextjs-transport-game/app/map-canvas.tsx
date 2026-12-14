@@ -17,7 +17,8 @@ import {
 } from "@/game/actions";
 import { type Clock, gameTime } from "@/game/clock";
 import { applyTheme, type Theme } from "@/game/render/theme";
-import { CLEAR_AREA_SIDE, COMPANIES, TILE_H, TILE_W } from "@/game/constants";
+import { companyPreset } from "@/game/companies";
+import { CLEAR_AREA_SIDE, TILE_H, TILE_W } from "@/game/constants";
 import {
   distanceToVehicle,
   headDistance,
@@ -414,9 +415,7 @@ export function MapCanvas(props: Props) {
                 name: other.info.name.split(" ")[0],
                 // Players who are still choosing a company are gray
                 color:
-                  COMPANIES.find(
-                    (company) => company.id === other.presence.company
-                  )?.color ?? "#737373",
+                  companyPreset(other.presence.company)?.color ?? "#737373",
               },
             ]
           : []

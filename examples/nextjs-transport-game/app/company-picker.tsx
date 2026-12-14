@@ -1,9 +1,11 @@
 "use client";
 
 import { Window } from "@/components/window";
-import { COMPANIES, START_MONEY } from "@/game/constants";
+import { offeredCompanies } from "@/game/companies";
+import { START_MONEY } from "@/game/constants";
 import { companyBalance, formatMoney } from "@/game/economy";
 import type { CompanyData, Vehicle } from "@/game/types";
+import { useMemo } from "react";
 
 type Props = {
   companies: ReadonlyMap<string, CompanyData>;
@@ -21,6 +23,12 @@ export function CompanyPicker({
   managers,
   onPick,
 }: Props) {
+  const founded = useMemo(() => new Set(companies.keys()), [companies]);
+  const offers = useMemo(
+    () => offeredCompanies(founded, managers),
+    [founded, managers]
+  );
+
   return (
     <div className="pointer-events-none absolute inset-0 grid place-items-center p-2">
       <Window
@@ -32,7 +40,7 @@ export function CompanyPicker({
           Pick a company to run. Each one has its own color on the map.
         </p>
         <ul className="win-inset flex flex-col">
-          {COMPANIES.map((preset) => {
+          {offers.map((preset) => {
             const manager = managers.get(preset.id);
             const company = companies.get(preset.id);
             const owned = [...vehicles.values()].filter(

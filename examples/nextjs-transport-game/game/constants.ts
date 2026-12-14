@@ -16,18 +16,31 @@ export const CATCHMENT = 3;
 // Docks sit out on the water, so they reach further
 export const DOCK_CATCHMENT = 5;
 
+export type CompanyPreset = { id: string; name: string; color: string };
+
 // The transport companies players choose from when they join. A company is
 // run by one player at a time, and keeps everything it owns when that player
-// leaves, ready for the next one to take over.
-export const COMPANIES: readonly { id: string; name: string; color: string }[] =
-  [
-    { id: "redline", name: "Redline Haulage", color: "#DC3D43" },
-    { id: "bluebird", name: "Bluebird Transit", color: "#3358D4" },
-    { id: "sunray", name: "Sunray Freight", color: "#EBB000" },
-    { id: "greenfield", name: "Greenfield Lines", color: "#2B9A4B" },
-    { id: "violet", name: "Violet Valley Rail", color: "#8445BC" },
-    { id: "copper", name: "Copper Kettle Cargo", color: "#A85B24" },
-  ];
+// leaves, ready for the next one to take over. The first `INITIAL_COMPANY_COUNT`
+// are offered on a new map; more from the list unlock when too few are free.
+export const COMPANIES: readonly CompanyPreset[] = [
+  { id: "redline", name: "Redline Haulage", color: "#DC3D43" },
+  { id: "bluebird", name: "Bluebird Transit", color: "#3358D4" },
+  { id: "sunray", name: "Sunray Freight", color: "#EBB000" },
+  { id: "greenfield", name: "Greenfield Lines", color: "#2B9A4B" },
+  { id: "violet", name: "Violet Valley Rail", color: "#8445BC" },
+  { id: "copper", name: "Copper Kettle Cargo", color: "#A85B24" },
+  { id: "harbor", name: "Harbor & Coast", color: "#2E8FA8" },
+  { id: "ironwood", name: "Ironwood Transport", color: "#5C4A3D" },
+  { id: "northstar", name: "Northstar Railways", color: "#1F3D7A" },
+  { id: "ember", name: "Ember Express", color: "#D95C2B" },
+  { id: "meadow", name: "Meadow Line", color: "#6DB33F" },
+  { id: "granite", name: "Granite Freight Co", color: "#6E7681" },
+];
+
+// How many companies the picker shows when the room is new
+export const INITIAL_COMPANY_COUNT = 8;
+// When fewer than this many lack a manager, another preset is offered
+export const MIN_FREE_COMPANIES = 2;
 
 export const START_MONEY = 100_000;
 // What the hidden money cheat adds to your balance

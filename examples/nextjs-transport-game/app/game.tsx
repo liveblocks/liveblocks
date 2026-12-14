@@ -58,7 +58,6 @@ import {
   CARGO,
   CHEAT_MONEY,
   CHURCHES,
-  COMPANIES,
   DEFAULT_MAP_SIZE,
   MAP_SIZES,
   MODELS,
@@ -84,6 +83,7 @@ import {
 import { modelOf, priceOf } from "@/game/motion";
 import { buildNetwork, neighbor, type Network } from "@/game/network";
 import { airportOf, hangarOf } from "@/game/air";
+import { companyPreset } from "@/game/companies";
 import { isHost, newMemory } from "@/game/simulation";
 import { groupStations, type Stations } from "@/game/stations";
 import {
@@ -1567,7 +1567,7 @@ function useMyCompany(notify: (text: string, color: string | null) => void) {
       ([id, { company }]) => company === myCompany && id < connectionId
     );
     if (myCompany !== null && rival) {
-      const name = COMPANIES.find((each) => each.id === myCompany)?.name;
+      const name = companyPreset(myCompany)?.name;
       updateMyPresence({ company: null });
       notify(`${rival[1].name} took ${name ?? "that company"} first`, null);
     }
