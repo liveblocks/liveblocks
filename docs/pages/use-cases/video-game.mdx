@@ -71,7 +71,7 @@ pick up where they left off at the next session.
   />
   <DocsCard
     type="technology"
-    title="Get started with feeds"
+    title="Get started with Feeds"
     href="/docs/get-started/nextjs-feeds"
     description="Save chat messages and game events"
     visual={<DocsNextjsIcon />}
@@ -88,8 +88,8 @@ pick up where they left off at the next session.
 ## Implementation [#implementation]
 
 When players return to a game, [Storage](/docs/products/sync/storage) gives them
-the latest map or board, while [feeds](/docs/products/sync/feeds) let them catch
-up on the messages and game events they missed.
+the latest map or board, while [Feeds](/docs/products/sync/feeds) lets them
+catch up on the messages and game events they missed.
 
 [Presence](/docs/products/sync/presence) shows who’s playing now and where they
 are on the map. A ping only matters for a moment, so it’s a good fit for a
@@ -331,8 +331,8 @@ Learn more under [Events](/docs/products/sync/events).
 
 ### In-game chat [#in-game-chat]
 
-With a dedicated `chat` [feed](/docs/products/sync/feeds) in each room, players
-can pick up the conversation when they rejoin. In this React 19 example,
+Use [Feeds](/docs/products/sync/feeds) to save each room’s chat history so
+players can pick up the conversation when they rejoin. In this React 19 example,
 [`useFeedMessages`](/docs/api-reference/liveblocks-react#useFeedMessages) keeps
 the conversation up to date as players send messages with
 [`useCreateFeedMessage`](/docs/api-reference/liveblocks-react#useCreateFeedMessage).
@@ -538,8 +538,8 @@ Learn more under [Agentic editing](/docs/products/sync/agentic-editing) and
 
 If you place a road and another player builds a house next to it, undo removes
 your road and leaves their house in place. Each player’s Storage history lives
-in memory until they leave the page. Undoing a move doesn’t remove chat messages
-or game events from feeds.
+in memory until they leave the page. Undoing a move doesn’t affect chat messages
+or game events stored in Feeds.
 
 Players can step back and forth through their own changes with
 [`useUndo`](/docs/api-reference/liveblocks-react#useUndo) and
