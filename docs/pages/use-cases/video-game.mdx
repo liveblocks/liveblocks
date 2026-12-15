@@ -3,49 +3,50 @@ meta:
   title: "Video game"
   parentTitle: "Use cases"
   description:
-    "Build a multiplayer game with Liveblocks. Give each world its own room,
-    save game state in Storage, and share player positions with presence."
+    "Create a multiplayer city builder or tabletop game with Liveblocks. Save
+    maps and boards in Storage and share player positions with presence."
 ---
 
-Use [Liveblocks Sync](/docs/products/sync) for city builders, strategy games,
-and other multiplayer games where the world behaves like a shared document. In a
-transport simulation like _Transport Tycoon_, one player can lay track while
-another builds a station. Both see the railway take shape in realtime and can
-come back later to keep building.
+[Liveblocks Sync](/docs/products/sync) works best for multiplayer games where
+the world behaves like a shared document. In a city builder, one player can draw
+roads on a map while another builds houses along them. In a tabletop
+role-playing game, players can move their tokens around a shared board and pick
+up where they left off next session.
 
 <Figure
   caption={
     <>
-      A transport game with trains, cars, buses, and ships, from the{" "}
-      <a href="/showcase/multiplayer-transport-game">showcase</a>
+      Roads and towns in a{" "}
+      <a href="/showcase/multiplayer-transport-game">
+        multiplayer transport game
+      </a>
     </>
   }
 >
   <MuxVideo
     playbackId="86froHm7IWrZVxqqGJvMqpN02tPoeqq5pB7wKt2bcsd8"
-    alt="Two players running trains, buses, and ships on a shared isometric map"
+    alt="An isometric map with roads connecting houses and docks along the coast"
     static={true}
     height={520}
     width={768}
   />
 </Figure>
 
-<Banner title="When to use a dedicated game server">
+<Banner title="Do you need a dedicated game server?">
 
-Fast-paced games like competitive shooters often need a server to run the
-simulation and validate player input. Liveblocks [rooms](/docs/concepts#Rooms)
-synchronize state but don’t run custom server code. By default, clients send up
-to 10 updates per second. Setting the
-[WebSocket throttle](/docs/api-reference/liveblocks-react#LiveblocksProviderThrottle)
-to its minimum of 16 ms allows roughly 60 updates per second. Your game can
-still render at a higher frame rate.
+In city builders and tabletop games, the game logic can often run on each
+player’s device. A Liveblocks [room](/docs/concepts#Rooms) can then act as the
+game server, keeping everyone’s map or board in sync.
+
+Rooms don’t run custom backend code. Games like competitive shooters usually
+need a dedicated server to run the simulation and validate player input.
 
 </Banner>
 
 ## Features [#features]
 
-- [**Game rooms**](#game-rooms): Give each world or match its own room.
-- [**Game state**](#game-state): Save tracks and stations as players build them.
+- [**Game rooms**](#game-rooms): Give each world or board its own room.
+- [**Game state**](#game-state): Save roads and houses as players build them.
 - [**Presence**](#presence): Show each player’s position and selected tool.
 - [**Map pings**](#map-pings): Point out a tile to other players without
   changing the map.
@@ -72,17 +73,17 @@ still render at a higher frame rate.
 
 ## Implementation [#implementation]
 
-Think about what a player should see when they join halfway through a game.
-[Storage](/docs/products/sync/storage) gives them the railway everyone has built
-so far. [Presence](/docs/products/sync/presence) shows where the other players
-are now. Use [events](/docs/products/sync/events) for things a new player
-shouldn’t see, like a map ping someone sent a minute ago.
+When a player joins a city builder, [Storage](/docs/products/sync/storage) loads
+the roads and houses already on the map.
+[Presence](/docs/products/sync/presence) shows where the other players are now.
+Use [events](/docs/products/sync/events) for things a new player shouldn’t see,
+like a map ping someone sent a minute ago.
 
 ### Game rooms [#game-rooms]
 
-A [room](/docs/concepts#Rooms) handles the networking part of a game server.
-Give each world a stable room ID, such as `world:valley`. Players who join the
-same room share a map. Use a different ID to start a separate game.
+Give each world a stable [room](/docs/concepts#Rooms) ID, such as
+`world:valley`. Players who join the same room share a map. Use a different ID
+to start a separate game.
 
 [Define the types](/docs/api-reference/liveblocks-react#Typing-your-data) for
 your world, players, and events. Here, a
@@ -96,7 +97,7 @@ value on the client.
 import type { LiveMap } from "@liveblocks/client";
 
 export type Position = { x: number; y: number };
-export type Piece = "track" | "station";
+export type Piece = "road" | "house";
 
 declare global {
   interface Liveblocks {
@@ -115,6 +116,12 @@ join the world with
 [`RoomProvider`](/docs/api-reference/liveblocks-react#RoomProvider). Use
 [`initialPresence`](/docs/api-reference/liveblocks-react#setting-initial-presence)
 to set each player’s starting position and tool.
+
+By default, each client sends up to 10 updates per second. Set the
+[WebSocket throttle](/docs/api-reference/liveblocks-react#LiveblocksProviderThrottle)
+to 16 ms to send the game server about 60 updates per second. That’s enough for
+one update per frame at 60 frames per second (FPS). The throttle doesn’t limit
+how fast your game renders.
 
 ```tsx
 "use client";
@@ -192,9 +199,9 @@ function MapTile({ x, y, tool }: Position & { tool: Piece }) {
 }
 ```
 
-For moving objects, save the data each client needs to draw them. For example,
-store a train’s route, departure time, and speed, then calculate its position
-locally instead of writing to Storage on every frame.
+To animate a bus along a road, save its route, departure time, and speed in
+Storage. Each client can calculate the bus’s position locally instead of writing
+to Storage on every frame.
 
 Learn more under [Storage](/docs/products/sync/storage).
 
@@ -228,14 +235,16 @@ function usePlayers() {
 ```
 
 Draw a marker for each player with a non-null position. When a player
-disconnects, their marker disappears but the track they laid stays on the map.
-If they should resume at the same location, save a checkpoint in Storage.
+disconnects, their marker disappears but the roads they built stay on the map.
+
+In a tabletop game, use presence for a player’s cursor and Storage for their
+token’s position. That way, the token stays on the board between sessions.
 
 Learn more under [Presence](/docs/products/sync/presence).
 
 ### Map pings [#map-pings]
 
-To suggest where to build the next station, send a one-off ping with
+To suggest where to extend a road, send a one-off ping with
 [`useBroadcastEvent`](/docs/api-reference/liveblocks-react#useBroadcastEvent).
 Other connected players receive it through
 [`useEventListener`](/docs/api-reference/liveblocks-react#useEventListener). The
