@@ -280,9 +280,7 @@ to give players write access and spectators read-only access. Use the group IDs
 you assign during [authentication](/docs/api-reference/authentication).
 
 ```ts
-import { LiveMap, LiveObject, toPlainLson } from "@liveblocks/client";
 import { Liveblocks } from "@liveblocks/node";
-import type { Piece } from "./liveblocks.config";
 
 const liveblocks = new Liveblocks({
   secret: process.env.LIVEBLOCKS_SECRET_KEY!,
@@ -293,8 +291,10 @@ const room = await liveblocks.createRoom("world:valley", {
   defaultAccesses: [],
 });
 
-const world = new LiveObject({ tiles: new LiveMap<string, Piece>() });
-await liveblocks.initializeStorageDocument(room.id, toPlainLson(world));
+await liveblocks.initializeStorageDocument(room.id, {
+  liveblocksType: "LiveObject",
+  data: { tiles: { liveblocksType: "LiveMap", data: {} } },
+});
 
 await liveblocks.updateRoom(room.id, {
   groupsAccesses: {
