@@ -1,0 +1,325 @@
+---
+meta:
+  title: "Video game"
+  parentTitle: "Use cases"
+  description:
+    "Build a multiplayer game with Liveblocks. Give each world its own room,
+    save game state in Storage, and share player positions with presence."
+---
+
+Use [Liveblocks Sync](/docs/products/sync) for city builders, strategy games,
+and other multiplayer games where the world behaves like a shared document. In a
+transport simulation like _Transport Tycoon_, one player can lay track while
+another builds a station. Both see the railway take shape in realtime and can
+come back later to keep building.
+
+{/* prettier-ignore */}
+{/* TODO: Set the Mux playback ID and uncomment the figure.
+
+<Figure caption="Two players building a railway together">
+  <MuxVideo
+    playbackId="MUX_PLAYBACK_ID"
+    alt="Two players laying track and placing stations on a shared map"
+    static={true}
+    height={520}
+    width={768}
+  />
+</Figure>
+*/}
+
+<Banner title="When to use a dedicated game server">
+
+Fast-paced games like competitive shooters often need a server to run the
+simulation and validate player input. Liveblocks [rooms](/docs/concepts#Rooms)
+synchronize state but don’t run custom server code. By default, clients send up
+to 10 updates per second. Setting the
+[WebSocket throttle](/docs/api-reference/liveblocks-react#LiveblocksProviderThrottle)
+to its minimum of 16 ms allows roughly 60 updates per second. Your game can
+still render at a higher frame rate.
+
+</Banner>
+
+## Features [#features]
+
+- [**Game rooms**](#game-rooms): Give each world or match its own room.
+- [**Game state**](#game-state): Save tracks and stations as players build them.
+- [**Presence**](#presence): Show each player’s position and selected tool.
+- [**Map pings**](#map-pings): Point out a tile to other players without
+  changing the map.
+- [**Permissions**](#permissions): Decide who can build and who can watch.
+
+## Get started [#get-started]
+
+<ListGrid columns={2} defaultVisibleItems={2}>
+  <DocsCard
+    type="technology"
+    title="Get started with Sync"
+    href="/docs/get-started/nextjs"
+    description="Synchronize and save your game world"
+    visual={<DocsNextjsIcon />}
+  />
+  <DocsCard
+    type="technology"
+    title="Get started with presence"
+    href="/docs/get-started/nextjs-presence"
+    description="Share live player positions"
+    visual={<DocsNextjsIcon />}
+  />
+</ListGrid>
+
+## Implementation [#implementation]
+
+Think about what a player should see when they join halfway through a game.
+[Storage](/docs/products/sync/storage) gives them the railway everyone has built
+so far. [Presence](/docs/products/sync/presence) shows where the other players
+are now. Use [events](/docs/products/sync/events) for things a new player
+shouldn’t see, like a map ping someone sent a minute ago.
+
+### Game rooms [#game-rooms]
+
+A [room](/docs/concepts#Rooms) handles the networking part of a game server.
+Give each world a stable room ID, such as `world:valley`. Players who join the
+same room share a map. Use a different ID to start a separate game.
+
+[Define the types](/docs/api-reference/liveblocks-react#Typing-your-data) for
+your world, players, and events. Here, a
+[`LiveMap`](/docs/api-reference/liveblocks-client#LiveMap) stores one entry for
+each occupied tile.
+
+```ts file="liveblocks.config.ts"
+import type { LiveMap } from "@liveblocks/client";
+
+export type Position = { x: number; y: number };
+export type Piece = "track" | "station";
+
+declare global {
+  interface Liveblocks {
+    // +++
+    Storage: { tiles: LiveMap<string, Piece> };
+    Presence: { position: Position | null; tool: Piece | null };
+    RoomEvent: { type: "PING"; position: Position };
+    // +++
+  }
+}
+```
+
+Inside
+[`LiveblocksProvider`](/docs/api-reference/liveblocks-react#LiveblocksProvider),
+join the world with
+[`RoomProvider`](/docs/api-reference/liveblocks-react#RoomProvider).
+[`initialStorage`](/docs/api-reference/liveblocks-react#setting-initial-storage)
+sets up the map without resetting an existing railway.
+[`initialPresence`](/docs/api-reference/liveblocks-react#setting-initial-presence)
+applies to each player as they join.
+
+```tsx
+"use client";
+
+import { LiveMap } from "@liveblocks/client";
+import {
+  ClientSideSuspense,
+  LiveblocksProvider,
+  RoomProvider,
+} from "@liveblocks/react/suspense";
+import type { ReactNode } from "react";
+
+export function GameRoom({
+  worldId,
+  children,
+}: {
+  worldId: string;
+  children: ReactNode;
+}) {
+  return (
+    <LiveblocksProvider authEndpoint="/api/liveblocks-auth" throttle={16}>
+      <RoomProvider
+        // +++
+        id={`world:${worldId}`}
+        initialStorage={{ tiles: new LiveMap() }}
+        initialPresence={{ position: null, tool: null }}
+        // +++
+      >
+        <ClientSideSuspense fallback="Loading world…">
+          {children}
+        </ClientSideSuspense>
+      </RoomProvider>
+    </LiveblocksProvider>
+  );
+}
+```
+
+This example uses
+[ID tokens](/docs/api-reference/authentication/id-token/nextjs).
+[Create the room and set permissions](#permissions) on your back end before
+players join.
+[`ClientSideSuspense`](/docs/api-reference/liveblocks-react#ClientSideSuspense)
+shows a loading message while the world loads.
+
+### Game state [#game-state]
+
+Use the tile’s coordinates as its key. Read that tile with
+[`useStorage`](/docs/api-reference/liveblocks-react#useStorage) and place a
+piece with [`useMutation`](/docs/api-reference/liveblocks-react#useMutation). If
+two players build on different tiles, both changes persist. If they build on the
+same tile at once, the
+[last change to reach the server wins](/docs/guides/how-conflict-resolution-works-in-liveblocks-sync).
+
+```tsx
+import { useMutation, useStorage } from "@liveblocks/react/suspense";
+import type { Piece, Position } from "./liveblocks.config";
+
+function MapTile({ x, y, tool }: Position & { tool: Piece }) {
+  const key = `${x},${y}`;
+  // +++
+  const piece = useStorage((root) => root.tiles[key]);
+  const build = useMutation(
+    ({ storage }) => {
+      storage.get("tiles").set(key, tool);
+    },
+    [key, tool]
+  );
+  // +++
+
+  return (
+    <button onClick={build} disabled={!!piece}>
+      {piece ?? `Place ${tool}`}
+    </button>
+  );
+}
+```
+
+For moving objects, save the data each client needs to draw them. For example,
+store a train’s route, departure time, and speed, then calculate its position
+locally instead of writing to Storage on every frame.
+
+Learn more under [Storage](/docs/products/sync/storage).
+
+### Presence [#presence]
+
+Publish a player’s position and tool with
+[`useUpdateMyPresence`](/docs/api-reference/liveblocks-react#useUpdateMyPresence).
+Use world coordinates, not screen pixels, so players can pan and zoom
+independently. Read the other players with
+[`useOthers`](/docs/api-reference/liveblocks-react#useOthers).
+
+```tsx
+import { useOthers, useUpdateMyPresence } from "@liveblocks/react/suspense";
+import type { Piece, Position } from "./liveblocks.config";
+
+function usePlayers() {
+  const updateMyPresence = useUpdateMyPresence();
+  const others = useOthers();
+
+  return {
+    // +++
+    move: (position: Position) => updateMyPresence({ position }),
+    selectTool: (tool: Piece | null) => updateMyPresence({ tool }),
+    otherPlayers: others.map(({ connectionId, presence }) => ({
+      id: connectionId,
+      ...presence,
+    })),
+    // +++
+  };
+}
+```
+
+Draw a marker for each player with a non-null position. When a player
+disconnects, their marker disappears but the track they laid stays on the map.
+If they should resume at the same location, save a checkpoint in Storage.
+
+Learn more under [Presence](/docs/products/sync/presence).
+
+### Map pings [#map-pings]
+
+To suggest where to build the next station, send a one-off ping with
+[`useBroadcastEvent`](/docs/api-reference/liveblocks-react#useBroadcastEvent).
+Other connected players receive it through
+[`useEventListener`](/docs/api-reference/liveblocks-react#useEventListener). The
+sender doesn’t receive their own event, so show the ping locally too.
+
+```tsx
+import {
+  useBroadcastEvent,
+  useEventListener,
+} from "@liveblocks/react/suspense";
+import type { Position } from "./liveblocks.config";
+
+function useMapPing(showPing: (position: Position) => void) {
+  const broadcast = useBroadcastEvent();
+
+  // +++
+  useEventListener(({ event }) => {
+    if (event.type === "PING") showPing(event.position);
+  });
+  // +++
+
+  return (position: Position) => {
+    showPing(position);
+    // +++
+    broadcast({ type: "PING", position });
+    // +++
+  };
+}
+```
+
+Learn more under [Events](/docs/products/sync/events).
+
+### Permissions [#permissions]
+
+When a player starts a new world, call
+[`Liveblocks.createRoom`](/docs/api-reference/liveblocks-node#post-rooms) on
+your back end. Give players write access and spectators read-only access using
+the group IDs you assign during
+[authentication](/docs/api-reference/authentication).
+
+```ts
+import { Liveblocks } from "@liveblocks/node";
+
+const liveblocks = new Liveblocks({
+  secret: process.env.LIVEBLOCKS_SECRET_KEY!,
+});
+
+// +++
+await liveblocks.createRoom("world:valley", {
+  defaultAccesses: [],
+  groupsAccesses: {
+    "valley:players": ["*:write"],
+    "valley:spectators": ["*:read"],
+  },
+});
+// +++
+```
+
+Permissions control who can edit the map, not whether a move is legal. If a tile
+can only be sold once, give players read-only access to Storage and send
+purchase requests to your own server. Validate each purchase there, then publish
+the result with
+[`Liveblocks.mutateStorage`](/docs/api-reference/liveblocks-node#mutate-storage).
+
+Learn more under [Permissions](/docs/products/sync/permissions) and
+[Server-side editing](/docs/products/sync/server-side-editing).
+
+## Examples [#examples]
+
+Explore how to synchronize objects on a shared canvas and track live positions.
+
+<ListGrid columns={2}>
+  <ExampleCard
+    example={{
+      title: "Collaborative Whiteboard",
+      slug: "collaborative-whiteboard/nextjs-whiteboard",
+      image: "/images/examples/thumbnails/collaborative-whiteboard.jpg",
+    }}
+    technologies={["nextjs"]}
+    openInNewWindow
+  />
+  <ExampleCard
+    example={{
+      title: "Live Cursors",
+      slug: "live-cursors/nextjs-live-cursors",
+      image: "/images/examples/thumbnails/live-cursors.jpg",
+    }}
+    technologies={["nextjs", "vuejs", "sveltekit", "solidjs", "javascript"]}
+    openInNewWindow
+  />
+</ListGrid>
