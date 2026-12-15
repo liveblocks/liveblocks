@@ -11,6 +11,9 @@ import { formatMoney } from "@/game/economy";
 import type { CompanyData } from "@/game/types";
 import { MusicControl } from "./music-control";
 
+// The map and interface theme pickers are intentionally hidden for now.
+const SHOW_THEME_PICKER = false;
+
 export type OpenWindows = {
   companies: boolean;
   vehicles: boolean;
@@ -73,14 +76,16 @@ export function Taskbar({
       >
         <span>Stats</span>
       </button>
-      <button
-        type="button"
-        className="win-button font-bold max-sm:hidden"
-        aria-pressed={open.theme}
-        onClick={() => onToggle("theme")}
-      >
-        <span>Theme</span>
-      </button>
+      {SHOW_THEME_PICKER ? (
+        <button
+          type="button"
+          className="win-button font-bold max-sm:hidden"
+          aria-pressed={open.theme}
+          onClick={() => onToggle("theme")}
+        >
+          <span>Theme</span>
+        </button>
+      ) : null}
       <div className="win-divider" />
       <div className="win-status min-w-0 flex-1 truncate">{hint}</div>
       {company ? (
