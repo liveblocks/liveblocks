@@ -23,14 +23,10 @@
 This example shows how to build a multiplayer transport game with
 [Liveblocks Storage](https://liveblocks.io/docs/products/sync/storage),
 [Presence](https://liveblocks.io/docs/api-reference/liveblocks-react#Presence),
-and [Next.js](https://nextjs.org/). It's a small tycoon game inspired by
-classics like OpenTTD: every player picks a transport company to run on a shared
-isometric map, building roads, railways, canals, bridges, stations, docks,
-airports and depots, then buying buses, trucks, trains, ships and planes to
-carry passengers and cargo between growing towns and industries. Vehicles keep
-out of each other's way: road vehicles queue, planes circle until their runway
-is free, and trains need signals and a second track, or they crash. Everything
-players build, every vehicle and every cursor syncs in realtime.
+and [Next.js](https://nextjs.org/). Run a transport company, build routes
+between towns, and watch other players build on the same map in real time.
+
+<img src="https://raw.githubusercontent.com/liveblocks/liveblocks/main/.github/assets/examples/transport-game.png" width="536" alt="Multiplayer Transport Game" />
 
 ## Getting started
 
@@ -60,10 +56,8 @@ Alternatively, you can set up your project manually:
   `LIVEBLOCKS_SECRET_KEY` environment variable
 - Run `npm run dev` and go to [http://localhost:3000](http://localhost:3000)
 
-To play with others, open the page in two browser tabs. Each tab is signed in as
-a random demo user and picks one of six companies to run. A company is taken for
-as long as the player running it is connected, and everything a player builds
-shows up live for the others.
+To try multiplayer, open the game in two tabs and pick a different company in
+each. Build a road in one tab and watch it appear in the other.
 
 </details>
 
