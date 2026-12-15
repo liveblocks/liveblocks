@@ -46,15 +46,26 @@ need a dedicated server to run the simulation and validate player input.
 ## Features [#features]
 
 - [**Game rooms**](#game-rooms): Give each world or board its own room.
-- [**Game state**](#game-state): Save roads and houses as players build them.
+- [**Game state**](#game-state): Save items as players place them on a map or
+  board.
 - [**Presence**](#presence): Show each player’s position and selected tool.
 - [**Map pings**](#map-pings): Point out a tile to other players without
   changing the map.
+- [**In-game chat**](#in-game-chat): Let players chat in realtime and catch up
+  on messages they missed.
+- [**Game event feed**](#game-event-feed): Keep a log of dice rolls, completed
+  turns, and other game events.
+- [**Server-side moves**](#server-side-moves): Update the map from your backend,
+  even when no one’s playing.
+- [**AI-powered players**](#ai-powered-players): Show where an AI player is
+  building and let it place items on the map.
+- [**Multiplayer undo/redo**](#multiplayer-undo-redo): Let each player undo and
+  redo their own moves.
 - [**Permissions**](#permissions): Decide who can build and who can watch.
 
 ## Get started [#get-started]
 
-<ListGrid columns={2} defaultVisibleItems={2}>
+<ListGrid columns={2} defaultVisibleItems={4}>
   <DocsCard
     type="technology"
     title="Get started with Sync"
@@ -69,15 +80,29 @@ need a dedicated server to run the simulation and validate player input.
     description="Share live player positions"
     visual={<DocsNextjsIcon />}
   />
+  <DocsCard
+    type="technology"
+    title="Get started with feeds"
+    href="/docs/get-started/nextjs-feeds"
+    description="Save chat messages and game events"
+    visual={<DocsNextjsIcon />}
+  />
+  <DocsCard
+    type="technology"
+    title="Get started with AI presence"
+    href="/docs/get-started/nextjs-ai-presence"
+    description="Show AI players alongside human players"
+    visual={<DocsNextjsIcon />}
+  />
 </ListGrid>
 
 ## Implementation [#implementation]
 
-When a player joins a city builder, [Storage](/docs/products/sync/storage) loads
-the roads and houses already on the map.
-[Presence](/docs/products/sync/presence) shows where the other players are now.
-Use [events](/docs/products/sync/events) for things a new player shouldn’t see,
-like a map ping someone sent a minute ago.
+When a player joins, [Storage](/docs/products/sync/storage) loads the current
+map or board. [Feeds](/docs/products/sync/feeds) let them catch up on chat and
+game events. [Presence](/docs/products/sync/presence) shows where the other
+players are now. Use [broadcast events](/docs/products/sync/events) for
+temporary signals like map pings.
 
 ### Game rooms [#game-rooms]
 
@@ -86,12 +111,16 @@ Give each world a stable [room](/docs/concepts#Rooms) ID, such as
 to start a separate game.
 
 [Define the types](/docs/api-reference/liveblocks-react#Typing-your-data) for
-your world, players, and events. Here, a
+your world, players, and events. In this city builder, a
 [`LiveMap`](/docs/api-reference/liveblocks-client#LiveMap) stores one entry for
-each occupied tile. [Create the map once on your server](#permissions) before
-anyone joins. Mark `tiles` as optional so TypeScript doesn’t require an
+each occupied tile. [Create the map and feeds once on your server](#permissions)
+before anyone joins. Mark `tiles` as optional so TypeScript doesn’t require an
 [`initialStorage`](/docs/api-reference/liveblocks-react#setting-initial-storage)
 value on the client.
+
+Use [`FeedMessageData`](/docs/api-reference/liveblocks-react#feeds-typescript)
+to describe the messages in both feeds. The `kind` field distinguishes chat
+messages from game events such as dice rolls in a tabletop game.
 
 ```ts file="liveblocks.config.ts"
 import type { LiveMap } from "@liveblocks/client";
@@ -105,6 +134,9 @@ declare global {
     Storage: { tiles?: LiveMap<string, Piece> };
     Presence: { position: Position | null; tool: Piece | null };
     RoomEvent: { type: "PING"; position: Position };
+    FeedMessageData:
+      | { kind: "chat"; playerId: string; text: string }
+      | { kind: "dice-roll"; playerId: string; result: number };
     // +++
   }
 }
@@ -161,6 +193,18 @@ This example uses
 [ID tokens](/docs/api-reference/authentication/id-token/nextjs).
 [`ClientSideSuspense`](/docs/api-reference/liveblocks-react#ClientSideSuspense)
 shows a loading message while the world loads.
+
+Use the [Node.js client](/docs/api-reference/liveblocks-node#Liveblocks-client)
+to [set up the room](#permissions) and run the backend examples below. Keep this
+module and your secret key on your server.
+
+```ts file="liveblocks.server.ts"
+import { Liveblocks } from "@liveblocks/node";
+
+export const liveblocks = new Liveblocks({
+  secret: process.env.LIVEBLOCKS_SECRET_KEY!,
+});
+```
 
 ### Game state [#game-state]
 
@@ -225,8 +269,9 @@ function usePlayers() {
     // +++
     move: (position: Position) => updateMyPresence({ position }),
     selectTool: (tool: Piece | null) => updateMyPresence({ tool }),
-    otherPlayers: others.map(({ connectionId, presence }) => ({
+    otherPlayers: others.map(({ connectionId, info, presence }) => ({
       id: connectionId,
+      name: info?.name,
       ...presence,
     })),
     // +++
@@ -277,6 +322,260 @@ function useMapPing(showPing: (position: Position) => void) {
 
 Learn more under [Events](/docs/products/sync/events).
 
+### In-game chat [#in-game-chat]
+
+Give each room a `chat` [feed](/docs/products/sync/feeds) so players can pick up
+the conversation when they rejoin. Read messages in realtime with
+[`useFeedMessages`](/docs/api-reference/liveblocks-react#useFeedMessages) and
+send messages with
+[`useCreateFeedMessage`](/docs/api-reference/liveblocks-react#useCreateFeedMessage).
+In this React 19 example, set `canChat` to `false` for
+[spectators](#permissions) to hide the message form.
+
+```tsx
+import {
+  useCreateFeedMessage,
+  useFeedMessages,
+  useSelf,
+} from "@liveblocks/react/suspense";
+
+function GameChat({ canChat }: { canChat: boolean }) {
+  const playerId = useSelf((me) => me.id);
+  // +++
+  const { messages } = useFeedMessages("chat");
+  const createMessage = useCreateFeedMessage();
+  // +++
+
+  async function send(form: FormData) {
+    const text = String(form.get("message") ?? "").trim();
+    if (!canChat || !playerId || !text) return;
+
+    // +++
+    await createMessage("chat", { kind: "chat", playerId, text });
+    // +++
+  }
+
+  return (
+    <>
+      {messages.map(({ id, data }) =>
+        data.kind === "chat" ? (
+          <p key={id}>
+            {data.playerId}: {data.text}
+          </p>
+        ) : null
+      )}
+      {canChat && playerId && (
+        <form action={send}>
+          <input name="message" aria-label="Chat message" required />
+          <button type="submit">Send</button>
+        </form>
+      )}
+    </>
+  );
+}
+```
+
+Learn more under [Chat](/docs/use-cases/chat).
+
+### Game event feed [#game-event-feed]
+
+In a tabletop game, Storage tells you where a token is now. A separate
+`game-events` feed can tell you what a player rolled to get there. When your
+backend rolls the dice, record the result once with
+[`Liveblocks.createFeedMessage`](/docs/api-reference/liveblocks-node#post-rooms-roomId-feeds-feedId-messages).
+
+```ts
+import { liveblocks } from "./liveblocks.server";
+
+// +++
+await liveblocks.createFeedMessage({
+  roomId: "world:valley",
+  feedId: "game-events",
+  data: { kind: "dice-roll", playerId: "maya", result: 6 },
+});
+// +++
+```
+
+Show the latest rolls as they happen. Players can
+[load earlier events](/docs/api-reference/liveblocks-react#useFeedMessages-pagination)
+without scrolling through chat.
+
+```tsx
+import { useFeedMessages } from "@liveblocks/react/suspense";
+
+function GameLog() {
+  // +++
+  const { messages, fetchMore, hasFetchedAll, isFetchingMore } =
+    useFeedMessages("game-events", { limit: 20 });
+  // +++
+
+  return (
+    <>
+      {!hasFetchedAll && (
+        <button type="button" onClick={fetchMore} disabled={isFetchingMore}>
+          Load earlier events
+        </button>
+      )}
+      <ol>
+        {messages.map(({ id, data }) =>
+          data.kind === "dice-roll" ? (
+            <li key={id}>
+              {data.playerId} rolled {data.result}
+            </li>
+          ) : null
+        )}
+      </ol>
+    </>
+  );
+}
+```
+
+Learn more under [Feeds](/docs/products/sync/feeds).
+
+### Server-side moves [#server-side-moves]
+
+Your backend can make a move even when no players are connected. For example, at
+the end of a round, extend a road by one tile with
+[`Liveblocks.mutateStorage`](/docs/api-reference/liveblocks-node#mutate-storage).
+
+```ts
+import { liveblocks } from "./liveblocks.server";
+
+const roomId = "world:valley";
+const key = "4,7";
+const piece = "road";
+
+// +++
+await liveblocks.mutateStorage(roomId, ({ root }) => {
+  const tiles = root.get("tiles");
+  if (tiles && !tiles.has(key)) tiles.set(key, piece);
+});
+// +++
+```
+
+Learn more under [Server-side editing](/docs/products/sync/server-side-editing).
+
+### AI-powered players [#ai-powered-players]
+
+Run an AI player on your backend. Use
+[`Liveblocks.setPresence`](/docs/api-reference/liveblocks-node#post-rooms-roomId-presence)
+to show which tile it’s considering. The [player markers](#presence) you draw
+with `useOthers` now include the AI player too.
+
+Read the map with
+[`Liveblocks.getStorageDocument`](/docs/api-reference/liveblocks-node#get-rooms-roomId-storage)
+and use the
+[AI SDK](https://ai-sdk.dev/docs/ai-sdk-core/generating-structured-data) to
+limit the choice to a road or a house. Check the tile again before placing the
+piece, as another player may have built there while the AI was thinking.
+
+```ts
+import { generateText, Output } from "ai";
+import type { Position } from "./liveblocks.config";
+import { liveblocks } from "./liveblocks.server";
+
+async function playTurn(roomId: string, position: Position) {
+  const agent = { userId: "ai-builder", userInfo: { name: "AI builder" } };
+  const key = `${position.x},${position.y}`;
+  const map = await liveblocks.getStorageDocument(roomId, "json");
+  if (!map.tiles || map.tiles[key]) return;
+
+  // +++
+  await liveblocks.setPresence(roomId, {
+    ...agent,
+    data: { position, tool: null },
+    ttl: 60,
+  });
+  // +++
+
+  try {
+    // +++
+    const { output: piece } = await generateText({
+      model: "openai/gpt-5-mini",
+      output: Output.choice({ options: ["road", "house"] }),
+      prompt: `Choose a piece for tile ${key} so houses connect to roads.
+        Current map: ${JSON.stringify(map.tiles)}`,
+    });
+    // +++
+
+    // +++
+    await liveblocks.mutateStorage(roomId, ({ root }) => {
+      const tiles = root.get("tiles");
+      if (tiles && !tiles.has(key)) tiles.set(key, piece);
+    });
+    // +++
+  } finally {
+    // +++
+    await liveblocks.setPresence(roomId, {
+      ...agent,
+      data: { position: null, tool: null },
+      ttl: 2,
+    });
+    // +++
+  }
+}
+
+await playTurn("world:valley", { x: 5, y: 7 });
+```
+
+Clearing the position hides the marker, even if generation fails. The AI
+player’s presence expires two seconds later. Any piece it placed stays on the
+map.
+
+Learn more under [Agentic editing](/docs/products/sync/agentic-editing) and
+[Agentic users](/docs/use-cases/agentic-users).
+
+### Multiplayer undo/redo [#multiplayer-undo-redo]
+
+If you place a road and another player builds a house next to it, undo removes
+your road and leaves their house in place. Each player’s Storage history lives
+in memory until they leave the page. Undoing a move doesn’t remove chat messages
+or game events from feeds.
+
+Use [`useUndo`](/docs/api-reference/liveblocks-react#useUndo) and
+[`useRedo`](/docs/api-reference/liveblocks-react#useRedo) to change the map.
+Disable the buttons with
+[`useCanUndo`](/docs/api-reference/liveblocks-react#useCanUndo) and
+[`useCanRedo`](/docs/api-reference/liveblocks-react#useCanRedo).
+
+```tsx
+import {
+  useCanRedo,
+  useCanUndo,
+  useRedo,
+  useUndo,
+} from "@liveblocks/react/suspense";
+
+function GameHistory() {
+  // +++
+  const undo = useUndo();
+  const redo = useRedo();
+  const canUndo = useCanUndo();
+  const canRedo = useCanRedo();
+  // +++
+
+  return (
+    <>
+      <button type="button" onClick={undo} disabled={!canUndo}>
+        Undo
+      </button>
+      <button type="button" onClick={redo} disabled={!canRedo}>
+        Redo
+      </button>
+    </>
+  );
+}
+```
+
+To undo a whole road in one step, place all its tiles in one `useMutation` call.
+If players draw the road by dragging, get `pause` and `resume` from
+[`useHistory`](/docs/api-reference/liveblocks-react#useHistory). Call `pause()`
+when the drag starts and `resume()` when it ends or is canceled. Other players
+still see each tile as it’s placed.
+
+Learn more under
+[Multiplayer undo/redo](/docs/products/sync/storage#multiplayer-undo-redo).
+
 ### Permissions [#permissions]
 
 When a player starts a new world, create a private room on your server with
@@ -286,17 +585,15 @@ up the tile map with
 before granting access. If two players each create a map when they join, one map
 can overwrite the other, even if they build on different tiles.
 
-Once the map exists, use
+Create the chat and game event feeds with
+[`Liveblocks.createFeed`](/docs/api-reference/liveblocks-node#post-rooms-roomId-feed).
+Then use
 [`Liveblocks.updateRoom`](/docs/api-reference/liveblocks-node#post-rooms-roomId)
 to give players write access and spectators read-only access. Use the group IDs
 you assign during [authentication](/docs/api-reference/authentication).
 
 ```ts
-import { Liveblocks } from "@liveblocks/node";
-
-const liveblocks = new Liveblocks({
-  secret: process.env.LIVEBLOCKS_SECRET_KEY!,
-});
+import { liveblocks } from "./liveblocks.server";
 
 // +++
 const room = await liveblocks.createRoom("world:valley", {
@@ -308,6 +605,9 @@ await liveblocks.initializeStorageDocument(room.id, {
   data: { tiles: { liveblocksType: "LiveMap", data: {} } },
 });
 
+await liveblocks.createFeed({ roomId: room.id, feedId: "chat" });
+await liveblocks.createFeed({ roomId: room.id, feedId: "game-events" });
+
 await liveblocks.updateRoom(room.id, {
   groupsAccesses: {
     "valley:players": ["*:write"],
@@ -316,6 +616,11 @@ await liveblocks.updateRoom(room.id, {
 });
 // +++
 ```
+
+Feed permissions apply to all feeds in a room. Here, players can write to both
+chat and the game log. To verify who sent each message and who rolled what, give
+players `["*:write", "feeds:read"]` and have your backend write to both feeds
+using the authenticated player’s ID.
 
 Permissions control who can edit the map, not whether a move is legal. If a tile
 can only be sold once, give players read-only access to Storage and send
