@@ -195,21 +195,6 @@ the example above, `throttle={16}` on `LiveblocksProvider` sets the
 to 16 ms, allowing about 60 updates per second. That’s roughly one update per
 frame at 60 frames per second (FPS), but the game can still render faster.
 
-#### Server setup [#server-setup]
-
-The backend examples use the same
-[Node.js client](/docs/api-reference/liveblocks-node#Liveblocks-client) to
-[set up the room](#permissions), record game events, and make moves. Keep this
-module on your server because it uses your secret key.
-
-```ts file="liveblocks.server.ts"
-import { Liveblocks } from "@liveblocks/node";
-
-export const liveblocks = new Liveblocks({
-  secret: process.env.LIVEBLOCKS_SECRET_KEY!,
-});
-```
-
 ### Game state [#game-state]
 
 Each `MapTile` uses its coordinates to look up the current piece with
@@ -394,7 +379,11 @@ can add each roll to the log with
 [`Liveblocks.createFeedMessage`](/docs/api-reference/liveblocks-node#post-rooms-roomId-feeds-feedId-messages).
 
 ```ts
-import { liveblocks } from "./liveblocks.server";
+import { Liveblocks } from "@liveblocks/node";
+
+const liveblocks = new Liveblocks({
+  secret: process.env.LIVEBLOCKS_SECRET_KEY!,
+});
 
 // +++
 await liveblocks.createFeedMessage({
@@ -450,7 +439,11 @@ the end of a round, it could extend a road by one tile if that tile is still
 empty.
 
 ```ts
-import { liveblocks } from "./liveblocks.server";
+import { Liveblocks } from "@liveblocks/node";
+
+const liveblocks = new Liveblocks({
+  secret: process.env.LIVEBLOCKS_SECRET_KEY!,
+});
 
 const roomId = "world:valley";
 const key = "4,7";
@@ -482,9 +475,13 @@ limit the choice to a road or a house. Check the tile again before placing the
 piece, as another player may have built there while the AI was thinking.
 
 ```ts
+import { Liveblocks } from "@liveblocks/node";
 import { generateText, Output } from "ai";
 import type { Piece, Position } from "./liveblocks.config";
-import { liveblocks } from "./liveblocks.server";
+
+const liveblocks = new Liveblocks({
+  secret: process.env.LIVEBLOCKS_SECRET_KEY!,
+});
 
 async function playTurn(roomId: string, position: Position) {
   const agent = { userId: "ai-builder", userInfo: { name: "AI builder" } };
@@ -611,7 +608,11 @@ with the group IDs you assign during
 access and spectators read-only access.
 
 ```ts
-import { liveblocks } from "./liveblocks.server";
+import { Liveblocks } from "@liveblocks/node";
+
+const liveblocks = new Liveblocks({
+  secret: process.env.LIVEBLOCKS_SECRET_KEY!,
+});
 
 // +++
 const room = await liveblocks.createRoom("world:valley", {
