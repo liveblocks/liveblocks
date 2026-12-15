@@ -147,13 +147,6 @@ Here,
 sets `position` and `tool` to `null` until the player points at a tile or
 chooses a tool.
 
-By default, each client sends up to 10 updates per second to the game server.
-Setting the
-[WebSocket throttle](/docs/api-reference/liveblocks-react#LiveblocksProviderThrottle)
-to 16 ms raises that limit to about 60 updates per second, enough for one update
-per frame at 60 frames per second (FPS). The throttle doesn’t limit how fast the
-game renders.
-
 ```tsx
 "use client";
 
@@ -193,6 +186,16 @@ While players authenticate with
 loads,
 [`ClientSideSuspense`](/docs/api-reference/liveblocks-react#ClientSideSuspense)
 displays “Loading world…”.
+
+#### Client update rate [#client-update-rate]
+
+By default, each client sends up to 10 updates per second to the game server.
+In the example above, `throttle={16}` on `LiveblocksProvider` sets the
+[WebSocket throttle](/docs/api-reference/liveblocks-react#LiveblocksProviderThrottle)
+to 16 ms, allowing about 60 updates per second. That’s roughly one update per
+frame at 60 frames per second (FPS), but the game can still render faster.
+
+#### Server setup [#server-setup]
 
 The backend examples use the same
 [Node.js client](/docs/api-reference/liveblocks-node#Liveblocks-client) to
