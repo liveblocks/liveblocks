@@ -44,8 +44,6 @@ pick up where they left off at the next session.
   on messages they missed.
 - [**Game event feed**](#game-event-feed): Keep a log of dice rolls, completed
   turns, and other game events.
-- [**Server-side moves**](#server-side-moves): Update the map from your backend,
-  even when no one’s playing.
 - [**AI-powered players**](#ai-powered-players): Show where an AI player is
   building and let it place items on the map.
 - [**Multiplayer undo/redo**](#multiplayer-undo-redo): Let each player undo and
@@ -426,35 +424,6 @@ function GameLog() {
 
 Learn more under [Feeds](/docs/products/sync/feeds).
 
-### Server-side moves [#server-side-moves]
-
-With
-[`Liveblocks.mutateStorage`](/docs/api-reference/liveblocks-node#mutate-storage),
-your backend can make a move even when no players are connected. For example, at
-the end of a round, it could extend a road by one tile if that tile is still
-empty.
-
-```ts
-import { Liveblocks } from "@liveblocks/node";
-
-const liveblocks = new Liveblocks({
-  secret: process.env.LIVEBLOCKS_SECRET_KEY!,
-});
-
-const roomId = "world:valley";
-const key = "4,7";
-const piece = "road";
-
-// +++
-await liveblocks.mutateStorage(roomId, ({ root }) => {
-  const tiles = root.get("tiles");
-  if (tiles && !tiles.has(key)) tiles.set(key, piece);
-});
-// +++
-```
-
-Learn more under [Server-side editing](/docs/products/sync/server-side-editing).
-
 ### AI-powered players [#ai-powered-players]
 
 The AI player in this example runs on your backend. While it decides what to
@@ -467,8 +436,10 @@ Read the map with
 [`Liveblocks.getStorageDocument`](/docs/api-reference/liveblocks-node#get-rooms-roomId-storage)
 and use the
 [AI SDK](https://ai-sdk.dev/docs/ai-sdk-core/generating-structured-data) to
-limit the choice to a road or a house. Check the tile again before placing the
-piece, as another player may have built there while the AI was thinking.
+limit the choice to a road or a house. Another player may have built there while
+the AI was thinking, so check that the tile is still empty inside
+[`Liveblocks.mutateStorage`](/docs/api-reference/liveblocks-node#mutate-storage)
+before placing the piece.
 
 ```ts
 import { Liveblocks } from "@liveblocks/node";
