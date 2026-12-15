@@ -159,17 +159,21 @@ shows a loading message while the world loads.
 
 Use the tile’s coordinates as its key. Read that tile with
 [`useStorage`](/docs/api-reference/liveblocks-react#useStorage) and place a
-piece with [`useMutation`](/docs/api-reference/liveblocks-react#useMutation). If
-two players build on different tiles, both changes persist. If they build on the
-same tile at once, the
+piece with [`useMutation`](/docs/api-reference/liveblocks-react#useMutation).
+Check [`useSelf`](/docs/api-reference/liveblocks-react#useSelf) to disable
+building for [spectators](#permissions).
+
+If two players build on different tiles, both changes persist. If they build on
+the same tile at once, the
 [last change to reach the server wins](/docs/guides/how-conflict-resolution-works-in-liveblocks-sync).
 
 ```tsx
-import { useMutation, useStorage } from "@liveblocks/react/suspense";
+import { useMutation, useSelf, useStorage } from "@liveblocks/react/suspense";
 import type { Piece, Position } from "./liveblocks.config";
 
 function MapTile({ x, y, tool }: Position & { tool: Piece }) {
   const key = `${x},${y}`;
+  const canBuild = useSelf((me) => me.canWrite);
   // +++
   const piece = useStorage((root) => root.tiles[key]);
   const build = useMutation(
@@ -181,8 +185,8 @@ function MapTile({ x, y, tool }: Position & { tool: Piece }) {
   // +++
 
   return (
-    <button onClick={build} disabled={!!piece}>
-      {piece ?? `Place ${tool}`}
+    <button type="button" onClick={build} disabled={!canBuild || !!piece}>
+      {piece ?? (canBuild ? `Place ${tool}` : "Empty tile")}
     </button>
   );
 }
@@ -289,6 +293,11 @@ await liveblocks.createRoom("world:valley", {
 });
 // +++
 ```
+
+Only a player with write access can set up `tiles` from `initialStorage`. If a
+spectator might join first,
+[initialize Storage on your server](/docs/api-reference/liveblocks-node#post-rooms-roomId-storage)
+before anyone connects.
 
 Permissions control who can edit the map, not whether a move is legal. If a tile
 can only be sold once, give players read-only access to Storage and send
