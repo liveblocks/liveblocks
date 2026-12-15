@@ -84,7 +84,10 @@ same room share a map. Use a different ID to start a separate game.
 [Define the types](/docs/api-reference/liveblocks-react#Typing-your-data) for
 your world, players, and events. Here, a
 [`LiveMap`](/docs/api-reference/liveblocks-client#LiveMap) stores one entry for
-each occupied tile.
+each occupied tile. [Create the map once on your server](#permissions) before
+anyone joins. Mark `tiles` as optional so TypeScript doesn’t require an
+[`initialStorage`](/docs/api-reference/liveblocks-react#setting-initial-storage)
+value on the client.
 
 ```ts file="liveblocks.config.ts"
 import type { LiveMap } from "@liveblocks/client";
@@ -95,7 +98,7 @@ export type Piece = "track" | "station";
 declare global {
   interface Liveblocks {
     // +++
-    Storage: { tiles: LiveMap<string, Piece> };
+    Storage: { tiles?: LiveMap<string, Piece> };
     Presence: { position: Position | null; tool: Piece | null };
     RoomEvent: { type: "PING"; position: Position };
     // +++
@@ -106,16 +109,13 @@ declare global {
 Inside
 [`LiveblocksProvider`](/docs/api-reference/liveblocks-react#LiveblocksProvider),
 join the world with
-[`RoomProvider`](/docs/api-reference/liveblocks-react#RoomProvider).
-[`initialStorage`](/docs/api-reference/liveblocks-react#setting-initial-storage)
-sets up the map without resetting an existing railway.
+[`RoomProvider`](/docs/api-reference/liveblocks-react#RoomProvider). Use
 [`initialPresence`](/docs/api-reference/liveblocks-react#setting-initial-presence)
-applies to each player as they join.
+to set each player’s starting position and tool.
 
 ```tsx
 "use client";
 
-import { LiveMap } from "@liveblocks/client";
 import {
   ClientSideSuspense,
   LiveblocksProvider,
@@ -135,7 +135,6 @@ export function GameRoom({
       <RoomProvider
         // +++
         id={`world:${worldId}`}
-        initialStorage={{ tiles: new LiveMap() }}
         initialPresence={{ position: null, tool: null }}
         // +++
       >
@@ -150,8 +149,6 @@ export function GameRoom({
 
 This example uses
 [ID tokens](/docs/api-reference/authentication/id-token/nextjs).
-[Create the room and set permissions](#permissions) on your back end before
-players join.
 [`ClientSideSuspense`](/docs/api-reference/liveblocks-react#ClientSideSuspense)
 shows a loading message while the world loads.
 
@@ -175,10 +172,10 @@ function MapTile({ x, y, tool }: Position & { tool: Piece }) {
   const key = `${x},${y}`;
   const canBuild = useSelf((me) => me.canWrite);
   // +++
-  const piece = useStorage((root) => root.tiles[key]);
+  const piece = useStorage((root) => root.tiles?.[key]);
   const build = useMutation(
     ({ storage }) => {
-      storage.get("tiles").set(key, tool);
+      storage.get("tiles")?.set(key, tool);
     },
     [key, tool]
   );
@@ -270,22 +267,36 @@ Learn more under [Events](/docs/products/sync/events).
 
 ### Permissions [#permissions]
 
-When a player starts a new world, call
-[`Liveblocks.createRoom`](/docs/api-reference/liveblocks-node#post-rooms) on
-your back end. Give players write access and spectators read-only access using
-the group IDs you assign during
-[authentication](/docs/api-reference/authentication).
+When a player starts a new world, create a private room on your server with
+[`Liveblocks.createRoom`](/docs/api-reference/liveblocks-node#post-rooms). Set
+up the tile map with
+[`Liveblocks.initializeStorageDocument`](/docs/api-reference/liveblocks-node#post-rooms-roomId-storage)
+before granting access. If two players each create a map when they join, one map
+can overwrite the other, even if they build on different tiles.
+
+Once the map exists, use
+[`Liveblocks.updateRoom`](/docs/api-reference/liveblocks-node#post-rooms-roomId)
+to give players write access and spectators read-only access. Use the group IDs
+you assign during [authentication](/docs/api-reference/authentication).
 
 ```ts
+import { LiveMap, LiveObject, toPlainLson } from "@liveblocks/client";
 import { Liveblocks } from "@liveblocks/node";
+import type { Piece } from "./liveblocks.config";
 
 const liveblocks = new Liveblocks({
   secret: process.env.LIVEBLOCKS_SECRET_KEY!,
 });
 
 // +++
-await liveblocks.createRoom("world:valley", {
+const room = await liveblocks.createRoom("world:valley", {
   defaultAccesses: [],
+});
+
+const world = new LiveObject({ tiles: new LiveMap<string, Piece>() });
+await liveblocks.initializeStorageDocument(room.id, toPlainLson(world));
+
+await liveblocks.updateRoom(room.id, {
   groupsAccesses: {
     "valley:players": ["*:write"],
     "valley:spectators": ["*:read"],
@@ -293,11 +304,6 @@ await liveblocks.createRoom("world:valley", {
 });
 // +++
 ```
-
-Only a player with write access can set up `tiles` from `initialStorage`. If a
-spectator might join first,
-[initialize Storage on your server](/docs/api-reference/liveblocks-node#post-rooms-roomId-storage)
-before anyone connects.
 
 Permissions control who can edit the map, not whether a move is legal. If a tile
 can only be sold once, give players read-only access to Storage and send
