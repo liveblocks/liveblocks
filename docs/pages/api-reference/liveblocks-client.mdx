@@ -3902,7 +3902,7 @@ optional cursor for fetching more.
 ```ts
 const { feeds, nextCursor } = await room.fetchFeeds();
 
-// [{ feedId: "feed-1", metadata: {...}, timestamp: 1234567890 }, ...]
+// [{ feedId: "feed-1", metadata: {...}, createdAt: 1234567890, updatedAt: 1234567890 }, ...]
 console.log(feeds);
 ```
 
@@ -3961,7 +3961,7 @@ list of messages with an optional cursor for fetching more.
 ```ts
 const { messages, nextCursor } = await room.fetchFeedMessages("my-feed-id");
 
-// [{ id: "msg-1", timestamp: 1234567890, data: {...} }, ...]
+// [{ id: "msg-1", createdAt: 1234567890, updatedAt: 1234567890, data: {...} }, ...]
 console.log(messages);
 ```
 
@@ -3995,10 +3995,10 @@ connected clients.
 ```ts
 room.addFeed("my-feed-id");
 
-// With optional metadata and timestamp
+// With optional metadata and creation time
 room.addFeed("my-feed-id", {
   metadata: { name: "My Feed", channel: true },
-  timestamp: Date.now(),
+  createdAt: Date.now(),
 });
 ```
 
@@ -4009,8 +4009,8 @@ room.addFeed("my-feed-id", {
   <PropertiesListItem name="options.metadata" type="object">
     Optional custom metadata for the feed.
   </PropertiesListItem>
-  <PropertiesListItem name="options.timestamp" type="number">
-    Optional timestamp in milliseconds. Defaults to current time if not
+  <PropertiesListItem name="options.createdAt" type="number">
+    Optional creation time in milliseconds. Defaults to current time if not
     provided.
   </PropertiesListItem>
 </PropertiesList>
@@ -4062,13 +4062,13 @@ room.addFeedMessage("my-feed-id", {
   content: "Hello, world!",
 });
 
-// With optional id and timestamp
+// With optional id and creation time
 room.addFeedMessage(
   "my-feed-id",
   { role: "user", content: "Hello!" },
   {
     id: "my-message-id",
-    timestamp: Date.now(),
+    createdAt: Date.now(),
   }
 );
 ```
@@ -4083,8 +4083,8 @@ room.addFeedMessage(
   <PropertiesListItem name="options.id" type="string">
     Optional message ID. One will be generated if not provided.
   </PropertiesListItem>
-  <PropertiesListItem name="options.timestamp" type="number">
-    Optional timestamp in milliseconds. Defaults to current time if not
+  <PropertiesListItem name="options.createdAt" type="number">
+    Optional creation time in milliseconds. Defaults to current time if not
     provided.
   </PropertiesListItem>
 </PropertiesList>
