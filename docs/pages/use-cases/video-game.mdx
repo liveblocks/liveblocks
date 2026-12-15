@@ -471,7 +471,7 @@ piece, as another player may have built there while the AI was thinking.
 
 ```ts
 import { generateText, Output } from "ai";
-import type { Position } from "./liveblocks.config";
+import type { Piece, Position } from "./liveblocks.config";
 import { liveblocks } from "./liveblocks.server";
 
 async function playTurn(roomId: string, position: Position) {
@@ -492,7 +492,7 @@ async function playTurn(roomId: string, position: Position) {
     // +++
     const { output: piece } = await generateText({
       model: "openai/gpt-5-mini",
-      output: Output.choice({ options: ["road", "house"] }),
+      output: Output.choice<Piece>({ options: ["road", "house"] }),
       prompt: `Choose a piece for tile ${key} so houses connect to roads.
         Current map: ${JSON.stringify(map.tiles)}`,
     });
