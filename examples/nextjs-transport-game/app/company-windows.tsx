@@ -54,7 +54,7 @@ export function CompaniesWindow({
 
   return (
     <Window title="Companies" className="w-72" onClose={onClose}>
-      <ol className="win-inset mt-[3px] flex flex-col">
+      <ol className="win-inset mt-[3px] flex max-h-[38vh] flex-col overflow-y-auto">
         {ranking.length === 0 ? (
           <li className="px-1.5 py-1 text-ui-faint">No company started yet</li>
         ) : null}
@@ -131,7 +131,7 @@ export function VehiclesWindow({
   return (
     <Window
       title={`Vehicles (${mine.length}/${MAX_VEHICLES_PER_COMPANY})`}
-      className="w-72"
+      className="w-80 max-w-[calc(100vw-1rem)]"
       onClose={onClose}
     >
       {mine.length === 0 ? (
@@ -251,50 +251,50 @@ function VehicleRow({
         </span>
       </button>
       <span
-        className={`tabular-nums group-hover:hidden ${
+        className={`tabular-nums group-hover:text-ui-accent-text ${
           vehicle.earned < 0 ? "text-ui-bad" : "text-ui-good"
         }`}
       >
         {vehicle.earned > 0 ? "+" : ""}
         {formatMoney(vehicle.earned)}
       </span>
-      <span
-        className={`shrink-0 gap-px text-ui-text ${copying ? "flex" : "hidden"} ${wrecked ? "" : "group-hover:flex"}`}
-      >
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              className="win-button size-[23px] p-0"
-              aria-label="Copy"
-              aria-pressed={copying}
-              onClick={onClone}
-            >
-              <Copy className="size-3" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent sideOffset={4}>
-            {copying
-              ? `Now click the ${depotLabel.toLowerCase()} to buy the copy at`
-              : `Copy · ${formatMoney(price)} · Then click the ${depotLabel.toLowerCase()} to buy it at`}
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              className="win-button size-[23px] p-0"
-              aria-label="Sell"
-              onClick={onSell}
-            >
-              <Trash2 className="size-3" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent sideOffset={4}>
-            Sell · {formatMoney(Math.round(price / 2))} back
-          </TooltipContent>
-        </Tooltip>
-      </span>
+      {!wrecked ? (
+        <span className="flex shrink-0 gap-px text-ui-text">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                className="win-button size-6 p-0 pointer-coarse:size-9"
+                aria-label="Copy"
+                aria-pressed={copying}
+                onClick={onClone}
+              >
+                <Copy className="size-3" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent sideOffset={4}>
+              {copying
+                ? `Now click the ${depotLabel.toLowerCase()} to buy the copy at`
+                : `Copy · ${formatMoney(price)} · Then click the ${depotLabel.toLowerCase()} to buy it at`}
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                className="win-button size-6 p-0 pointer-coarse:size-9"
+                aria-label="Sell"
+                onClick={onSell}
+              >
+                <Trash2 className="size-3" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent sideOffset={4}>
+              Sell · {formatMoney(Math.round(price / 2))} back
+            </TooltipContent>
+          </Tooltip>
+        </span>
+      ) : null}
     </li>
   );
 }

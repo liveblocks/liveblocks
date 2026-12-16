@@ -44,6 +44,7 @@ import {
 } from "./motion";
 import {
   blockFrom,
+  canFollowPath,
   countSides,
   EAST,
   findPath,
@@ -86,6 +87,8 @@ import { type Industry, INDUSTRY, type World } from "./world";
 export type SimulationMemory = {
   // The game time up to which the vehicles were moved
   at: number;
+  // The network on which the current routes were last checked
+  network?: Network;
   // Vehicle → the vehicle that was in its way the last time it tried to
   // move on
   blockedBy: Map<string, string>;
@@ -205,6 +208,29 @@ export function advance(
     delete claims[next.kind];
     return next;
   };
+
+  // A train can already have permission to go all the way to its stop.
+  // Revoke it before catching up or paying for a trip across a new gap.
+  if (memory.network !== network) {
+    memory.network = network;
+    for (const [id, vehicle] of fleet) {
+      if (vehicle.status !== "run" || vehicle.kind === "air") {
+        continue;
+      }
+      const head = Math.round(headDistance(vehicle, memory.at));
+      // The first tile out of a depot is the depot itself, not track.
+      const start = vehicle.leg < 0 ? Math.max(1, head) : head;
+      if (!canFollowPath(network, vehicle.kind, vehicle.path, start)) {
+        memory.blockedBy.delete(id);
+        update(id, {
+          status: "lost",
+          from: head,
+          limit: head,
+          departAt: now + RETRY_MS,
+        });
+      }
+    }
+  }
 
   const stationOf = (key: string): Station | undefined => {
     const station = stations.at(key);
@@ -851,25 +877,36 @@ export function advance(
         : null;
     }
 
-    if (vehicle.leg < 0 && head === 0) {
-      // Out of its depot, by the side that the depot faces
-      const depot = network.depots.get(path[0]);
-      const exit = depot ? neighbor(size, path[0], depot.side) : -1;
-      if (!depot || exit < 0) {
+    if (vehicle.leg < 0 || head < path.length - 1) {
+      // Leaving a depot, or stranded on the way. Keep the tiles already
+      // travelled for the carriages behind the engine and the running cost.
+      const leaving = vehicle.leg < 0 && head === 0;
+      const depot = leaving ? network.depots.get(path[0]) : undefined;
+      const start = depot ? neighbor(size, path[0], depot.side) : path[head];
+      if ((leaving && !depot) || start < 0) {
         return null;
       }
+      const heading =
+        depot?.side ?? (head > 0 ? headingAt(size, path, head) : 0);
       const way =
         vehicle.kind === "rail"
-          ? findRailPath(network, exit, depot.side, isGoal, busy)
+          ? findRailPath(network, start, heading, isGoal, busy)
           : vehicle.kind === "road"
-            ? findRoadPath(network, exit, destination.tiles)
+            ? findRoadPath(
+                network,
+                start,
+                destination.tiles,
+                isOnBridge(network, "road", start, heading)
+              )
             : findPath(
                 gridOf(network, vehicle.kind),
                 size,
-                exit,
+                start,
                 destination.tiles
               );
-      return way ? { path: [path[0], ...way], from: 0 } : null;
+      return way
+        ? { path: [...path.slice(0, leaving ? 1 : head), ...way], from: head }
+        : null;
     }
 
     if (vehicle.kind !== "rail") {
@@ -1039,7 +1076,7 @@ export function advance(
       departAt: time + START_MS,
       limit: Math.floor(plan.from),
     };
-    const leavingDepot = vehicle.leg < 0 && plan.from === 0;
+    const leavingDepot = vehicle.leg < 0 && vehicle.limit === 0;
     if (vehicle.kind === "air") {
       if (leavingDepot && holderAt(id, next, 1, time) !== null) {
         // Another plane has the runway: this one waits in its hangar
@@ -1055,10 +1092,11 @@ export function advance(
     } else {
       // Turning around on a road takes the lane the other way to be free
       const turning =
-        slotOf(next, 0) !== slotOf(vehicle, vehicle.path.length - 1);
-      const inTheWay = turning ? holderAt(id, next, 0, time) : null;
-      const limit = inTheWay === null ? claimOrSqueeze(id, next, time) : 0;
-      if (limit < 1) {
+        slotOf(next, next.limit) !== slotOf(vehicle, vehicle.limit);
+      const inTheWay = turning ? holderAt(id, next, next.limit, time) : null;
+      const limit =
+        inTheWay === null ? claimOrSqueeze(id, next, time) : next.limit;
+      if (limit <= next.limit) {
         if (inTheWay !== null && inTheWay !== SEVERAL) {
           memory.blockedBy.set(id, inTheWay);
         }
@@ -1068,8 +1106,13 @@ export function advance(
       next.limit = limit;
     }
 
-    const here = vehicle.path[vehicle.path.length - 1];
-    if (origin && origin.tiles.includes(here)) {
+    // A vehicle rerouting partway through a leg keeps its original load.
+    // Only a departure from the end of the previous leg takes new stock.
+    if (
+      origin &&
+      vehicle.limit === vehicle.path.length - 1 &&
+      origin.tiles.includes(vehicle.path[vehicle.limit])
+    ) {
       const cars =
         vehicle.kind === "rail"
           ? Math.min(

@@ -2,7 +2,13 @@
 
 import { useRoom, useUpdateMyPresence } from "@liveblocks/react/suspense";
 import { Minus, Plus } from "lucide-react";
-import { PointerEvent, type RefObject, useEffect, useRef } from "react";
+import {
+  PointerEvent,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import {
   airportPlan,
   airportProblem,
@@ -125,6 +131,7 @@ type Props = {
 
 type Drag = {
   pointerId: number;
+  tool: Tool;
   mode: "pan" | "line" | "click";
   // The mouse button that was pressed: 2 is the right one
   button: number;
@@ -218,8 +225,13 @@ export function MapCanvas(props: Props) {
     facing: props.facing,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = props;
+    // A shortcut can change tools while the pointer is still down. Never
+    // let the new tool (especially the bulldozer) inherit the old gesture.
+    if (drag.current && drag.current.tool !== props.tool) {
+      onPointerCancel();
+    }
     Object.assign(scene.current, {
       network: props.network,
       stations: props.stations,
@@ -475,9 +487,7 @@ export function MapCanvas(props: Props) {
         flip(drag.current, !drag.current.flipped);
       }
       if (event.key === "Escape" && drag.current?.mode === "line") {
-        drag.current = null;
-        scene.current.preview = null;
-        latest.current.onDragPlan(null);
+        onPointerCancel();
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
@@ -739,6 +749,7 @@ export function MapCanvas(props: Props) {
 
     drag.current = {
       pointerId: event.pointerId,
+      tool: latest.current.tool,
       mode,
       button: event.button,
       x: event.clientX,
@@ -810,6 +821,10 @@ export function MapCanvas(props: Props) {
     if (!current || current.pointerId !== event.pointerId) {
       return;
     }
+    if (current.tool !== props.tool) {
+      onPointerCancel();
+      return;
+    }
     drag.current = null;
     const {
       tool,
@@ -865,11 +880,11 @@ export function MapCanvas(props: Props) {
     }
   };
 
-  const onPointerCancel = () => {
+  function onPointerCancel() {
     drag.current = null;
     scene.current.preview = null;
     latest.current.onDragPlan(null);
-  };
+  }
 
   const onPointerLeave = () => {
     if (!drag.current) {

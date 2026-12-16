@@ -1,6 +1,6 @@
 "use client";
 
-import { AvatarStack } from "@liveblocks/react-ui";
+import { Building2, Bus } from "lucide-react";
 import { HelpButton } from "@/components/help-button";
 import {
   Tooltip,
@@ -49,16 +49,18 @@ export function Taskbar({
         aria-pressed={open.companies}
         onClick={() => onToggle("companies")}
       >
-        <span>Companies</span>
+        <Building2 className="size-4 sm:hidden" />
+        <span className="max-sm:sr-only">Companies</span>
       </button>
       <button
         type="button"
-        className="win-button font-bold max-sm:hidden"
+        className="win-button font-bold"
         aria-pressed={open.vehicles}
         disabled={!company}
         onClick={() => onToggle("vehicles")}
       >
-        <span>Vehicles</span>
+        <Bus className="size-4 sm:hidden" />
+        <span className="max-sm:sr-only">Vehicles</span>
       </button>
       <button
         type="button"

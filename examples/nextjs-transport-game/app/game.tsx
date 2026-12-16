@@ -156,10 +156,7 @@ type Toast = {
 
 // How often whoever moves the vehicles does so
 const TICK_MS = STEP_MS;
-// How long a client waits before it starts moving the vehicles, once it is
-// its turn. By then whoever did it before has heard about it and stopped,
-// and what they last wrote has arrived, so two clients never hand the same
-// piece of track to two trains.
+// Give the previous host time to stop and its last updates time to arrive.
 const TAKEOVER_MS = 1000;
 // How often to check whether it is time to write down the statistics
 const STATS_TICK_MS = 2000;
@@ -425,7 +422,6 @@ function Board() {
     };
   });
 
-  useAway();
   useSimulation(world, network, (crashes) => {
     for (const { tile, owners } of crashes) {
       const names = [...new Set(owners)].map(
@@ -1717,19 +1713,6 @@ function useTownNews(
   }, [world, notify]);
 }
 
-// Browsers slow down tabs that aren't showing, which is no good for moving
-// vehicles. Everyone says in Presence whether their tab is showing.
-function useAway() {
-  const updateMyPresence = useUpdateMyPresence();
-  useEffect(() => {
-    const update = () =>
-      updateMyPresence({ away: document.visibilityState === "hidden" });
-    update();
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, [updateMyPresence]);
-}
-
 // The depot that a click on a tile is for: the one that stands there, or
 // the hangar of the airport that the tile is part of
 function depotAt(
@@ -1763,6 +1746,28 @@ function useSimulation(
   // next, for as long as it is the one moving them
   const memory = useRef(newMemory());
   const hostSince = useRef<number | null>(null);
+  const room = useRoom();
+  const updateMyPresence = useUpdateMyPresence();
+
+  useEffect(() => {
+    // A suspended tab can miss every tick of another player's turn as host.
+    // Wait for their updates before simulating again, including on reconnect.
+    const resetHost = () => {
+      hostSince.current = null;
+      memory.current = newMemory();
+    };
+    const visibilityChanged = () => {
+      resetHost();
+      updateMyPresence({ away: document.visibilityState === "hidden" });
+    };
+    visibilityChanged();
+    document.addEventListener("visibilitychange", visibilityChanged);
+    const unsubscribe = room.subscribe("status", resetHost);
+    return () => {
+      document.removeEventListener("visibilitychange", visibilityChanged);
+      unsubscribe();
+    };
+  }, [room, updateMyPresence]);
 
   const tick = useMutation(({ storage, self, others }) => {
     if (!isHost(self, others)) {
@@ -1791,9 +1796,11 @@ function useSimulation(
 
   // Vehicles move on their own: none of this ends up in a player's undo
   // history
-  const room = useRoom();
   useEffect(() => {
     const interval = window.setInterval(() => {
+      if (room.getStatus() !== "connected") {
+        return;
+      }
       const crashes = room.history.disable(tick);
       if (crashes.length > 0) {
         latest.current.onCrashes(crashes);

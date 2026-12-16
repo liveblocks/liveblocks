@@ -1,6 +1,7 @@
 import type {
   BridgeData,
   DepotData,
+  GroundTransport,
   SignalData,
   TrackKind,
   Transport,
@@ -387,16 +388,19 @@ function roadSteps(
 export function findRoadPath(
   network: Network,
   from: number,
-  to: number | readonly number[]
+  to: number | readonly number[],
+  fromBridge = false
 ): number[] | null {
   const { size, road } = network;
+  // A bus rerouting mid-trip may be on the deck, not the road underneath.
+  const start = from * 2 + (fromBridge ? 1 : 0);
   const goals = (typeof to === "number" ? [to] : to).filter(
     (tile) => road[tile]
   );
-  if (!road[from] || goals.length === 0) {
+  if ((!fromBridge && !road[from]) || goals.length === 0) {
     return null;
   }
-  if (goals.includes(from)) {
+  if (!fromBridge && goals.includes(from)) {
     return [from];
   }
 
@@ -410,7 +414,7 @@ export function findRoadPath(
     distance[goal * 2] = 0;
     queue[tail++] = goal * 2;
   }
-  while (head < tail && distance[from * 2] === -1) {
+  while (head < tail && distance[start] === -1) {
     const cell = queue[head++];
     roadSteps(network, cell >> 1, (cell & 1) === 1, (other, _side, up) => {
       const next = other * 2 + (up ? 1 : 0);
@@ -420,13 +424,13 @@ export function findRoadPath(
       }
     });
   }
-  if (distance[from * 2] === -1) {
+  if (distance[start] === -1) {
     return null;
   }
 
   // Walk downhill toward a destination, going straight whenever possible
   const path = [from];
-  let cell = from * 2;
+  let cell = start;
   let direction = 0;
   while (distance[cell] !== 0) {
     let chosen = -1;
@@ -446,6 +450,48 @@ export function findRoadPath(
     path.push(cell >> 1);
   }
   return path;
+}
+
+// Recheck the remaining route after a map edit. A tile may still have a
+// road or railway underneath a demolished bridge, so check the joins too.
+export function canFollowPath(
+  network: Network,
+  kind: GroundTransport,
+  path: readonly number[],
+  start: number
+) {
+  const { size } = network;
+  for (let i = start; i < path.length; i++) {
+    const tile = path[i];
+    const heading = i > 0 ? sideToward(size, path[i - 1], tile) : 0;
+    const up = isOnBridge(network, kind, tile, heading);
+    if (!up && !network[kind][tile]) {
+      return false;
+    }
+    if (kind === "water" || i === path.length - 1) {
+      continue;
+    }
+    const next = path[i + 1];
+    if (kind === "rail") {
+      // At the head only the way out matters. The piece behind the train
+      // may already be gone. On a bridge the heading identifies the deck.
+      const arrived = i === start && !up ? 0 : heading;
+      if (!canRun(network, tile, arrived, sideToward(size, tile, next))) {
+        return false;
+      }
+    } else {
+      let connected = false;
+      roadSteps(network, tile, up, (other) => {
+        if (other === next) {
+          connected = true;
+        }
+      });
+      if (!connected) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 export function gridOf(network: Network, kind: "road" | "water") {
