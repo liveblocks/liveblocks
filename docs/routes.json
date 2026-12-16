@@ -651,6 +651,10 @@
       {
         "title": "Text editor",
         "path": "/use-cases/text-editor"
+      },
+      {
+        "title": "Video game",
+        "path": "/use-cases/video-game"
       }
     ]
   },
