@@ -98,3 +98,66 @@ describe("LiveText op decoder", () => {
     ).toEqual(request);
   });
 });
+
+describe("max key length", () => {
+  const createOp = { opId: "1:1", id: "1:1", parentId: "root" };
+  const file = {
+    id: "fl_123456789012345678901",
+    name: "a.txt",
+    size: 1,
+    mimeType: "text/plain",
+  };
+
+  test.each([
+    ["CREATE_OBJECT", { ...createOp, type: OpCode.CREATE_OBJECT, data: {} }],
+    ["CREATE_LIST", { ...createOp, type: OpCode.CREATE_LIST }],
+    ["CREATE_MAP", { ...createOp, type: OpCode.CREATE_MAP }],
+    ["CREATE_REGISTER", { ...createOp, type: OpCode.CREATE_REGISTER, data: 1 }],
+    [
+      "CREATE_TEXT",
+      { ...createOp, type: OpCode.CREATE_TEXT, data: [["Hi"]], version: 0 },
+    ],
+    ["CREATE_FILE", { ...createOp, type: OpCode.CREATE_FILE, data: file }],
+    ["SET_PARENT_KEY", { opId: "1:1", id: "1:1", type: OpCode.SET_PARENT_KEY }],
+  ])("accepts up to 8192 characters in %s", (_, partialOp) => {
+    expect(op.decode({ ...partialOp, parentKey: "x".repeat(8192) }).ok).toBe(
+      true
+    );
+    expect(op.decode({ ...partialOp, parentKey: "x".repeat(8193) }).ok).toBe(
+      false
+    );
+  });
+
+  test.each([
+    [
+      "CREATE_OBJECT",
+      { ...createOp, type: OpCode.CREATE_OBJECT, parentKey: "a" },
+    ],
+    ["UPDATE_OBJECT", { opId: "1:1", id: "1:1", type: OpCode.UPDATE_OBJECT }],
+  ])("accepts up to 8192 characters in the data keys of %s", (_, partialOp) => {
+    const longest = "x".repeat(8192);
+    const tooLong = "x".repeat(8193);
+    expect(op.decode({ ...partialOp, data: { a: 1, [longest]: 1 } }).ok).toBe(
+      true
+    );
+    expect(op.decode({ ...partialOp, data: { a: 1, [tooLong]: 1 } }).ok).toBe(
+      false
+    );
+
+    // Keys nested inside JSON values aren't Storage keys
+    expect(op.decode({ ...partialOp, data: { a: { [tooLong]: 1 } } }).ok).toBe(
+      true
+    );
+  });
+
+  test("still allows deleting longer keys from existing documents", () => {
+    expect(
+      op.decode({
+        type: OpCode.DELETE_OBJECT_KEY,
+        opId: "1:1",
+        id: "root",
+        key: "x".repeat(8193),
+      }).ok
+    ).toBe(true);
+  });
+});

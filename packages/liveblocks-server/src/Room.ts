@@ -34,7 +34,7 @@ import {
 } from "@liveblocks/core";
 import { Mutex, tryAcquire } from "async-mutex";
 import { array, formatInline } from "decoders";
-import { chunkedByCost } from "itertools";
+import { chunkedByCost, imap } from "itertools";
 import { nanoid } from "nanoid";
 
 import type { Guid } from "~/decoders";
@@ -105,20 +105,78 @@ const BLACK_HOLE = new Logger([
 function groupNodesForWebSocketMessages(
   input: Iterable<jstring<CompactNode>>
 ): Iterable<jstring<CompactNode>[]> {
-  // Cap each outgoing WebSocket message at 16 MB. CF's 32 MB message size
-  // limit only applies inbound, so the real constraint here is memory
-  // pressure: the worker has 128 MB total, and stringifying a 16 MB message
-  // costs roughly that much again in transient allocations.
-  const MAX_SIZE = 16 * MB;
+  // Cap each outgoing WebSocket message at 1 MB (measured before escaping).
+  // Each frame gets built as one big string, so smaller frames keep the heap
+  // needed to build them down. The outgoing queue still ends up holding all
+  // frames, though, since they're sent in one synchronous loop.
+  const MAX_SIZE = 1 * MB;
 
-  // Chunk to form ideal message sizes, per chunk:
-  //   chunks 0..2 → 1 MB each (fast start)
-  //   chunks 3..9 → 2, 3, 4, 5, 6, 7, 8 MB (slowly ramp up)
-  //   chunks 10+  → 8 MB (steady state)
-  const idealSize = (chunkIndex: number): number =>
-    chunkIndex < 3 ? 1 * MB : Math.min(8, chunkIndex - 1) * MB;
+  return imap(
+    // +1 for the comma that joins each node to the next one in the frame
+    chunkedByCost(input, (tup) => tup.length + 1, MAX_SIZE),
+    toOneByteChunk
+  );
+}
 
-  return chunkedByCost(input, (tup) => tup.length, MAX_SIZE, idealSize);
+const ABOVE_LATIN1 = /[\u0100-\uffff]/;
+const ABOVE_LATIN1_G = /[\u0100-\uffff]/g;
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder();
+
+/**
+ * V8 stores a string in two bytes per character as soon as it contains a
+ * single character above U+00FF (emoji, typographic quotes, CJK, ...), and
+ * joining it with other strings makes the joined result two-byte too. One
+ * such node would double the memory of the entire STORAGE_CHUNK frame it ends
+ * up in.
+ *
+ * Escaping those characters as \uXXXX keeps the frame one-byte. The escapes
+ * are plain JSON, so clients parse them back into the exact same values.
+ *
+ * An escape takes 6 bytes, though, so a frame that's mostly made of such
+ * characters (CJK text, for example) is sent as-is: escaping would make it
+ * bigger, not smaller. This has to be decided for the frame as a whole,
+ * because a single unescaped node makes the entire frame two-byte again.
+ */
+function toOneByteChunk(nodes: jstring<CompactNode>[]): jstring<CompactNode>[] {
+  let length = 0;
+  let escapeCount = 0;
+  for (const node of nodes) {
+    length += node.length;
+    if (ABOVE_LATIN1.test(node)) {
+      escapeCount += node.match(ABOVE_LATIN1_G)?.length ?? 0;
+    }
+  }
+
+  // As a two-byte string, the frame takes 2 bytes per character. Escaped, it
+  // takes 1 byte per character, plus 5 more for each escaped one. That's only
+  // smaller while fewer than 1 in 5 characters need escaping.
+  if (escapeCount === 0 || escapeCount * 5 >= length) {
+    return nodes;
+  }
+
+  return nodes.map(toOneByteJson);
+}
+
+function toOneByteJson(json: jstring<CompactNode>): jstring<CompactNode> {
+  if (!ABOVE_LATIN1.test(json)) {
+    return json;
+  }
+
+  // Such characters can only occur inside JSON string literals, where a
+  // \uXXXX escape per UTF-16 code unit is always valid (surrogate pairs
+  // included)
+  const escaped = json.replace(
+    ABOVE_LATIN1_G,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+
+  // The result of .replace() on a two-byte string is two-byte as well, even
+  // though all of its characters now fit in one byte. Decoding it from UTF-8
+  // makes V8 allocate a fresh one-byte string.
+  return utf8Decoder.decode(
+    utf8Encoder.encode(escaped)
+  ) as jstring<CompactNode>;
 }
 
 export type ActorID = Brand<number, "ActorID">;
@@ -254,6 +312,9 @@ export class BrowserSession<SM, CM extends JsonObject> {
   readonly #_debug: boolean;
   /** Updated on every incoming message (including pings) via handleData(). Used for idle timeout detection. */
   #_lastActiveAt: Millis;
+
+  /** @internal Message types not to broadcast to this session. Lazily computed by the room. */
+  deniedMsgTypes?: ReadonlySet<number>;
 
   // We keep a status in-memory in the session of whether we already sent a rejected ops message to the client.
   #_hasNotifiedClientStorageUpdateError: boolean;
@@ -420,6 +481,11 @@ type RoomOptions<SM, CM extends JsonObject, C> = {
       session: BrowserSession<SM, CM>
     ) => { allowed: true } | { allowed: false; reason: string };
 
+    /** Customize which types of broadcasted messages a session should not receive. Called at most once per session. */
+    getDeniedMsgTypes?: (
+      session: BrowserSession<SM, CM>
+    ) => ReadonlySet<number>;
+
     /** Called whenever the server acknowledged a ping with a pong */
     onDidPong?: (ctx?: C) => void | Promise<void>;
 
@@ -510,6 +576,8 @@ export class Room<RM, SM, CM extends JsonObject, C = undefined> {
       session: BrowserSession<SM, CM>
     ) => { allowed: true } | { allowed: false; reason: string };
 
+    getDeniedMsgTypes: (session: BrowserSession<SM, CM>) => ReadonlySet<number>;
+
     onDidPong?: (ctx?: C) => void | Promise<void>;
 
     onRoomWillUnload?: (ctx?: C) => void;
@@ -552,6 +620,8 @@ export class Room<RM, SM, CM extends JsonObject, C = undefined> {
             allowed: true,
           };
         }),
+
+      getDeniedMsgTypes: options?.hooks?.getDeniedMsgTypes ?? (() => new Set()),
 
       onRoomWillUnload: options?.hooks?.onRoomWillUnload,
 
@@ -1304,6 +1374,25 @@ export class Room<RM, SM, CM extends JsonObject, C = undefined> {
   }
 
   /**
+   * Sends only those messages that aren't denied for the session. Returns the
+   * result of the send, or -1 if there was nothing to send.
+   */
+  private sendAllowed(
+    session: BrowserSession<SM, CM>,
+    serverMsg: ServerMsg | readonly ServerMsg[],
+    serialized: jstring<ServerMsg>
+  ): number {
+    const denied = (session.deniedMsgTypes ??=
+      this.hooks.getDeniedMsgTypes(session));
+    if (denied.size === 0) {
+      return session.send(serialized);
+    }
+
+    const allowed = [serverMsg].flat().filter((msg) => !denied.has(msg.type));
+    return allowed.length > 0 ? session.send(allowed) : -1;
+  }
+
+  /**
    * Will send the given ServerMsg through all Session, except the Session
    * where the message originates from.
    */
@@ -1320,7 +1409,7 @@ export class Room<RM, SM, CM extends JsonObject, C = undefined> {
   ): void {
     const msg = serialize(serverMsg);
     for (const [key, session] of this.otherSessionEntries(sender)) {
-      const success = session.send(msg);
+      const success = this.sendAllowed(session, serverMsg, msg);
       if (success === 0) {
         // If there is a connection issue, terminate the session at once.
         // Note that in the case of -1 (= back pressure), we don't terminate
@@ -1351,7 +1440,7 @@ export class Room<RM, SM, CM extends JsonObject, C = undefined> {
   ): void {
     const msg = serialize(serverMsg);
     for (const [key, session] of this.sessions) {
-      const success = session.send(msg);
+      const success = this.sendAllowed(session, serverMsg, msg);
       if (success === 0) {
         // If there is a connection issue, terminate the session at once.
         // Note that in the case of -1 (= back pressure), we don't terminate

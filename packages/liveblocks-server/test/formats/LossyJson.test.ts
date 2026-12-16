@@ -15,17 +15,15 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import type { Json, NodeStream, StorageNode } from "@liveblocks/core";
+import type { Json } from "@liveblocks/core";
 import { CrdtType, makePosition } from "@liveblocks/core";
 import fc from "fast-check";
 import { reduce } from "itertools";
 import { describe, expect, test } from "vitest";
 
 import type { IReadableSnapshot } from "~";
-import {
-  snapshotToLossyJson_eager,
-  snapshotToLossyJson_lazy,
-} from "~/formats/LossyJson";
+import { snapshotToLossyJson } from "~/formats/LossyJson";
+import { plainLsonToNodeStream } from "~/formats/PlainLson";
 import { makeInMemorySnapshot as makeSnapshot } from "~/makeInMemorySnapshot";
 import { generateArbitraries } from "~test/plugins/_generateFullTestSuite";
 
@@ -33,8 +31,8 @@ function consume(gen: Iterable<string>): string {
   return reduce(gen, (x, y) => x + y, "");
 }
 
-function snapshotToLossyJson(snapshot: IReadableSnapshot) {
-  return JSON.parse(consume(snapshotToLossyJson_lazy(snapshot))) as Json;
+function toLossyJson(snapshot: IReadableSnapshot) {
+  return JSON.parse(consume(snapshotToLossyJson(snapshot))) as Json;
 }
 
 const FIRST_POSITION = makePosition();
@@ -43,7 +41,7 @@ const SECOND_POSITION = makePosition(FIRST_POSITION);
 describe("Serialization of nodes (to LossyJson format)", () => {
   test("empty storage", () => {
     const snapshot = makeSnapshot([]);
-    const json = snapshotToLossyJson(snapshot);
+    const json = toLossyJson(snapshot);
     expect(json).toEqual({});
   });
 
@@ -60,7 +58,7 @@ describe("Serialization of nodes (to LossyJson format)", () => {
       ["si:1", { data: file, parentId: "root", parentKey: "file", type: CrdtType.FILE }],
     ]);
 
-    const json = snapshotToLossyJson(snapshot);
+    const json = toLossyJson(snapshot);
     expect(json).toEqual({
       file,
     });
@@ -76,7 +74,7 @@ describe("Serialization of nodes (to LossyJson format)", () => {
       ["si:4", { data: { a: 1 }, parentId: "root", parentKey: "child2", type: 0 }],
     ]);
 
-    const json = snapshotToLossyJson(snapshot);
+    const json = toLossyJson(snapshot);
     expect(json).toEqual({
       ver: 1,
       child: {
@@ -97,7 +95,7 @@ describe("Serialization of nodes (to LossyJson format)", () => {
       ["si:4", { data: { a: 1 }, parentId: "root", parentKey: "child2", type: 0 }],
     ]);
 
-    const json = snapshotToLossyJson(snapshot);
+    const json = toLossyJson(snapshot);
     expect(json).toEqual({
       child: {
         a: 1,
@@ -117,7 +115,7 @@ describe("Serialization of nodes (to LossyJson format)", () => {
       ["si:4", { data: { a: 2 }, parentId: "si:1", parentKey: "third", type: CrdtType.OBJECT }],
     ]);
 
-    const json = snapshotToLossyJson(snapshot);
+    const json = toLossyJson(snapshot);
     expect(json).toEqual({
       map1: {
         first: { a: 0 },
@@ -136,7 +134,7 @@ describe("Serialization of nodes (to LossyJson format)", () => {
       ["si:4", { data: { a: 3 }, parentId: "si:3", parentKey: "subSecond", type: CrdtType.OBJECT }],
     ]);
 
-    const json = snapshotToLossyJson(snapshot);
+    const json = toLossyJson(snapshot);
     expect(json).toEqual({
       list1: [{ a: 0 }, { a: 1, subSecond: { a: 3 } }],
     });
@@ -150,7 +148,7 @@ describe("Serialization of nodes (to LossyJson format)", () => {
       ["si:3", { data: 1, parentId: "si:1", parentKey: SECOND_POSITION, type: CrdtType.REGISTER }],
     ]);
 
-    const json = snapshotToLossyJson(snapshot);
+    const json = toLossyJson(snapshot);
     expect(json).toEqual({ list1: [0, 1] });
   });
 
@@ -162,7 +160,7 @@ describe("Serialization of nodes (to LossyJson format)", () => {
       ["si:3", { parentId: "root", parentKey: "map", type: CrdtType.MAP }],
     ]);
 
-    const json = snapshotToLossyJson(snapshot);
+    const json = toLossyJson(snapshot);
     expect(json).toEqual({
       list: [],
       obj: {},
@@ -171,119 +169,87 @@ describe("Serialization of nodes (to LossyJson format)", () => {
   });
 });
 
-describe("streaming === nonstreaming equivalence", () => {
-  function streamingResult(nodes: StorageNode[]): string {
-    return consume(snapshotToLossyJson_lazy(makeSnapshot(nodes)));
+/**
+ * The LossyJson that a Plain LSON document should serialize to: every
+ * `{ liveblocksType, data }` wrapper replaced by its data.
+ */
+function unwrapPlainLson(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(unwrapPlainLson);
   }
-
-  function nonstreamingResult(nodes: StorageNode[]): string {
-    return JSON.stringify(snapshotToLossyJson_eager(makeSnapshot(nodes)));
+  if (value === null || typeof value !== "object") {
+    return value;
   }
+  if ("liveblocksType" in value && "data" in value) {
+    const { liveblocksType, data } = value;
+    return liveblocksType === "LiveText" || liveblocksType === "LiveFile"
+      ? data
+      : unwrapPlainLson(data);
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [k, unwrapPlainLson(v)])
+  );
+}
 
-  test("empty storage", () => {
-    const nodes: StorageNode[] = [];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
-  });
-
+describe("Serialization edge cases (to LossyJson format)", () => {
   test("flat object with static data", () => {
     // prettier-ignore
-    const nodes: StorageNode[] = [
+    const snapshot = makeSnapshot([
       ["root", { data: { a: 1, b: "hello", c: null, d: true }, type: 0 }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
-  });
-
-  test("nested LiveObjects", () => {
-    // prettier-ignore
-    const nodes: StorageNode[] = [
-      ["root", { data: { ver: 1 }, type: 0 }],
-      ["si:1", { data: { a: 1 }, parentId: "root", parentKey: "child", type: 0 }],
-      ["si:2", { data: { b: 2 }, parentId: "si:1", parentKey: "subchild1", type: 0 }],
-      ["si:3", { data: { c: 2 }, parentId: "si:1", parentKey: "subchild2", type: 0 }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
-  });
-
-  test("LiveList with LiveObjects and registers", () => {
-    const FIRST = makePosition();
-    const SECOND = makePosition(FIRST);
-    // prettier-ignore
-    const nodes: StorageNode[] = [
-      ["si:1", { parentId: "root", parentKey: "list1", type: CrdtType.LIST }],
-      ["si:2", { data: { a: 0 }, parentId: "si:1", parentKey: FIRST, type: CrdtType.OBJECT }],
-      ["si:3", { data: 1, parentId: "si:1", parentKey: SECOND, type: CrdtType.REGISTER }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
-  });
-
-  test("LiveMap with LiveObjects", () => {
-    // prettier-ignore
-    const nodes: StorageNode[] = [
-      ["si:1", { parentId: "root", parentKey: "map1", type: CrdtType.MAP }],
-      ["si:2", { data: { a: 0 }, parentId: "si:1", parentKey: "first", type: CrdtType.OBJECT }],
-      ["si:3", { data: { a: 1 }, parentId: "si:1", parentKey: "second", type: CrdtType.OBJECT }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
-  });
-
-  test("empty LiveList, LiveMap, LiveObject", () => {
-    // prettier-ignore
-    const nodes: StorageNode[] = [
-      ["si:1", { parentId: "root", parentKey: "list", type: CrdtType.LIST }],
-      ["si:2", { parentId: "root", parentKey: "map", type: CrdtType.MAP }],
-      ["si:3", { data: {}, parentId: "root", parentKey: "obj", type: CrdtType.OBJECT }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
+    ]);
+    expect(toLossyJson(snapshot)).toEqual({
+      a: 1,
+      b: "hello",
+      c: null,
+      d: true,
+    });
   });
 
   test("deeply nested: Object > List > Object > Map > Object", () => {
-    const FIRST = makePosition();
     // prettier-ignore
-    const nodes: StorageNode[] = [
+    const snapshot = makeSnapshot([
       ["si:1", { data: { x: 1 }, parentId: "root", parentKey: "level1", type: CrdtType.OBJECT }],
       ["si:2", { parentId: "si:1", parentKey: "items", type: CrdtType.LIST }],
-      ["si:3", { data: { y: 2 }, parentId: "si:2", parentKey: FIRST, type: CrdtType.OBJECT }],
+      ["si:3", { data: { y: 2 }, parentId: "si:2", parentKey: FIRST_POSITION, type: CrdtType.OBJECT }],
       ["si:4", { parentId: "si:3", parentKey: "lookup", type: CrdtType.MAP }],
       ["si:5", { data: { z: 3 }, parentId: "si:4", parentKey: "entry", type: CrdtType.OBJECT }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
+    ]);
+    expect(toLossyJson(snapshot)).toEqual({
+      level1: { x: 1, items: [{ y: 2, lookup: { entry: { z: 3 } } }] },
+    });
   });
 
   test("LiveList with register values of various types", () => {
-    const FIRST = makePosition();
-    const SECOND = makePosition(FIRST);
-    const THIRD = makePosition(SECOND);
     // prettier-ignore
-    const nodes: StorageNode[] = [
+    const snapshot = makeSnapshot([
       ["si:1", { parentId: "root", parentKey: "list", type: CrdtType.LIST }],
-      ["si:2", { data: "string", parentId: "si:1", parentKey: FIRST, type: CrdtType.REGISTER }],
-      ["si:3", { data: 42, parentId: "si:1", parentKey: SECOND, type: CrdtType.REGISTER }],
-      ["si:4", { data: null, parentId: "si:1", parentKey: THIRD, type: CrdtType.REGISTER }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
+      ["si:2", { data: "string", parentId: "si:1", parentKey: FIRST_POSITION, type: CrdtType.REGISTER }],
+      ["si:3", { data: 42, parentId: "si:1", parentKey: SECOND_POSITION, type: CrdtType.REGISTER }],
+      ["si:4", { data: null, parentId: "si:1", parentKey: makePosition(SECOND_POSITION), type: CrdtType.REGISTER }],
+    ]);
+    expect(toLossyJson(snapshot)).toEqual({
+      list: ["string", 42, null],
+    });
   });
 
   test("LiveMap with register values", () => {
     // prettier-ignore
-    const nodes: StorageNode[] = [
+    const snapshot = makeSnapshot([
       ["si:1", { parentId: "root", parentKey: "map", type: CrdtType.MAP }],
       ["si:2", { data: { nested: [1, 2, 3] }, parentId: "si:1", parentKey: "obj", type: CrdtType.REGISTER }],
       ["si:3", { data: "plain", parentId: "si:1", parentKey: "str", type: CrdtType.REGISTER }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
+    ]);
+    expect(toLossyJson(snapshot)).toEqual({
+      map: { obj: { nested: [1, 2, 3] }, str: "plain" },
+    });
   });
 
-  test("property: holds for any valid node stream", () => {
+  test("property: any document is serialized to its data without the wrappers", () => {
     const arb = generateArbitraries();
     fc.assert(
-      fc.property(arb.nodeStream(), (nodeStream: NodeStream) => {
-        const nodes = [...nodeStream];
-        // Compare parsed JSON, not raw strings — JSON.stringify may reorder
-        // integer-like keys (e.g. "0") before string keys, while the streaming
-        // path always emits static data keys first.
-        expect(JSON.parse(streamingResult(nodes))).toEqual(
-          JSON.parse(nonstreamingResult(nodes))
-        );
+      fc.property(arb.plainLsonTree(), (doc) => {
+        const snapshot = makeSnapshot([...plainLsonToNodeStream(doc)]);
+        expect(toLossyJson(snapshot)).toEqual(unwrapPlainLson(doc));
       })
     );
   });

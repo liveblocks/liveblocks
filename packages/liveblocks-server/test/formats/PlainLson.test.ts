@@ -17,7 +17,6 @@
 
 import type {
   NodeMap,
-  NodeStream,
   PlainLsonObject,
   SerializedCrdt,
   StorageNode,
@@ -30,8 +29,7 @@ import { describe, expect, test } from "vitest";
 import type { IReadableSnapshot } from "~";
 import {
   plainLsonToNodeStream,
-  snapshotToPlainLson_eager,
-  snapshotToPlainLson_lazy,
+  snapshotToPlainLson,
 } from "~/formats/PlainLson";
 import { makeInMemorySnapshot as makeSnapshot } from "~/makeInMemorySnapshot";
 import { generateArbitraries } from "~test/plugins/_generateFullTestSuite";
@@ -44,10 +42,8 @@ function consume(gen: Iterable<string>): string {
   return reduce(gen, (x, y) => x + y, "");
 }
 
-function snapshotToPlainLson(snapshot: IReadableSnapshot): PlainLsonObject {
-  return JSON.parse(
-    consume(snapshotToPlainLson_lazy(snapshot))
-  ) as PlainLsonObject;
+function toPlainLson(snapshot: IReadableSnapshot): PlainLsonObject {
+  return JSON.parse(consume(snapshotToPlainLson(snapshot))) as PlainLsonObject;
 }
 
 const FIRST_POSITION = makePosition();
@@ -57,7 +53,7 @@ describe("Serialization of nodes (to PlainLson format)", () => {
   test("empty storage", () => {
     const snapshot = makeSnapshot([]);
 
-    const plainLson = snapshotToPlainLson(snapshot);
+    const plainLson = toPlainLson(snapshot);
     expect(plainLson).toEqual({
       liveblocksType: "LiveObject",
       data: {},
@@ -82,7 +78,7 @@ describe("Serialization of nodes (to PlainLson format)", () => {
       ["si:1", { data: file, parentId: "root", parentKey: "file", type: CrdtType.FILE }],
     ];
 
-    const plainLson = snapshotToPlainLson(makeSnapshot(nodes));
+    const plainLson = toPlainLson(makeSnapshot(nodes));
     expect(plainLson).toEqual({
       liveblocksType: "LiveObject",
       data: {
@@ -107,7 +103,7 @@ describe("Serialization of nodes (to PlainLson format)", () => {
       ["si:4", { data: { a: 1 }, parentId: "root", parentKey: "child2", type: 0 }],
     ];
 
-    const plainLson = snapshotToPlainLson(makeSnapshot(nodes));
+    const plainLson = toPlainLson(makeSnapshot(nodes));
     expect(plainLson).toEqual({
       liveblocksType: "LiveObject",
       data: {
@@ -137,7 +133,7 @@ describe("Serialization of nodes (to PlainLson format)", () => {
       ["si:4", { data: { a: 1 }, parentId: "root", parentKey: "child2", type: 0 }],
     ];
 
-    const plainLson = snapshotToPlainLson(makeSnapshot(nodes));
+    const plainLson = toPlainLson(makeSnapshot(nodes));
     expect(plainLson).toEqual({
       liveblocksType: "LiveObject",
       data: {
@@ -167,7 +163,7 @@ describe("Serialization of nodes (to PlainLson format)", () => {
       ["si:4", { data: { a: 2 }, parentId: "si:1", parentKey: "third", type: CrdtType.OBJECT }],
     ];
 
-    const plainLson = snapshotToPlainLson(makeSnapshot(nodes));
+    const plainLson = toPlainLson(makeSnapshot(nodes));
     expect(plainLson).toEqual({
       liveblocksType: "LiveObject",
       data: {
@@ -196,7 +192,7 @@ describe("Serialization of nodes (to PlainLson format)", () => {
       ["si:4", { data: { a: 3 }, parentId: "si:3", parentKey: "subSecond", type: CrdtType.OBJECT }],
     ];
 
-    const plainLson = snapshotToPlainLson(makeSnapshot(nodes));
+    const plainLson = toPlainLson(makeSnapshot(nodes));
     expect(plainLson).toEqual({
       liveblocksType: "LiveObject",
       data: {
@@ -232,7 +228,7 @@ describe("Serialization of nodes (to PlainLson format)", () => {
       ["si:3", { data: 1, parentId: "si:1", parentKey: SECOND_POSITION, type: CrdtType.REGISTER }],
     ];
 
-    const plainLson = snapshotToPlainLson(makeSnapshot(nodes));
+    const plainLson = toPlainLson(makeSnapshot(nodes));
     expect(plainLson).toEqual({
       liveblocksType: "LiveObject",
       data: {
@@ -257,7 +253,7 @@ describe("Serialization of nodes (to PlainLson format)", () => {
       ["si:3", { data: {}, parentId: "root", parentKey: "obj", type: CrdtType.OBJECT }],
     ];
 
-    const plainLson = snapshotToPlainLson(makeSnapshot(nodes));
+    const plainLson = toPlainLson(makeSnapshot(nodes));
     expect(plainLson).toEqual({
       liveblocksType: "LiveObject",
       data: {
@@ -286,7 +282,7 @@ describe("Serialization of nodes (to PlainLson format)", () => {
       ],
     ];
 
-    const plainLson = snapshotToPlainLson(makeSnapshot(nodes));
+    const plainLson = toPlainLson(makeSnapshot(nodes));
     expect(plainLson).toEqual({
       liveblocksType: "LiveObject",
       data: {
@@ -477,129 +473,117 @@ describe("Deserialization of nodes (from PlainLson format)", () => {
   });
 });
 
-describe("streaming === nonstreaming equivalence", () => {
-  function streamingResult(nodes: StorageNode[]): string {
-    return consume(snapshotToPlainLson_lazy(makeSnapshot(nodes)));
-  }
-
-  function nonstreamingResult(nodes: StorageNode[]): string {
-    return JSON.stringify(snapshotToPlainLson_eager(makeSnapshot(nodes)));
-  }
-
-  test("empty storage", () => {
-    const nodes: StorageNode[] = [];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
-  });
-
+describe("Serialization edge cases (to PlainLson format)", () => {
   test("flat object with static data", () => {
     // prettier-ignore
-    const nodes: StorageNode[] = [
+    const snapshot = makeSnapshot([
       ["root", { data: { a: 1, b: "hello", c: null, d: true }, type: 0 }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
-  });
-
-  test("nested LiveObjects", () => {
-    // prettier-ignore
-    const nodes: StorageNode[] = [
-      ["root", { data: { ver: 1 }, type: 0 }],
-      ["si:1", { data: { a: 1 }, parentId: "root", parentKey: "child", type: 0 }],
-      ["si:2", { data: { b: 2 }, parentId: "si:1", parentKey: "subchild1", type: 0 }],
-      ["si:3", { data: { c: 2 }, parentId: "si:1", parentKey: "subchild2", type: 0 }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
-  });
-
-  test("LiveList with LiveObjects and registers", () => {
-    // prettier-ignore
-    const nodes: StorageNode[] = [
-      ["si:1", { parentId: "root", parentKey: "list1", type: CrdtType.LIST }],
-      ["si:2", { data: { a: 0 }, parentId: "si:1", parentKey: FIRST_POSITION, type: CrdtType.OBJECT }],
-      ["si:3", { data: 1, parentId: "si:1", parentKey: SECOND_POSITION, type: CrdtType.REGISTER }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
-  });
-
-  test("LiveMap with LiveObjects", () => {
-    // prettier-ignore
-    const nodes: StorageNode[] = [
-      ["si:1", { parentId: "root", parentKey: "map1", type: CrdtType.MAP }],
-      ["si:2", { data: { a: 0 }, parentId: "si:1", parentKey: "first", type: CrdtType.OBJECT }],
-      ["si:3", { data: { a: 1 }, parentId: "si:1", parentKey: "second", type: CrdtType.OBJECT }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
-  });
-
-  test("empty LiveList, LiveMap, LiveObject", () => {
-    // prettier-ignore
-    const nodes: StorageNode[] = [
-      ["si:1", { parentId: "root", parentKey: "list", type: CrdtType.LIST }],
-      ["si:2", { parentId: "root", parentKey: "map", type: CrdtType.MAP }],
-      ["si:3", { data: {}, parentId: "root", parentKey: "obj", type: CrdtType.OBJECT }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
-  });
-
-  test("LiveText", () => {
-    const nodes: StorageNode[] = [
-      [
-        "si:1",
-        {
-          parentId: "root",
-          parentKey: "text",
-          type: CrdtType.TEXT,
-          data: [["Hello", { bold: true }], [" world"]],
-          version: 2,
-        },
-      ],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
+    ]);
+    expect(toPlainLson(snapshot)).toEqual({
+      liveblocksType: "LiveObject",
+      data: { a: 1, b: "hello", c: null, d: true },
+    });
   });
 
   test("deeply nested: Object > List > Object > Map > Object", () => {
     // prettier-ignore
-    const nodes: StorageNode[] = [
+    const snapshot = makeSnapshot([
       ["si:1", { data: { x: 1 }, parentId: "root", parentKey: "level1", type: CrdtType.OBJECT }],
       ["si:2", { parentId: "si:1", parentKey: "items", type: CrdtType.LIST }],
       ["si:3", { data: { y: 2 }, parentId: "si:2", parentKey: FIRST_POSITION, type: CrdtType.OBJECT }],
       ["si:4", { parentId: "si:3", parentKey: "lookup", type: CrdtType.MAP }],
       ["si:5", { data: { z: 3 }, parentId: "si:4", parentKey: "entry", type: CrdtType.OBJECT }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
+    ]);
+    expect(toPlainLson(snapshot)).toEqual({
+      liveblocksType: "LiveObject",
+      data: {
+        level1: {
+          liveblocksType: "LiveObject",
+          data: {
+            x: 1,
+            items: {
+              liveblocksType: "LiveList",
+              data: [
+                {
+                  liveblocksType: "LiveObject",
+                  data: {
+                    y: 2,
+                    lookup: {
+                      liveblocksType: "LiveMap",
+                      data: {
+                        entry: { liveblocksType: "LiveObject", data: { z: 3 } },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
   });
 
   test("LiveList with register values of various types", () => {
     // prettier-ignore
-    const nodes: StorageNode[] = [
+    const snapshot = makeSnapshot([
       ["si:1", { parentId: "root", parentKey: "list", type: CrdtType.LIST }],
       ["si:2", { data: "string", parentId: "si:1", parentKey: FIRST_POSITION, type: CrdtType.REGISTER }],
       ["si:3", { data: 42, parentId: "si:1", parentKey: SECOND_POSITION, type: CrdtType.REGISTER }],
       ["si:4", { data: null, parentId: "si:1", parentKey: makePosition(SECOND_POSITION), type: CrdtType.REGISTER }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
+    ]);
+    expect(toPlainLson(snapshot)).toEqual({
+      liveblocksType: "LiveObject",
+      data: {
+        list: { liveblocksType: "LiveList", data: ["string", 42, null] },
+      },
+    });
   });
 
   test("LiveMap with register values", () => {
     // prettier-ignore
-    const nodes: StorageNode[] = [
+    const snapshot = makeSnapshot([
       ["si:1", { parentId: "root", parentKey: "map", type: CrdtType.MAP }],
       ["si:2", { data: { nested: [1, 2, 3] }, parentId: "si:1", parentKey: "obj", type: CrdtType.REGISTER }],
       ["si:3", { data: "plain", parentId: "si:1", parentKey: "str", type: CrdtType.REGISTER }],
-    ];
-    expect(streamingResult(nodes)).toBe(nonstreamingResult(nodes));
+    ]);
+    expect(toPlainLson(snapshot)).toEqual({
+      liveblocksType: "LiveObject",
+      data: {
+        map: {
+          liveblocksType: "LiveMap",
+          data: { obj: { nested: [1, 2, 3] }, str: "plain" },
+        },
+      },
+    });
   });
 
-  test("property: holds for any valid node stream", () => {
+  test("large documents are yielded in multiple chunks", () => {
+    const doc: PlainLsonObject = {
+      liveblocksType: "LiveObject",
+      data: {
+        items: {
+          liveblocksType: "LiveList",
+          data: Array.from({ length: 5000 }, (_, i) => ({
+            liveblocksType: "LiveObject" as const,
+            data: { index: i, name: `Item ${i}` },
+          })),
+        },
+      },
+    };
+
+    const snapshot = makeSnapshot([...plainLsonToNodeStream(doc)]);
+    const chunks = Array.from(snapshotToPlainLson(snapshot));
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(JSON.parse(chunks.join(""))).toEqual(doc);
+  });
+
+  test("property: any document round-trips through nodes unchanged", () => {
     const arb = generateArbitraries();
     fc.assert(
-      fc.property(arb.nodeStream(), (nodeStream: NodeStream) => {
-        const nodes = [...nodeStream];
-        // Compare parsed JSON, not raw strings — JSON.stringify may reorder
-        // integer-like keys (e.g. "0") before string keys, while the streaming
-        // path always emits static data keys first.
-        expect(JSON.parse(streamingResult(nodes))).toEqual(
-          JSON.parse(nonstreamingResult(nodes))
-        );
+      fc.property(arb.plainLsonTree(), (doc) => {
+        const snapshot = makeSnapshot([...plainLsonToNodeStream(doc)]);
+        expect(toPlainLson(snapshot)).toEqual(doc);
       })
     );
   });
