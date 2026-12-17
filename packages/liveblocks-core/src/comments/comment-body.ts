@@ -569,10 +569,14 @@ const stringifyCommentBodyMarkdownElements: StringifyCommentBodyElements<BaseUse
         // Code spans do not interpret backslash escapes. Use a delimiter longer
         // than any run of backticks in the text, and pad when CommonMark would
         // otherwise merge delimiters or strip surrounding spaces.
-        const backticks = children.match(/`+/g) ?? [];
-        const delimiter = "`".repeat(
-          Math.max(0, ...backticks.map((run) => run.length)) + 1
-        );
+        let longestRunLength = 0;
+        for (const [run] of children.matchAll(/`+/g)) {
+          if (run.length > longestRunLength) {
+            longestRunLength = run.length;
+          }
+        }
+
+        const delimiter = "`".repeat(longestRunLength + 1);
         const padding =
           children.startsWith("`") ||
           children.endsWith("`") ||
