@@ -581,6 +581,107 @@ describe("LiveMap", () => {
     await assertUndoRedo();
   });
 
+  describe("undo directly followed by redo", () => {
+    // Waits until the server has acknowledged everything client A sent, and
+    // client B has received it
+    async function expectBothInSync(
+      roomA: { getStorageStatus(): string },
+      storageA: { root: { toJSON(): unknown } },
+      storageB: { root: { toJSON(): unknown } },
+      data: unknown
+    ) {
+      await vi.waitFor(() => {
+        expect(roomA.getStorageStatus()).toBe("synchronized");
+        expect(storageB.root.toJSON()).toEqual(data);
+      });
+      expect(storageA.root.toJSON()).toEqual(data);
+    }
+
+    test("keeps a LiveObject that was set", async () => {
+      const { roomA, storageA, storageB } = await prepareStorageTest<{
+        map: LiveMap<string, LiveObject<{ a: number }>>;
+      }>({
+        liveblocksType: "LiveObject",
+        data: { map: { liveblocksType: "LiveMap", data: {} } },
+      });
+
+      // All in the same tick, before the server acknowledged anything
+      storageA.root.get("map").set("first", new LiveObject({ a: 0 }));
+      roomA.history.undo();
+      roomA.history.redo();
+
+      await expectBothInSync(roomA, storageA, storageB, {
+        map: { first: { a: 0 } },
+      });
+    });
+
+    test("keeps a value that was set", async () => {
+      const { roomA, storageA, storageB, expectStorage } =
+        await prepareStorageTest<{
+          map: LiveMap<string, number>;
+        }>({
+          liveblocksType: "LiveObject",
+          data: { map: { liveblocksType: "LiveMap", data: {} } },
+        });
+
+      storageA.root.get("map").set("first", 1);
+      await expectStorage({ map: { first: 1 } });
+
+      // After the server acknowledged the set
+      roomA.history.undo();
+      roomA.history.redo();
+
+      await expectBothInSync(roomA, storageA, storageB, {
+        map: { first: 1 },
+      });
+    });
+
+    test("keeps a nested structure that was deleted and restored twice", async () => {
+      const { roomA, storageA, storageB, expectStorage } =
+        await prepareStorageTest<{
+          map: LiveMap<string, LiveList<number>>;
+        }>({
+          liveblocksType: "LiveObject",
+          data: {
+            map: {
+              liveblocksType: "LiveMap",
+              data: { first: { liveblocksType: "LiveList", data: [1, 2] } },
+            },
+          },
+        });
+
+      storageA.root.get("map").delete("first");
+      await expectStorage({ map: {} });
+
+      roomA.history.undo();
+      roomA.history.redo();
+      roomA.history.undo();
+
+      await expectBothInSync(roomA, storageA, storageB, {
+        map: { first: [1, 2] },
+      });
+    });
+
+    test("removes what the last undo removed", async () => {
+      const { roomA, storageA, storageB, expectStorage } =
+        await prepareStorageTest<{
+          map: LiveMap<string, LiveObject<{ a: number }>>;
+        }>({
+          liveblocksType: "LiveObject",
+          data: { map: { liveblocksType: "LiveMap", data: {} } },
+        });
+
+      storageA.root.get("map").set("first", new LiveObject({ a: 0 }));
+      await expectStorage({ map: { first: { a: 0 } } });
+
+      roomA.history.undo();
+      roomA.history.redo();
+      roomA.history.undo();
+
+      await expectBothInSync(roomA, storageA, storageB, { map: {} });
+    });
+  });
+
   describe("subscriptions", () => {
     test("simple action", async () => {
       const { room, root } = await prepareIsolatedStorageTest<{

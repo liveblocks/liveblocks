@@ -139,6 +139,11 @@ export class LiveMap<
     const child = creationOpToLiveNode(op);
 
     if (this._pool.getNode(id) !== undefined) {
+      if (this.#unacknowledgedSet.get(key) === opId) {
+        // Acknowledgment from local operation
+        this.#unacknowledgedSet.delete(key);
+      }
+
       return { modified: false };
     }
 

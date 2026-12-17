@@ -348,6 +348,19 @@ export abstract class AbstractCrdt {
     switch (op.type) {
       case OpCode.DELETE_CRDT: {
         if (this.parent.type === "HasParent") {
+          if (
+            source.origin === "local" &&
+            !source.optimistic &&
+            this.#isRecreationPending(this.parent.node)
+          ) {
+            // The server confirms a delete this client made earlier, but the
+            // client has since put this very node back (undo followed by
+            // redo) with a Create op that is still pending. That Create op
+            // is newer than the delete, so the node has to stay: its own ack
+            // is a no-op for a node that already exists.
+            return { modified: false };
+          }
+
           return this.parent.node._detachChild(
             crdtAsLiveNode(this),
             toUpdateSource(source)
@@ -359,6 +372,29 @@ export abstract class AbstractCrdt {
     }
 
     return { modified: false };
+  }
+
+  /**
+   * Whether this client has a still-unacknowledged Create op that (re)creates
+   * this node under the given parent. Only history replays do that: they
+   * restore a deleted node under its original ID.
+   */
+  #isRecreationPending(parentNode: LiveNode): boolean {
+    const parentId = parentNode._id;
+    if (
+      this.#pool === undefined ||
+      this.#id === undefined ||
+      parentId === undefined
+    ) {
+      return false;
+    }
+
+    for (const op of this.#pool.unacknowledgedOps.getByParentId(parentId)) {
+      if (op.id === this.#id) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** @internal */
