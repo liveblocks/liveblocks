@@ -1,5 +1,12 @@
 ## vNEXT
 
+## v3.25.3
+
+### `@liveblocks/client` and `@liveblocks/node`
+
+- Fix inline code spans in `stringifyCommentBody`. (Thanks @pcbeingused33 for
+  the contribution!)
+
 ## v3.25.2
 
 ### `@liveblocks/client`
