@@ -1,5 +1,7 @@
 ## vNEXT (not yet released)
 
+## v1.10.0
+
 - **Breaking:** Remove `snapshotToPlainLson_eager` and
   `snapshotToLossyJson_eager`, and rename `snapshotToPlainLson_lazy` →
   `snapshotToPlainLson` and `snapshotToLossyJson_lazy` → `snapshotToLossyJson`.
