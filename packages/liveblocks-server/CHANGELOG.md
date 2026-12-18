@@ -6,6 +6,8 @@
   Serialization now always streams, which uses much less memory on large
   documents.
 - Add `Storage.isEmpty()`.
+- `Room` now enforces room permissions on WebSocket connections. This used to be
+  deliberately left to implementors, but no longer is.
 
 ## v1.9.0
 

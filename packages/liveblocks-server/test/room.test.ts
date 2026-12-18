@@ -15,7 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import type { SerializedCrdt } from "@liveblocks/core";
+import type { Json, JsonObject, SerializedCrdt } from "@liveblocks/core";
 import {
   ClientMsgCode,
   CrdtType,
@@ -25,8 +25,10 @@ import {
 } from "@liveblocks/core";
 import { E_ALREADY_LOCKED } from "async-mutex";
 import { describe, expect, test, vi } from "vitest";
+import * as Y from "yjs";
 
 import { makeNewInMemoryDriver } from "~/plugins/InMemoryDriver";
+import { FeedMsgCode } from "~/protocol";
 import type { ActorID } from "~/Room";
 import { Room } from "~/Room";
 
@@ -694,5 +696,484 @@ describe("room (w/ last actor ID)", () => {
       // ...but https://github.com/oven-sh/bun/issues/6754 😬
       //
     }
+  });
+});
+
+describe("session scopes", () => {
+  function setupRoom(
+    isClientMsgAllowed?: () =>
+      | { allowed: true }
+      | { allowed: false; reason: string }
+  ) {
+    const storage = makeNewInMemoryDriver({
+      initialNodes: [
+        ["root", { type: CrdtType.OBJECT, data: { a: "original" } }],
+      ],
+    });
+    return new Room("my-room", { storage, hooks: { isClientMsgAllowed } });
+  }
+
+  function connect(room: Room<string, unknown, JsonObject>, scopes: string[]) {
+    const ticket = room.createTicket({ scopes });
+    const socket = new MockServerWebSocket();
+    const spy = vi.spyOn(socket, "send");
+    room.startBrowserSession(ticket, socket);
+    return {
+      send: (...msgs: Json[]) =>
+        room.handleData(ticket.sessionKey, JSON.stringify(msgs)),
+      /** Returns all messages received since the last call */
+      receive: () => {
+        const msgs = spy.mock.calls.flatMap(
+          ([data]) => JSON.parse(data) as { type: number } | { type: number }[]
+        );
+        spy.mockClear();
+        return msgs;
+      },
+    };
+  }
+
+  function updateStorage(value: string) {
+    return {
+      type: ClientMsgCode.UPDATE_STORAGE,
+      ops: [
+        {
+          type: OpCode.UPDATE_OBJECT,
+          id: "root",
+          opId: "op1",
+          data: { a: value },
+        },
+      ],
+    };
+  }
+
+  function updateYdoc(text: string) {
+    const doc = new Y.Doc();
+    doc.getText("text").insert(0, text);
+    const update = Y.encodeStateAsUpdate(doc);
+    return {
+      type: ClientMsgCode.UPDATE_YDOC,
+      update: Buffer.from(update).toString("base64"),
+    };
+  }
+
+  test.each([
+    { scopes: ["*:write"] },
+    { scopes: ["room:write"] },
+    { scopes: ["*:read", "storage:write"] },
+  ])("can write Storage and Yjs with $scopes", async ({ scopes }) => {
+    const room = setupRoom();
+    const other = connect(room, ["*:write"]);
+    const client = connect(room, scopes);
+    other.receive();
+
+    await client.send(updateStorage("changed"));
+    await client.send(updateYdoc("hi"));
+
+    expect(room.driver.get_node("root")).toEqual({
+      type: CrdtType.OBJECT,
+      data: { a: "changed" },
+    });
+    expect(other.receive().map((msg) => msg.type)).toEqual([
+      ServerMsgCode.UPDATE_STORAGE,
+      ServerMsgCode.UPDATE_YDOC,
+    ]);
+  });
+
+  test.each([
+    { scopes: ["*:read"] },
+    { scopes: ["room:read"] },
+    { scopes: ["*:read", "storage:none"] },
+    { scopes: ["*:read", "feeds:write"] },
+    { scopes: ["*:write", "storage:read"] },
+    { scopes: ["*:write", "storage:none"] },
+  ])("cannot write Storage or Yjs with $scopes", async ({ scopes }) => {
+    const room = setupRoom();
+    const other = connect(room, ["*:write"]);
+    const client = connect(room, scopes);
+    other.receive();
+    client.receive();
+
+    await client.send(updateStorage("changed"));
+    await client.send(updateYdoc("hi"));
+
+    expect(room.driver.get_node("root")).toEqual({
+      type: CrdtType.OBJECT,
+      data: { a: "original" },
+    });
+    expect(other.receive()).toEqual([]);
+    expect(client.receive()).toEqual([
+      {
+        type: ServerMsgCode.REJECT_STORAGE_OP,
+        opIds: ["op1"],
+        reason: "Missing write permission",
+      },
+    ]);
+  });
+
+  test.each([
+    { scopes: ["*:read"] },
+    { scopes: ["room:read"] },
+    { scopes: ["*:write", "storage:read"] },
+    { scopes: ["*:read", "feeds:none"] },
+  ])("can fetch Storage and Yjs with $scopes", async ({ scopes }) => {
+    const room = setupRoom();
+    await connect(room, ["*:write"]).send(updateYdoc("hi"));
+    const client = connect(room, scopes);
+    client.receive();
+
+    await client.send({ type: ClientMsgCode.FETCH_STORAGE });
+    await client.send({ type: ClientMsgCode.FETCH_YDOC, vector: "" });
+
+    expect(client.receive().map((msg) => msg.type)).toEqual([
+      ServerMsgCode.STORAGE_CHUNK,
+      ServerMsgCode.STORAGE_STREAM_END,
+      ServerMsgCode.UPDATE_YDOC,
+    ]);
+  });
+
+  test.each([
+    { scopes: ["*:read", "storage:none"] },
+    { scopes: ["*:write", "storage:none"] },
+  ])("cannot fetch Storage or Yjs with $scopes", async ({ scopes }) => {
+    const room = setupRoom();
+    await connect(room, ["*:write"]).send(updateYdoc("hi"));
+    const client = connect(room, scopes);
+    client.receive();
+
+    await client.send({ type: ClientMsgCode.FETCH_STORAGE });
+    await client.send({ type: ClientMsgCode.FETCH_YDOC, vector: "" });
+
+    expect(client.receive()).toEqual([
+      {
+        type: ServerMsgCode.REJECT_STORAGE_OP,
+        opIds: [],
+        reason: "Missing storage read permission",
+      },
+    ]);
+  });
+
+  function setupRoomWithFeed() {
+    const room = setupRoom();
+    room.createFeed({ feedId: "feed1", metadata: { name: "original" } });
+    room.addFeedMessage("feed1", { id: "msg1", data: { text: "original" } });
+    return room;
+  }
+
+  const feedWrites = [
+    { type: FeedMsgCode.ADD_FEED, feedId: "feed2" },
+    {
+      type: FeedMsgCode.UPDATE_FEED,
+      feedId: "feed1",
+      metadata: { name: "changed" },
+    },
+    {
+      type: FeedMsgCode.ADD_FEED_MESSAGE,
+      feedId: "feed1",
+      id: "msg2",
+      data: { text: "added" },
+    },
+    {
+      type: FeedMsgCode.UPDATE_FEED_MESSAGE,
+      feedId: "feed1",
+      messageId: "msg1",
+      data: { text: "changed" },
+    },
+    {
+      type: FeedMsgCode.DELETE_FEED_MESSAGE,
+      feedId: "feed1",
+      messageId: "msg1",
+    },
+    { type: FeedMsgCode.DELETE_FEED, feedId: "feed1" },
+  ];
+
+  test.each([
+    { scopes: ["*:write"] },
+    { scopes: ["room:write"] },
+    { scopes: ["*:read", "feeds:write"] },
+  ])("can write feeds with $scopes", async ({ scopes }) => {
+    const room = setupRoomWithFeed();
+    const other = connect(room, ["*:write"]);
+    const client = connect(room, scopes);
+    other.receive();
+
+    for (const msg of feedWrites) {
+      await client.send(msg);
+    }
+
+    expect(other.receive().map((msg) => msg.type)).toEqual([
+      FeedMsgCode.FEEDS_ADDED,
+      FeedMsgCode.FEEDS_UPDATED,
+      FeedMsgCode.FEED_MESSAGES_ADDED,
+      FeedMsgCode.FEED_MESSAGES_UPDATED,
+      FeedMsgCode.FEED_MESSAGES_DELETED,
+      FeedMsgCode.FEED_DELETED,
+    ]);
+    expect(room.listFeeds().feeds.map((feed) => feed.feedId)).toEqual([
+      "feed2",
+    ]);
+  });
+
+  test.each([
+    { scopes: ["*:read"] },
+    { scopes: ["room:read"] },
+    { scopes: ["*:read", "storage:write"] },
+    { scopes: ["*:write", "feeds:read"] },
+    { scopes: ["*:write", "feeds:none"] },
+  ])("cannot write feeds with $scopes", async ({ scopes }) => {
+    // A session gets notified of its first rejection only, so try every
+    // message on a fresh session
+    for (const msg of feedWrites) {
+      const room = setupRoomWithFeed();
+      const other = connect(room, ["*:write"]);
+      const client = connect(room, scopes);
+      other.receive();
+      client.receive();
+
+      await client.send(msg);
+
+      expect(client.receive()).toEqual([
+        {
+          type: ServerMsgCode.REJECT_STORAGE_OP,
+          opIds: [],
+          reason: "Missing feeds write permission",
+        },
+      ]);
+      expect(other.receive()).toEqual([]);
+      expect(room.listFeeds().feeds).toMatchObject([
+        { feedId: "feed1", metadata: { name: "original" } },
+      ]);
+      expect(room.listFeedMessages("feed1").messages).toMatchObject([
+        { id: "msg1", data: { text: "original" } },
+      ]);
+    }
+  });
+
+  const feedReads = [
+    { type: FeedMsgCode.FETCH_FEEDS, requestId: "req1" },
+    {
+      type: FeedMsgCode.FETCH_FEED_MESSAGES,
+      requestId: "req2",
+      feedId: "feed1",
+    },
+  ];
+
+  test.each([
+    { scopes: ["*:read"] },
+    { scopes: ["*:write", "feeds:read"] },
+    { scopes: ["*:read", "storage:none"] },
+  ])("can fetch feeds with $scopes", async ({ scopes }) => {
+    const client = connect(setupRoomWithFeed(), scopes);
+    client.receive();
+
+    for (const msg of feedReads) {
+      await client.send(msg);
+    }
+
+    expect(client.receive().map((msg) => msg.type)).toEqual([
+      FeedMsgCode.FEEDS_LIST,
+      FeedMsgCode.FEED_MESSAGES_LIST,
+    ]);
+  });
+
+  test.each([
+    { scopes: ["*:read", "feeds:none"] },
+    { scopes: ["*:write", "feeds:none"] },
+  ])("cannot fetch feeds with $scopes", async ({ scopes }) => {
+    for (const msg of feedReads) {
+      const client = connect(setupRoomWithFeed(), scopes);
+      client.receive();
+
+      await client.send(msg);
+
+      expect(client.receive()).toEqual([
+        {
+          type: ServerMsgCode.REJECT_STORAGE_OP,
+          opIds: [],
+          reason: "Missing feeds read permission",
+        },
+      ]);
+    }
+  });
+
+  test("isClientMsgAllowed hook does not apply to backend sessions", async () => {
+    const room = setupRoom(() => ({ allowed: false, reason: "Nope" }));
+    const [session] = room.createBackendSession_experimental();
+
+    await room.processClientMsgFromBackendSession(session, [
+      {
+        type: ClientMsgCode.UPDATE_STORAGE,
+        ops: [
+          {
+            type: OpCode.UPDATE_OBJECT,
+            id: "root",
+            opId: "op1",
+            data: { a: "changed" },
+          },
+        ],
+      },
+    ]);
+
+    expect(room.driver.get_node("root")).toMatchObject({
+      data: { a: "changed" },
+    });
+  });
+
+  test.each([
+    { scopes: [] },
+    { scopes: ["storage:write", "feeds:write"] },
+    { scopes: ["unknown:write"] },
+  ])("cannot join the room with $scopes", async ({ scopes }) => {
+    const room = setupRoom();
+    const other = connect(room, ["*:write"]);
+    other.receive();
+
+    const ticket = room.createTicket({ scopes });
+    const socket = new MockServerWebSocket();
+    const send = vi.spyOn(socket, "send");
+    const close = vi.spyOn(socket, "close");
+    room.startBrowserSession(ticket, socket);
+    await room.handleData(
+      ticket.sessionKey,
+      JSON.stringify([{ type: ClientMsgCode.BROADCAST_EVENT, event: "hi" }])
+    );
+
+    expect(close.mock.calls).toEqual([
+      [4001, "You have no access to this room"],
+    ]);
+    expect(send).not.toHaveBeenCalled();
+    expect(other.receive()).toEqual([]);
+    expect(room.numSessions).toEqual(1);
+  });
+
+  test("refused session does not replace an existing session of the same actor", () => {
+    const room = setupRoom();
+    const actor = 13 as ActorID;
+    const ticket1 = room.createTicket({ actor, scopes: ["*:read"] });
+    const ticket2 = room.createTicket({ actor, scopes: [] });
+
+    room.startBrowserSession(ticket1, new MockServerWebSocket());
+    room.startBrowserSession(ticket2, new MockServerWebSocket());
+
+    expect(room.listSessions().map((s) => s.scopes)).toEqual([["*:read"]]);
+  });
+
+  test("can send presence and broadcast events with read-only scopes", async () => {
+    const room = setupRoom();
+    const other = connect(room, ["*:write"]);
+    const client = connect(room, ["*:read", "storage:none", "feeds:none"]);
+    other.receive();
+
+    await client.send(
+      { type: ClientMsgCode.UPDATE_PRESENCE, data: { x: 1 } },
+      { type: ClientMsgCode.BROADCAST_EVENT, event: "hi" }
+    );
+
+    expect(other.receive().map((msg) => msg.type)).toEqual([
+      ServerMsgCode.UPDATE_PRESENCE,
+      ServerMsgCode.BROADCASTED_EVENT,
+    ]);
+  });
+
+  test("isClientMsgAllowed hook cannot allow what the scopes deny", async () => {
+    const room = setupRoom(() => ({ allowed: true }));
+    const client = connect(room, ["*:read"]);
+
+    await client.send(updateStorage("changed"));
+
+    expect(room.driver.get_node("root")).toMatchObject({
+      data: { a: "original" },
+    });
+  });
+
+  test("isClientMsgAllowed hook can deny what the scopes allow", async () => {
+    const room = setupRoom(() => ({ allowed: false, reason: "Nope" }));
+    const client = connect(room, ["*:write"]);
+    client.receive();
+
+    await client.send(updateStorage("changed"));
+
+    expect(room.driver.get_node("root")).toMatchObject({
+      data: { a: "original" },
+    });
+    expect(client.receive()).toEqual([
+      {
+        type: ServerMsgCode.REJECT_STORAGE_OP,
+        opIds: ["op1"],
+        reason: "Nope",
+      },
+    ]);
+  });
+
+  test.each([
+    {
+      scopes: ["*:read"],
+      expected: [
+        ServerMsgCode.BROADCASTED_EVENT,
+        ServerMsgCode.UPDATE_STORAGE,
+        FeedMsgCode.FEEDS_ADDED,
+        ServerMsgCode.THREAD_CREATED,
+      ],
+    },
+    {
+      scopes: ["*:read", "storage:none"],
+      expected: [
+        ServerMsgCode.BROADCASTED_EVENT,
+        FeedMsgCode.FEEDS_ADDED,
+        ServerMsgCode.THREAD_CREATED,
+      ],
+    },
+    {
+      scopes: ["*:read", "feeds:none"],
+      expected: [
+        ServerMsgCode.BROADCASTED_EVENT,
+        ServerMsgCode.UPDATE_STORAGE,
+        ServerMsgCode.THREAD_CREATED,
+      ],
+    },
+    {
+      scopes: ["*:read", "comments:none"],
+      expected: [
+        ServerMsgCode.BROADCASTED_EVENT,
+        ServerMsgCode.UPDATE_STORAGE,
+        FeedMsgCode.FEEDS_ADDED,
+      ],
+    },
+    {
+      scopes: ["*:read", "comments:none", "comments:public:read"],
+      expected: [
+        ServerMsgCode.BROADCASTED_EVENT,
+        ServerMsgCode.UPDATE_STORAGE,
+        FeedMsgCode.FEEDS_ADDED,
+        ServerMsgCode.THREAD_CREATED,
+      ],
+    },
+  ])(
+    "only receives the updates it can read with $scopes",
+    async ({ scopes, expected }) => {
+      const room = setupRoom();
+      const writer = connect(room, ["*:write"]);
+      const client = connect(room, scopes);
+      client.receive();
+
+      await writer.send(
+        { type: ClientMsgCode.BROADCAST_EVENT, event: "hi" },
+        updateStorage("changed"),
+        { type: FeedMsgCode.ADD_FEED, feedId: "feed1" }
+      );
+      room.sendToAll({ type: ServerMsgCode.THREAD_CREATED, threadId: "th_1" });
+
+      expect(client.receive().map((msg) => msg.type)).toEqual(expected);
+    }
+  );
+
+  test("does not receive Yjs updates with storage:none", async () => {
+    const room = setupRoom();
+    const writer = connect(room, ["*:write"]);
+    const client = connect(room, ["*:read", "storage:none"]);
+    client.receive();
+
+    await writer.send(updateYdoc("hi"));
+
+    expect(client.receive()).toEqual([]);
   });
 });

@@ -15,13 +15,15 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Permission } from "@liveblocks/core";
+import { ClientMsgCode, CrdtType, OpCode, Permission } from "@liveblocks/core";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { authorizeWebSocket } from "~/dev-server/auth";
 import * as Rooms from "~/dev-server/db/rooms";
 import { createJwtLite, verifyJwtLite } from "~/dev-server/lib/jwt-lite";
 import { zen } from "~/dev-server/routes/auth";
+
+import { makeExternalRoomId } from "./_helpers";
 
 const BASE = "http://localhost";
 const AUTH = { Authorization: "Bearer sk_localdev" };
@@ -252,6 +254,84 @@ describe("authorizeWebSocket", () => {
         expect(result.ticketData.scopes).toEqual([Permission.RoomRead]);
       }
     });
+
+    test.each<{ perms: Record<string, Permission[]>; expected: Permission[] }>([
+      {
+        perms: { "org:*": ["*:write"], "org:doc": ["*:read"] },
+        expected: ["*:write", "*:read"],
+      },
+      {
+        perms: { "org:*": ["*:read"], "org:d*": ["*:write"] },
+        expected: ["*:read", "*:write"],
+      },
+      {
+        perms: { "org:*": ["*:write"], "org:d*": ["*:read", "storage:none"] },
+        expected: ["*:write", "*:read", "storage:none"],
+      },
+      {
+        perms: { "org:*": ["*:read"], "other:*": ["*:write"] },
+        expected: ["*:read"],
+      },
+    ])(
+      "combines the scopes of all matching patterns in $perms",
+      ({ perms, expected }) => {
+        const tok = accToken("user-1", perms);
+        const result = authorizeWebSocket(wsReq({ roomId: "org:doc", tok }));
+        if (!result.ok) throw new Error("Expected to be authorized");
+        expect(result.ticketData.scopes).toEqual(expected);
+      }
+    );
+
+    test("room IDs named like built-in object properties can be used", () => {
+      const tok = accToken("user-1", { "*": [Permission.Write] });
+      const result = authorizeWebSocket(wsReq({ roomId: "constructor", tok }));
+      if (!result.ok) throw new Error("Expected to be authorized");
+      expect(result.ticketData.scopes).toEqual(["*:write"]);
+    });
+
+    test("scopes without access to the room itself are denied", () => {
+      const tok = accToken("user-1", { "my-room": [Permission.StorageWrite] });
+      const result = authorizeWebSocket(wsReq({ roomId: "my-room", tok }));
+      expect(result.ok).toBe(false);
+    });
+
+    test.each([
+      { scopes: [Permission.Write], expected: { a: "changed" } },
+      { scopes: [Permission.Read], expected: {} },
+    ])(
+      "writing Storage with $scopes leads to $expected",
+      async ({ scopes, expected }) => {
+        const roomId = makeExternalRoomId();
+        const tok = accToken("user-1", { [roomId]: [...scopes] });
+        const result = authorizeWebSocket(wsReq({ roomId, tok }));
+        if (!result.ok) throw new Error("Expected to be authorized");
+
+        const room = Rooms.getRoomInstance(roomId);
+        const ticket = room.createTicket(result.ticketData);
+        room.startBrowserSession(ticket, { send: () => 1, close: () => {} });
+        await room.handleData(
+          ticket.sessionKey,
+          JSON.stringify([
+            {
+              type: ClientMsgCode.UPDATE_STORAGE,
+              ops: [
+                {
+                  type: OpCode.UPDATE_OBJECT,
+                  id: "root",
+                  opId: "op1",
+                  data: { a: "changed" },
+                },
+              ],
+            },
+          ])
+        );
+
+        expect(room.driver.get_node("root")).toEqual({
+          type: CrdtType.OBJECT,
+          data: expected,
+        });
+      }
+    );
   });
 
   // -- ID token resolution --
