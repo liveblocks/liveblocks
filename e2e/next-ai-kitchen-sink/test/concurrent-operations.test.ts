@@ -166,8 +166,7 @@ test.describe("Concurrent Operations", () => {
 
       // Wait a moment and verify no message was added to the chat
       await page.waitForTimeout(1000);
-      const messageCount = await page.locator("p").count();
-      expect(messageCount).toBe(0); // No messages should be present
+      await expect(page.getByTestId("user-message")).toHaveCount(0);
     }
 
     // Add some text - button should be enabled
@@ -188,8 +187,7 @@ test.describe("Concurrent Operations", () => {
       await page.waitForTimeout(1000);
 
       // Should still only have 1 user message (the "Hello world!" one)
-      const userMessages = await page.locator("p").count();
-      expect(userMessages).toBeLessThanOrEqual(2); // 1 user message + possibly 1 assistant response
+      await expect(page.getByTestId("user-message")).toHaveCount(1);
     }
 
     // Clean up: delete the test chat

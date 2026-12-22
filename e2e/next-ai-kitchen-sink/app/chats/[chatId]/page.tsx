@@ -151,12 +151,17 @@ function Chat({ chatId }: { chatId: string }) {
           {messages.map((message) => {
             if (message.role === "user") {
               return (
-                <UserMessage
+                <div
                   key={message.id}
-                  message={message}
-                  copilotId={copilotId}
-                  onBranchChange={setBranchId}
-                />
+                  data-testid="user-message"
+                  className="flex flex-col"
+                >
+                  <UserMessage
+                    message={message}
+                    copilotId={copilotId}
+                    onBranchChange={setBranchId}
+                  />
+                </div>
               );
             } else if (message.role === "assistant") {
               return (
