@@ -680,7 +680,7 @@ describe("LiveblocksAdapter", () => {
 
     test("calls processReaction with added: true for commentReactionAdded", async () => {
       const adapter = createDummyAdapter();
-      const processReaction = vi.fn();
+      const processReaction = vi.fn<ChatInstance["processReaction"]>();
       await adapter.initialize({ processReaction } as unknown as ChatInstance);
 
       mocks.mockVerifyRequest.mockReturnValue({
@@ -719,7 +719,7 @@ describe("LiveblocksAdapter", () => {
 
     test("sets isBot and isMe to true when reaction is from bot user", async () => {
       const adapter = createDummyAdapter({ botUserId: "bot-user-id" });
-      const processReaction = vi.fn();
+      const processReaction = vi.fn<ChatInstance["processReaction"]>();
       await adapter.initialize({ processReaction } as unknown as ChatInstance);
 
       mocks.mockVerifyRequest.mockReturnValue({
@@ -750,7 +750,7 @@ describe("LiveblocksAdapter", () => {
     test("resolves user name via resolveUsers for reaction events", async () => {
       const resolveUsers = vi.fn().mockResolvedValue([{ name: "Alice Smith" }]);
       const adapter = createDummyAdapter({ resolveUsers });
-      const processReaction = vi.fn();
+      const processReaction = vi.fn<ChatInstance["processReaction"]>();
       await adapter.initialize({ processReaction } as unknown as ChatInstance);
 
       mocks.mockVerifyRequest.mockReturnValue({
@@ -782,7 +782,7 @@ describe("LiveblocksAdapter", () => {
 
     test("calls processReaction with added: false for commentReactionRemoved", async () => {
       const adapter = createDummyAdapter();
-      const processReaction = vi.fn();
+      const processReaction = vi.fn<ChatInstance["processReaction"]>();
       await adapter.initialize({ processReaction } as unknown as ChatInstance);
 
       mocks.mockVerifyRequest.mockReturnValue({
@@ -819,7 +819,7 @@ describe("LiveblocksAdapter", () => {
 
     test("passes options to processReaction for reaction events", async () => {
       const adapter = createDummyAdapter();
-      const processReaction = vi.fn();
+      const processReaction = vi.fn<ChatInstance["processReaction"]>();
       await adapter.initialize({ processReaction } as unknown as ChatInstance);
 
       mocks.mockVerifyRequest.mockReturnValue({
@@ -895,7 +895,7 @@ describe("LiveblocksAdapter", () => {
 
     test("resolves user mentions via resolveUsers", async () => {
       const adapter = createDummyAdapter({
-        resolveUsers: async ({ userIds }: ResolveUsersArgs) =>
+        resolveUsers: ({ userIds }: ResolveUsersArgs) =>
           userIds.map((id: string) =>
             id === "user-1" ? { name: "Alice" } : undefined
           ),
@@ -933,7 +933,7 @@ describe("LiveblocksAdapter", () => {
 
     test("resolves group mentions via resolveGroupsInfo", async () => {
       const adapter = createDummyAdapter({
-        resolveGroupsInfo: async ({ groupIds }: ResolveGroupsInfoArgs) =>
+        resolveGroupsInfo: ({ groupIds }: ResolveGroupsInfoArgs) =>
           groupIds.map((id: string) =>
             id === "group-1" ? { name: "Engineering" } : undefined
           ),
@@ -1065,7 +1065,7 @@ describe("LiveblocksAdapter", () => {
       const botUserId = "bot-user-id";
       const adapter = createDummyAdapter({
         botUserId,
-        resolveUsers: async ({ userIds }: ResolveUsersArgs) =>
+        resolveUsers: ({ userIds }: ResolveUsersArgs) =>
           userIds.map((id: string) =>
             id === botUserId ? { name: "Botty" } : undefined
           ),
@@ -1346,6 +1346,18 @@ describe("LiveblocksAdapter", () => {
         expect(result.nextCursor).not.toContain("+");
         expect(result.nextCursor).not.toContain("/");
         expect(result.nextCursor).not.toContain("=");
+      });
+
+      test.each([
+        '[["id",123],["createdAt",1000]]',
+        '[["id","c1"],["createdAt","1000"]]',
+        '[["id","c1"],["createdAt",null]]',
+        '[["id"],["createdAt"]]',
+      ])("rejects cursor with invalid value types: %s", (json) => {
+        const cursor = Buffer.from(json).toString("base64url");
+        expect(() => decodePaginationCursorByCreatedAt(cursor)).toThrow(
+          `Invalid pagination cursor: ${cursor}`
+        );
       });
 
       test("returns empty result for invalid cursor", async () => {
@@ -2117,7 +2129,10 @@ describe("LiveblocksAdapter", () => {
         threadId: "th_1",
         data: {
           userId: "bot-user-id",
-          body: expect.objectContaining({ version: 1 }),
+          body: {
+            version: 1,
+            content: [{ type: "paragraph", children: [{ text: "Hello" }] }],
+          },
         },
       });
       expect(result.id).toBe("cm_new");
@@ -2149,7 +2164,10 @@ describe("LiveblocksAdapter", () => {
         threadId: "th_1",
         commentId: "cm_edited",
         data: {
-          body: expect.objectContaining({ version: 1 }),
+          body: {
+            version: 1,
+            content: [{ type: "paragraph", children: [{ text: "Updated" }] }],
+          },
         },
       });
       expect(result.id).toBe("cm_edited");
@@ -2185,7 +2203,7 @@ describe("LiveblocksAdapter", () => {
         threadId: "th_1",
         commentId: "cm_1",
         data: {
-          emoji: expect.any(String),
+          emoji: "👍",
           userId: "bot-user-id",
         },
       });
@@ -2204,7 +2222,7 @@ describe("LiveblocksAdapter", () => {
         threadId: "th_1",
         commentId: "cm_1",
         data: {
-          emoji: expect.any(String),
+          emoji: "👍",
           userId: "bot-user-id",
         },
       });
@@ -2383,7 +2401,10 @@ describe("LiveblocksAdapter", () => {
         data: {
           comment: {
             userId: "bot-user-id",
-            body: expect.objectContaining({ version: 1 }),
+            body: {
+              version: 1,
+              content: [{ type: "paragraph", children: [{ text: "hi" }] }],
+            },
           },
         },
       });
@@ -2423,7 +2444,7 @@ describe("LiveblocksAdapter", () => {
             children: [{ type: "text", value: "Hello world" }],
           },
         ],
-      } as any);
+      });
       expect(result).toContain("Hello world");
     });
 
@@ -2441,7 +2462,7 @@ describe("LiveblocksAdapter", () => {
             children: [{ type: "text", value: "Line 2" }],
           },
         ],
-      } as any);
+      });
       expect(result).toContain("Line 1");
       expect(result).toContain("Line 2");
     });
@@ -2696,7 +2717,7 @@ describe("convertPostableMessageToCommentBody", () => {
       type: "card",
       title: "Inline Card",
       children: [{ type: "text", content: "Some text" }],
-    } as any);
+    });
     const textJoined = body.content
       .flatMap((p) => p.children.map((c) => ("text" in c ? c.text : "")))
       .join("");
@@ -2739,11 +2760,11 @@ describe("convertPostableMessageToCommentBody", () => {
             children: [
               {
                 type: "button",
+                id: "click-me",
                 label: "Click me",
-                url: "https://example.com",
               },
             ],
-          } as any,
+          },
         ],
       },
     });

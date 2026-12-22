@@ -103,8 +103,9 @@ export class LiveblocksAdapter<
       config.logger ?? new ConsoleLogger("info").child(ADAPTER_PREFIX);
   }
 
-  async initialize(chat: ChatInstance): Promise<void> {
+  initialize(chat: ChatInstance): Promise<void> {
     this.#chat = chat;
+    return Promise.resolve();
   }
 
   async handleWebhook(
@@ -1112,6 +1113,25 @@ function convertChatInlineElementToPlainText(inline: PhrasingContent): string {
   }
 }
 
+function isPaginationCursor<K extends "createdAt" | "updatedAt">(
+  value: unknown,
+  dateKey: K
+): value is [["id", string], [K, number]] {
+  if (!Array.isArray(value) || value.length !== 2) {
+    return false;
+  }
+  const entries: unknown[] = value;
+  const [id, date] = entries;
+  return (
+    Array.isArray(id) &&
+    id[0] === "id" &&
+    typeof id[1] === "string" &&
+    Array.isArray(date) &&
+    date[0] === dateKey &&
+    typeof date[1] === "number"
+  );
+}
+
 /**
  * Encode a pagination cursor using the format `base64url( [["id", <string>], ["createdAt", <number>]] )`
  */
@@ -1132,18 +1152,13 @@ export function decodePaginationCursorByCreatedAt(cursor: string): {
   createdAt: Date;
 } {
   try {
-    const parsed = JSON.parse(base64UrlDecode(cursor));
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length !== 2 ||
-      parsed[0]?.[0] !== "id" ||
-      parsed[1]?.[0] !== "createdAt"
-    ) {
+    const parsed: unknown = JSON.parse(base64UrlDecode(cursor));
+    if (!isPaginationCursor(parsed, "createdAt")) {
       throw new Error("Invalid cursor structure");
     }
     return {
-      id: parsed[0][1] as string,
-      createdAt: new Date(parsed[1][1] as number),
+      id: parsed[0][1],
+      createdAt: new Date(parsed[1][1]),
     };
   } catch {
     throw new Error(`Invalid pagination cursor: ${cursor}`);
@@ -1167,18 +1182,13 @@ export function decodePaginationCursorByUpdatedAt(cursor: string): {
   updatedAt: Date;
 } {
   try {
-    const parsed = JSON.parse(base64UrlDecode(cursor));
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length !== 2 ||
-      parsed[0]?.[0] !== "id" ||
-      parsed[1]?.[0] !== "updatedAt"
-    ) {
+    const parsed: unknown = JSON.parse(base64UrlDecode(cursor));
+    if (!isPaginationCursor(parsed, "updatedAt")) {
       throw new Error("Invalid cursor structure");
     }
     return {
-      id: parsed[0][1] as string,
-      updatedAt: new Date(parsed[1][1] as number),
+      id: parsed[0][1],
+      updatedAt: new Date(parsed[1][1]),
     };
   } catch {
     throw new Error(`Invalid pagination cursor: ${cursor}`);
