@@ -103,8 +103,9 @@ export class LiveblocksAdapter<
       config.logger ?? new ConsoleLogger("info").child(ADAPTER_PREFIX);
   }
 
-  async initialize(chat: ChatInstance): Promise<void> {
+  initialize(chat: ChatInstance): Promise<void> {
     this.#chat = chat;
+    return Promise.resolve();
   }
 
   async handleWebhook(

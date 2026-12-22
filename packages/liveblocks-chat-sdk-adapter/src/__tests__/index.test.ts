@@ -895,7 +895,7 @@ describe("LiveblocksAdapter", () => {
 
     test("resolves user mentions via resolveUsers", async () => {
       const adapter = createDummyAdapter({
-        resolveUsers: async ({ userIds }: ResolveUsersArgs) =>
+        resolveUsers: ({ userIds }: ResolveUsersArgs) =>
           userIds.map((id: string) =>
             id === "user-1" ? { name: "Alice" } : undefined
           ),
@@ -933,7 +933,7 @@ describe("LiveblocksAdapter", () => {
 
     test("resolves group mentions via resolveGroupsInfo", async () => {
       const adapter = createDummyAdapter({
-        resolveGroupsInfo: async ({ groupIds }: ResolveGroupsInfoArgs) =>
+        resolveGroupsInfo: ({ groupIds }: ResolveGroupsInfoArgs) =>
           groupIds.map((id: string) =>
             id === "group-1" ? { name: "Engineering" } : undefined
           ),
@@ -1065,7 +1065,7 @@ describe("LiveblocksAdapter", () => {
       const botUserId = "bot-user-id";
       const adapter = createDummyAdapter({
         botUserId,
-        resolveUsers: async ({ userIds }: ResolveUsersArgs) =>
+        resolveUsers: ({ userIds }: ResolveUsersArgs) =>
           userIds.map((id: string) =>
             id === botUserId ? { name: "Botty" } : undefined
           ),
