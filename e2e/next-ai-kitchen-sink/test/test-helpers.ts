@@ -42,3 +42,16 @@ export async function cleanupAllChats(): Promise<void> {
     }
   }
 }
+
+/**
+ * Waits until the AI has successfully completed its latest reply in the
+ * currently open chat (on /chats/[chatId] pages). Replies that are still
+ * generating, were aborted, or have failed don't count.
+ */
+export async function waitForAssistantReply(page: Page): Promise<void> {
+  await expect(page.getByTestId("assistant-message").last()).toHaveAttribute(
+    "data-status",
+    "completed",
+    { timeout: 30000 }
+  );
+}

@@ -160,12 +160,17 @@ function Chat({ chatId }: { chatId: string }) {
               );
             } else if (message.role === "assistant") {
               return (
-                <AssistantMessage
+                <div
                   key={message.id}
-                  message={message}
-                  copilotId={copilotId}
-                  onBranchChange={setBranchId}
-                />
+                  data-testid="assistant-message"
+                  data-status={message.status}
+                >
+                  <AssistantMessage
+                    message={message}
+                    copilotId={copilotId}
+                    onBranchChange={setBranchId}
+                  />
+                </div>
               );
             }
             return null;

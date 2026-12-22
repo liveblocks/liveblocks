@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { waitForAssistantReply } from "./test-helpers";
 
 async function setupChatComposer(page: Page) {
   // Wait for the chat interface to load
@@ -69,15 +70,8 @@ test.describe("Concurrent Operations", () => {
     await expect(page.locator("text=What is 3+3?")).toBeVisible();
     await expect(page.locator("text=What is 4+4?")).toBeVisible();
 
-    // Wait for at least one assistant response (the system should handle the concurrent requests gracefully)
-    await page.waitForFunction(
-      () => {
-        const messages = document.querySelectorAll("p");
-        // Should have at least 4 messages: 3 user + 1 assistant response
-        return messages.length >= 4;
-      },
-      { timeout: 30000 }
-    );
+    // The last message should get a completed reply (the system should handle the concurrent requests gracefully)
+    await waitForAssistantReply(page);
 
     // Verify that the final state is stable (no ongoing operations)
     const sendButton = page.locator('button[aria-label="Send"]');
@@ -128,14 +122,7 @@ test.describe("Concurrent Operations", () => {
     await sendMessage(page, "What is the capital of France? Be brief.");
 
     // Wait for this new response
-    await page.waitForFunction(
-      () => {
-        const messages = document.querySelectorAll("p");
-        // Should have at least 3 messages: 2 user + 1 assistant response
-        return messages.length >= 3;
-      },
-      { timeout: 30000 }
-    );
+    await waitForAssistantReply(page);
 
     // Verify both user messages are present
     await expect(page.locator("text=Write a brief explanation")).toBeVisible();
