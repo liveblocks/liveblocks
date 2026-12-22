@@ -9,6 +9,8 @@ import type { LiveblocksProsemirrorRoom } from "./types";
 
 export const LIVEBLOCKS_CARET_PRESENCE_KEY = "liveblocksTiptap";
 
+const DEFAULT_CURSOR_COLOR = "#0f83ff";
+
 export type CursorUser = {
   name?: string;
   color?: string;
@@ -65,9 +67,12 @@ export function getCursorUser(value: unknown): CursorUser | undefined {
     return undefined;
   }
 
-  const user = value as { name?: unknown; color?: unknown };
-  const name = typeof user.name === "string" ? user.name : undefined;
-  const color = typeof user.color === "string" ? user.color : undefined;
+  const name =
+    "name" in value && typeof value.name === "string" ? value.name : undefined;
+  const color =
+    "color" in value && typeof value.color === "string"
+      ? value.color
+      : undefined;
 
   return name !== undefined || color !== undefined
     ? { name, color }
@@ -87,21 +92,31 @@ export function presencePatch(presence: CursorPresence): JsonObject {
   };
 }
 
-function createCursorElement(user: CursorUser | undefined): HTMLElement {
-  const color = user?.color ?? "#0f83ff";
-  const name = user?.name ?? "Anonymous";
+function createCursorElement(name: string, color: string): HTMLElement {
   const cursor = document.createElement("span");
-
   cursor.classList.add("collaboration-carets__caret");
-  cursor.setAttribute("style", `border-color: ${color}`);
 
   const label = document.createElement("div");
   label.classList.add("collaboration-carets__label");
-  label.setAttribute("style", `background-color: ${color}`);
-  label.insertBefore(document.createTextNode(name), null);
-  cursor.insertBefore(label, null);
+  label.style.backgroundColor = color;
+  label.style.backgroundColor ||= DEFAULT_CURSOR_COLOR;
+  label.textContent = name;
+
+  cursor.style.borderColor = label.style.backgroundColor;
+  cursor.append(label);
 
   return cursor;
+}
+
+function getSelectionStyle(color: string): string {
+  const mix = (value: string) =>
+    `color-mix(in srgb, ${value} 20%, transparent)`;
+  // ProseMirror joins decoration styles, so let CSSOM serialize this property.
+  const style = globalThis.document?.createElement("span").style;
+  if (style) {
+    style.backgroundColor = mix(color);
+  }
+  return style?.cssText || `background-color: ${mix(DEFAULT_CURSOR_COLOR)};`;
 }
 
 function clampPosition(position: number, doc: ProseMirrorNode): number {
@@ -170,14 +185,14 @@ function buildDecorationsFromCursors(
     const head = clampPosition(cursor.head, doc);
     const from = Math.min(anchor, head);
     const to = Math.max(anchor, head);
-    const user = cursor.user;
-    const color = user?.color ?? "#0f83ff";
+    const user = getCursorUser(cursor.user);
+    const color = user?.color?.trim() ?? DEFAULT_CURSOR_COLOR;
 
     if (from !== to) {
       decorations.push(
         Decoration.inline(from, to, {
           class: "collaboration-carets__selection",
-          style: `background-color: ${color}33`,
+          style: getSelectionStyle(color),
         })
       );
     }
@@ -185,7 +200,7 @@ function buildDecorationsFromCursors(
     decorations.push(
       Decoration.widget(
         normalizeCaretPosition(head, doc),
-        () => createCursorElement(user),
+        () => createCursorElement(user?.name ?? "Anonymous", color),
         {
           key: `liveblocks-caret-${cursor.connectionId}`,
           side: -1,

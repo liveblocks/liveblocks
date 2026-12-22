@@ -14,6 +14,7 @@ import Text from "@tiptap/extension-text";
 import type { Node as ProseMirrorNode } from "prosemirror-model";
 import { Slice } from "prosemirror-model";
 import { Plugin, PluginKey } from "prosemirror-state";
+import { Decoration } from "prosemirror-view";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 import {
@@ -28,6 +29,7 @@ import {
 } from "../../../liveblocks-core/src/__tests__/_MockWebSocketServer.setup";
 import {
   createLiveblocksCollaborationCaretPlugin,
+  getCursorUser,
   LIVEBLOCKS_CARET_PLUGIN_KEY,
 } from "../cursors";
 import {
@@ -204,14 +206,14 @@ async function createHistoryTestEditor(content: string) {
   return { applyRemoteOperations, editor, room, root };
 }
 
-function createCaretTestRoom(initialPosition = 1) {
+function createCaretTestRoom(anchor = 1, head = anchor, color = "#f00") {
   let onOthersUpdate: (() => void) | undefined;
   let presence = {
     liveblocksTiptap: {
       field: "default",
-      anchor: initialPosition,
-      head: initialPosition,
-      user: { name: "Ada", color: "#f00" },
+      anchor,
+      head,
+      user: { name: "Ada", color },
     },
   };
 
@@ -300,6 +302,78 @@ function getFirstTextNode(
     paragraph !== undefined ? getLiveblocksNodeContent(paragraph) : undefined;
   return paragraphContent?.get(0);
 }
+
+describe("collaboration caret colors", () => {
+  test("only checks the type of the color in presence", () => {
+    vi.stubGlobal("document", undefined);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const user = { name: "Ada", color: " #123456 " };
+    expect(getCursorUser(user)).toEqual(user);
+    expect(getCursorUser({ name: "Ada", color: ["red"] })).toEqual({
+      name: "Ada",
+      color: undefined,
+    });
+  });
+
+  const defaultSelection = "color-mix(in srgb, #0f83ff 20%, transparent)";
+  const serializedSelection = "rgba(18, 52, 86, 0.2)";
+
+  test.each([
+    [" #123456 ", "#123456", serializedSelection],
+    ["", "#0f83ff", defaultSelection],
+    ["not-a-color", "#0f83ff", defaultSelection],
+    ["red; display: none", "#0f83ff", defaultSelection],
+  ])(
+    "renders the remote caret and selection for %j",
+    (color, expected, background) => {
+      const inline = vi.spyOn(Decoration, "inline");
+      const setBackground = vi
+        .spyOn(CSSStyleDeclaration.prototype, "backgroundColor", "set")
+        .mockImplementation(function (this: CSSStyleDeclaration, value) {
+          this.setProperty(
+            "background-color",
+            value === "color-mix(in srgb, #123456 20%, transparent)"
+              ? serializedSelection
+              : value
+          );
+        });
+      onTestFinished(() => {
+        setBackground.mockRestore();
+        inline.mockRestore();
+      });
+      const { room } = createCaretTestRoom(1, 4, color);
+      const editor = new Editor({
+        extensions: [
+          Document,
+          Paragraph,
+          Text,
+          TestLiveblocksCollaborationCaret.configure({ room }),
+        ],
+        content: "<p>Hello</p>",
+      });
+      onTestFinished(() => editor.destroy());
+
+      const { dom } = editor.view;
+      const caret = dom.querySelector<HTMLElement>(
+        ".collaboration-carets__caret"
+      );
+      const label = dom.querySelector<HTMLElement>(
+        ".collaboration-carets__label"
+      );
+      expect(caret?.style.borderColor).toBe(expected);
+      expect(label?.style.backgroundColor).toBe(expected);
+      expect(label?.textContent).toBe("Ada");
+      expect(dom.querySelector("[style*='display']")).toBeNull();
+
+      expect(inline).toHaveBeenCalledWith(1, 4, {
+        class: "collaboration-carets__selection",
+        style: `background-color: ${background};`,
+      });
+    }
+  );
+});
 
 describe("collaboration-liveblocks schema", () => {
   test("gets a ProseMirror document by field from the Storage root", () => {
