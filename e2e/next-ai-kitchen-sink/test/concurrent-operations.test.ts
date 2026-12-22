@@ -62,9 +62,6 @@ test.describe("Concurrent Operations", () => {
     // Try to send a third message rapidly
     await sendMessage(page, "What is 4+4? Be brief.");
 
-    // Wait for the interface to stabilize
-    await page.waitForTimeout(2000);
-
     // Verify all user messages are present
     await expect(page.locator("text=What is 2+2?")).toBeVisible();
     await expect(page.locator("text=What is 3+3?")).toBeVisible();
