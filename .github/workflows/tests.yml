@@ -55,6 +55,7 @@ jobs:
             "@liveblocks/react-blocknote",
             "@liveblocks/node-lexical",
             "@liveblocks/node-prosemirror",
+            "@liveblocks/chat-sdk-adapter",
             "@liveblocks/codemod",
             "@liveblocks/emails",
           ]
