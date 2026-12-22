@@ -1,5 +1,7 @@
 ## vNEXT (not yet released)
 
+## v2.0.0
+
 - The `liveblocks` CLI now depends on the exact `@liveblocks/server` version it
   was released with. Both packages are always released together, under the same
   version number.
