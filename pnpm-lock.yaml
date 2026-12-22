@@ -78,7 +78,7 @@ importers:
         version: link:../../packages/liveblocks-react-ui
       next:
         specifier: 16.1.4
-        version: 16.1.4(@playwright/test@1.55.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.99.0)
+        version: 16.1.4(@playwright/test@1.66.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.99.0)
       radix-ui:
         specifier: ^1.4.0
         version: 1.4.3(@types/react-dom@18.3.5(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
@@ -93,8 +93,8 @@ importers:
         specifier: ^3.3.3
         version: 3.3.5
       '@playwright/test':
-        specifier: ^1.55.0
-        version: 1.55.0
+        specifier: ^1.66.1
+        version: 1.66.1
       '@tailwindcss/postcss':
         specifier: ^4.2.2
         version: 4.2.2
@@ -108,8 +108,8 @@ importers:
         specifier: 16.1.4
         version: 16.1.4(eslint@9.39.4(jiti@2.6.1))(typescript@5.9.3)
       playwright:
-        specifier: ^1.55.0
-        version: 1.55.0
+        specifier: ^1.66.1
+        version: 1.66.1
       tailwindcss:
         specifier: ^4.3.0
         version: 4.3.0
@@ -145,7 +145,7 @@ importers:
         version: link:../../packages/liveblocks-react-ui
       next:
         specifier: 16.1.4
-        version: 16.1.4(@playwright/test@1.55.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.99.0)
+        version: 16.1.4(@playwright/test@1.66.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.99.0)
       react:
         specifier: 19.2.3
         version: 19.2.3
@@ -257,7 +257,7 @@ importers:
         version: 0.45.0
       next:
         specifier: 16.1.4
-        version: 16.1.4(@playwright/test@1.55.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.99.0)
+        version: 16.1.4(@playwright/test@1.66.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.99.0)
       react:
         specifier: 19.2.3
         version: 19.2.3
@@ -324,7 +324,7 @@ importers:
         version: 12.10.1(@types/react@18.3.28)(immer@10.1.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       next:
         specifier: 16.1.4
-        version: 16.1.4(@playwright/test@1.55.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.99.0)
+        version: 16.1.4(@playwright/test@1.66.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.99.0)
       react:
         specifier: 19.2.3
         version: 19.2.3
@@ -385,7 +385,7 @@ importers:
         version: 0.1.13
       next:
         specifier: 16.1.4
-        version: 16.1.4(@playwright/test@1.55.0)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(sass@1.99.0)
+        version: 16.1.4(@playwright/test@1.66.1)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(sass@1.99.0)
       react:
         specifier: ^18.2.0
         version: 18.2.0
@@ -418,8 +418,8 @@ importers:
         specifier: workspace:*
         version: link:../../shared/eslint-config
       '@playwright/test':
-        specifier: ^1.55.0
-        version: 1.55.0
+        specifier: ^1.66.1
+        version: 1.66.1
       '@types/lodash':
         specifier: ^4.17.13
         version: 4.17.13
@@ -436,8 +436,8 @@ importers:
         specifier: ^4.17.21
         version: 4.17.21
       playwright:
-        specifier: ^1.55.0
-        version: 1.55.0
+        specifier: ^1.66.1
+        version: 1.66.1
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -470,7 +470,7 @@ importers:
         version: 3.22.3
       next:
         specifier: 16.1.4
-        version: 16.1.4(@playwright/test@1.55.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.99.0)
+        version: 16.1.4(@playwright/test@1.66.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.99.0)
       react:
         specifier: 19.2.3
         version: 19.2.3
@@ -4078,9 +4078,9 @@ packages:
       react:
         optional: true
 
-  '@playwright/test@1.55.0':
-    resolution: {integrity: sha512-04IXzPwHrW69XusN/SIdDdKZBzMfOT9UNT/YiJit/xpy2VuAoB8NHc8Aplb96zsWDddLnbkPL3TsmrS04ZU2xQ==}
-    engines: {node: '>=18'}
+  '@playwright/test@1.66.1':
+    resolution: {integrity: sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA==}
+    engines: {node: '>=20'}
     hasBin: true
 
   '@pnpm/config.env-replace@1.1.0':
@@ -7433,11 +7433,6 @@ packages:
   fs.realpath@1.0.0:
     resolution: {integrity: sha512-OO0pH2lK6a0hZnAdau5ItzHPI6pUlvI7jMVnxUQRtw4owF2wk8lOSabtGDCTP4Ggrg2MbGnWO9X8K1t4+fGMDw==}
 
-  fsevents@2.3.2:
-    resolution: {integrity: sha512-xiqMQR4xAeHTuB9uWm+fFRcIOgKBMiOBP+eXiyT7jsgVCq1bkVygt00oASowB7EdtpOHaaPgKt812P9ab+DDKA==}
-    engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
-    os: [darwin]
-
   fsevents@2.3.3:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
@@ -7770,6 +7765,7 @@ packages:
   image-size@0.5.5:
     resolution: {integrity: sha512-6TDAlDPZxUFCv+fuOkIoXT/V/f3Qbq8e37p+YOiYrUv3v9cc3/6x78VdfPgFVaB9dZYeLUfKgHRebpkm/oP2VQ==}
     engines: {node: '>=0.10.0'}
+    deprecated: Please migrate to image-size@2.x
     hasBin: true
 
   immer@10.1.1:
@@ -9061,14 +9057,14 @@ packages:
     resolution: {integrity: sha512-VRFsRCHTKCDSRz7ZGmN4hCFqrHE8z7vDYqJK63v5gjRs+EUFdfEciQyGhPmG5NkT+yPvmMZO+R/j1HU/pg2BKA==}
     hasBin: true
 
-  playwright-core@1.55.0:
-    resolution: {integrity: sha512-GvZs4vU3U5ro2nZpeiwyb0zuFaqb9sUiAJuyrWpcGouD8y9/HLgGbNRjIph7zU9D3hnPaisMl9zG9CgFi/biIg==}
-    engines: {node: '>=18'}
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
     hasBin: true
 
-  playwright@1.55.0:
-    resolution: {integrity: sha512-sdCWStblvV1YU909Xqx0DhOjPZE4/5lJsIS84IfN9dAZfcl/CIZ5O8l3o0j7hPMjDvqoTF8ZUcc+i/GL5erstA==}
-    engines: {node: '>=18'}
+  playwright@1.66.1:
+    resolution: {integrity: sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw==}
+    engines: {node: '>=20'}
     hasBin: true
 
   possible-typed-array-names@1.0.0:
@@ -13668,9 +13664,9 @@ snapshots:
     optionalDependencies:
       react: 18.2.0
 
-  '@playwright/test@1.55.0':
+  '@playwright/test@1.66.1':
     dependencies:
-      playwright: 1.55.0
+      playwright: 1.66.1
 
   '@pnpm/config.env-replace@1.1.0': {}
 
@@ -18079,9 +18075,6 @@ snapshots:
 
   fs.realpath@1.0.0: {}
 
-  fsevents@2.3.2:
-    optional: true
-
   fsevents@2.3.3:
     optional: true
 
@@ -19617,7 +19610,7 @@ snapshots:
 
   neo-async@2.6.2: {}
 
-  next@16.1.4(@playwright/test@1.55.0)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(sass@1.99.0):
+  next@16.1.4(@playwright/test@1.66.1)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(sass@1.99.0):
     dependencies:
       '@next/env': 16.1.4
       '@swc/helpers': 0.5.15
@@ -19636,14 +19629,14 @@ snapshots:
       '@next/swc-linux-x64-musl': 16.1.4
       '@next/swc-win32-arm64-msvc': 16.1.4
       '@next/swc-win32-x64-msvc': 16.1.4
-      '@playwright/test': 1.55.0
+      '@playwright/test': 1.66.1
       sass: 1.99.0
       sharp: 0.34.5
     transitivePeerDependencies:
       - '@babel/core'
       - babel-plugin-macros
 
-  next@16.1.4(@playwright/test@1.55.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.99.0):
+  next@16.1.4(@playwright/test@1.66.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.99.0):
     dependencies:
       '@next/env': 16.1.4
       '@swc/helpers': 0.5.15
@@ -19662,7 +19655,7 @@ snapshots:
       '@next/swc-linux-x64-musl': 16.1.4
       '@next/swc-win32-arm64-msvc': 16.1.4
       '@next/swc-win32-x64-msvc': 16.1.4
-      '@playwright/test': 1.55.0
+      '@playwright/test': 1.66.1
       sass: 1.99.0
       sharp: 0.34.5
     transitivePeerDependencies:
@@ -20039,13 +20032,11 @@ snapshots:
       - walrus
       - whiskers
 
-  playwright-core@1.55.0: {}
+  playwright-core@1.66.1: {}
 
-  playwright@1.55.0:
+  playwright@1.66.1:
     dependencies:
-      playwright-core: 1.55.0
-    optionalDependencies:
-      fsevents: 2.3.2
+      playwright-core: 1.66.1
 
   possible-typed-array-names@1.0.0: {}
 

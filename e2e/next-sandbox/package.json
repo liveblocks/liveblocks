@@ -37,12 +37,12 @@
     "@eslint/compat": "^2.0.1",
     "@eslint/eslintrc": "^3.3.3",
     "@liveblocks/eslint-config": "workspace:*",
-    "@playwright/test": "^1.55.0",
+    "@playwright/test": "^1.66.1",
     "@types/lodash": "^4.17.13",
     "eslint": "^9.39.4",
     "eslint-config-next": "16.1.4",
     "lodash": "^4.17.21",
-    "playwright": "^1.55.0",
+    "playwright": "^1.66.1",
     "typescript": "^5.9.3"
   }
 }
