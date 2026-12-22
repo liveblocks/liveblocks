@@ -1,19 +1,19 @@
 # Public packages
 /packages/	@nvie
-/packages/liveblocks-core/	@nvie @sugardarius @marcbouchenoire
-/packages/liveblocks-client/	@nvie @sugardarius @marcbouchenoire
-/packages/liveblocks-react/	@nvie @sugardarius @marcbouchenoire
+/packages/liveblocks-core/	@nvie @marcbouchenoire
+/packages/liveblocks-client/	@nvie @marcbouchenoire
+/packages/liveblocks-react/	@nvie @marcbouchenoire
 /packages/liveblocks-react-ui/	@marcbouchenoire
 /packages/liveblocks-react-lexical/	@nimeshnayaju
 /packages/liveblocks-react-tiptap/	@nimeshnayaju
 /packages/liveblocks-react-blocknote/	@nimeshnayaju
-/packages/liveblocks-emails/	@sugardarius
-/packages/liveblocks-node/	@nvie @ofoucherot @FlowFlorent
+/packages/liveblocks-emails/	@marcbouchenoire
+/packages/liveblocks-node/	@nvie @ofoucherot
 /packages/liveblocks-node-lexical/	@nimeshnayaju
 /packages/liveblocks-node-prosemirror/	@nimeshnayaju
 /packages/liveblocks-yjs/	@nimeshnayaju
-/packages/liveblocks-zustand/	@nvie @sugardarius
-/packages/liveblocks-redux/	@nvie @sugardarius
+/packages/liveblocks-zustand/	@nvie
+/packages/liveblocks-redux/	@nvie
 /tools/create-liveblocks-app/   @CTNicholas
 /tools/liveblocks-devtools/   @nvie @marcbouchenoire
 /shared/   @nvie
