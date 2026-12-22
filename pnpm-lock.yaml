@@ -107,9 +107,6 @@ importers:
       eslint-config-next:
         specifier: 16.1.4
         version: 16.1.4(eslint@9.39.4(jiti@2.6.1))(typescript@5.9.3)
-      playwright:
-        specifier: ^1.66.1
-        version: 1.66.1
       tailwindcss:
         specifier: ^4.3.0
         version: 4.3.0
@@ -435,9 +432,6 @@ importers:
       lodash:
         specifier: ^4.17.21
         version: 4.17.21
-      playwright:
-        specifier: ^1.66.1
-        version: 1.66.1
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
