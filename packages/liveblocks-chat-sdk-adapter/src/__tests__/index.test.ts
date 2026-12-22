@@ -680,7 +680,7 @@ describe("LiveblocksAdapter", () => {
 
     test("calls processReaction with added: true for commentReactionAdded", async () => {
       const adapter = createDummyAdapter();
-      const processReaction = vi.fn();
+      const processReaction = vi.fn<ChatInstance["processReaction"]>();
       await adapter.initialize({ processReaction } as unknown as ChatInstance);
 
       mocks.mockVerifyRequest.mockReturnValue({
@@ -719,7 +719,7 @@ describe("LiveblocksAdapter", () => {
 
     test("sets isBot and isMe to true when reaction is from bot user", async () => {
       const adapter = createDummyAdapter({ botUserId: "bot-user-id" });
-      const processReaction = vi.fn();
+      const processReaction = vi.fn<ChatInstance["processReaction"]>();
       await adapter.initialize({ processReaction } as unknown as ChatInstance);
 
       mocks.mockVerifyRequest.mockReturnValue({
@@ -750,7 +750,7 @@ describe("LiveblocksAdapter", () => {
     test("resolves user name via resolveUsers for reaction events", async () => {
       const resolveUsers = vi.fn().mockResolvedValue([{ name: "Alice Smith" }]);
       const adapter = createDummyAdapter({ resolveUsers });
-      const processReaction = vi.fn();
+      const processReaction = vi.fn<ChatInstance["processReaction"]>();
       await adapter.initialize({ processReaction } as unknown as ChatInstance);
 
       mocks.mockVerifyRequest.mockReturnValue({
@@ -782,7 +782,7 @@ describe("LiveblocksAdapter", () => {
 
     test("calls processReaction with added: false for commentReactionRemoved", async () => {
       const adapter = createDummyAdapter();
-      const processReaction = vi.fn();
+      const processReaction = vi.fn<ChatInstance["processReaction"]>();
       await adapter.initialize({ processReaction } as unknown as ChatInstance);
 
       mocks.mockVerifyRequest.mockReturnValue({
@@ -819,7 +819,7 @@ describe("LiveblocksAdapter", () => {
 
     test("passes options to processReaction for reaction events", async () => {
       const adapter = createDummyAdapter();
-      const processReaction = vi.fn();
+      const processReaction = vi.fn<ChatInstance["processReaction"]>();
       await adapter.initialize({ processReaction } as unknown as ChatInstance);
 
       mocks.mockVerifyRequest.mockReturnValue({
