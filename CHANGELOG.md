@@ -1,5 +1,12 @@
 ## vNEXT
 
+## v3.25.4
+
+### `@liveblocks/prosemirror` and `@liveblocks/react-tiptap`
+
+- Prevent invalid color values from applying unintended styles to carets and
+  selections.
+
 ## v3.25.3
 
 ### `@liveblocks/client` and `@liveblocks/node`
