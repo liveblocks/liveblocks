@@ -2423,7 +2423,7 @@ describe("LiveblocksAdapter", () => {
             children: [{ type: "text", value: "Hello world" }],
           },
         ],
-      } as any);
+      });
       expect(result).toContain("Hello world");
     });
 
@@ -2441,7 +2441,7 @@ describe("LiveblocksAdapter", () => {
             children: [{ type: "text", value: "Line 2" }],
           },
         ],
-      } as any);
+      });
       expect(result).toContain("Line 1");
       expect(result).toContain("Line 2");
     });
@@ -2696,7 +2696,7 @@ describe("convertPostableMessageToCommentBody", () => {
       type: "card",
       title: "Inline Card",
       children: [{ type: "text", content: "Some text" }],
-    } as any);
+    });
     const textJoined = body.content
       .flatMap((p) => p.children.map((c) => ("text" in c ? c.text : "")))
       .join("");
@@ -2739,11 +2739,11 @@ describe("convertPostableMessageToCommentBody", () => {
             children: [
               {
                 type: "button",
+                id: "click-me",
                 label: "Click me",
-                url: "https://example.com",
               },
             ],
-          } as any,
+          },
         ],
       },
     });
