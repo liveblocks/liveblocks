@@ -2117,7 +2117,10 @@ describe("LiveblocksAdapter", () => {
         threadId: "th_1",
         data: {
           userId: "bot-user-id",
-          body: expect.objectContaining({ version: 1 }),
+          body: {
+            version: 1,
+            content: [{ type: "paragraph", children: [{ text: "Hello" }] }],
+          },
         },
       });
       expect(result.id).toBe("cm_new");
@@ -2149,7 +2152,10 @@ describe("LiveblocksAdapter", () => {
         threadId: "th_1",
         commentId: "cm_edited",
         data: {
-          body: expect.objectContaining({ version: 1 }),
+          body: {
+            version: 1,
+            content: [{ type: "paragraph", children: [{ text: "Updated" }] }],
+          },
         },
       });
       expect(result.id).toBe("cm_edited");
@@ -2185,7 +2191,7 @@ describe("LiveblocksAdapter", () => {
         threadId: "th_1",
         commentId: "cm_1",
         data: {
-          emoji: expect.any(String),
+          emoji: "👍",
           userId: "bot-user-id",
         },
       });
@@ -2204,7 +2210,7 @@ describe("LiveblocksAdapter", () => {
         threadId: "th_1",
         commentId: "cm_1",
         data: {
-          emoji: expect.any(String),
+          emoji: "👍",
           userId: "bot-user-id",
         },
       });
@@ -2383,7 +2389,10 @@ describe("LiveblocksAdapter", () => {
         data: {
           comment: {
             userId: "bot-user-id",
-            body: expect.objectContaining({ version: 1 }),
+            body: {
+              version: 1,
+              content: [{ type: "paragraph", children: [{ text: "hi" }] }],
+            },
           },
         },
       });
