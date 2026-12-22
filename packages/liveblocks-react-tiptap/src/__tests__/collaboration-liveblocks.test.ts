@@ -2,7 +2,7 @@ import { type AnyExtension, Editor } from "@tiptap/core";
 import Document from "@tiptap/extension-document";
 import Paragraph from "@tiptap/extension-paragraph";
 import Text from "@tiptap/extension-text";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin } from "@tiptap/pm/state";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
@@ -12,50 +12,13 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("@liveblocks/prosemirror", () => {
+vi.mock(import("@liveblocks/prosemirror"), async (importOriginal) => {
   return {
-    LIVEBLOCKS_COLLABORATION_PLUGIN_KEY: new PluginKey(
-      "liveblocks-collaboration"
-    ),
-    LIVEBLOCKS_CARET_PLUGIN_KEY: new PluginKey(
-      "liveblocks-collaboration-caret"
-    ),
+    ...(await importOriginal()),
     createLiveblocksCollaborationPlugin:
       mocks.createLiveblocksCollaborationPlugin,
     createLiveblocksCollaborationCaretPlugin:
       mocks.createLiveblocksCollaborationCaretPlugin,
-    getCursorUser(value: unknown) {
-      if (typeof value !== "object" || value === null) {
-        return undefined;
-      }
-
-      const user = value as { name?: unknown; color?: unknown };
-      const name = typeof user.name === "string" ? user.name : undefined;
-      const color = typeof user.color === "string" ? user.color : undefined;
-      return name !== undefined || color !== undefined
-        ? { name, color }
-        : undefined;
-    },
-    presencePatch({
-      field,
-      anchor,
-      head,
-      user,
-    }: {
-      field: string;
-      anchor: number;
-      head: number;
-      user?: { name?: string; color?: string };
-    }) {
-      return {
-        liveblocksTiptap: {
-          field,
-          anchor,
-          head,
-          ...(user !== undefined ? { user } : {}),
-        },
-      };
-    },
   };
 });
 
@@ -176,24 +139,25 @@ describe("Liveblocks ProseMirror Tiptap adapters", () => {
     editor.destroy();
   });
 
-  test("keeps updateUser wired to Liveblocks presence", () => {
-    const room = createRoom();
-    const editor = createEditor([
-      LiveblocksCollaborationCaret.configure({ room }),
-    ]);
+  test.each(["#f00", "red; display: none"])(
+    "passes the color string through updateUser to presence (%s)",
+    (color) => {
+      const room = createRoom();
+      const editor = createEditor([
+        LiveblocksCollaborationCaret.configure({ room }),
+      ]);
 
-    expect(editor.commands.updateUser({ name: "Ada", color: "#f00" })).toBe(
-      true
-    );
-    expect(room.updatePresence).toHaveBeenCalledWith({
-      liveblocksTiptap: {
-        field: "default",
-        anchor: 1,
-        head: 1,
-        user: { name: "Ada", color: "#f00" },
-      },
-    });
+      expect(editor.commands.updateUser({ name: "Ada", color })).toBe(true);
+      expect(room.updatePresence).toHaveBeenCalledWith({
+        liveblocksTiptap: {
+          field: "default",
+          anchor: 1,
+          head: 1,
+          user: { name: "Ada", color },
+        },
+      });
 
-    editor.destroy();
-  });
+      editor.destroy();
+    }
+  );
 });
