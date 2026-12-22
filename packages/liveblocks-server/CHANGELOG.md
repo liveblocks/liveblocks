@@ -1,5 +1,10 @@
 ## vNEXT (not yet released)
 
+- The `liveblocks` CLI now depends on the exact `@liveblocks/server` version it
+  was released with. Both packages are always released together, under the same
+  version number.
+- Upgrade to `@liveblocks/core` 3.25.3.
+
 ## v1.10.0
 
 - **Breaking:** Remove `snapshotToPlainLson_eager` and
