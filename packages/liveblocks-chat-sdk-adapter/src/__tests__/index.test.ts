@@ -1348,6 +1348,18 @@ describe("LiveblocksAdapter", () => {
         expect(result.nextCursor).not.toContain("=");
       });
 
+      test.each([
+        '[["id",123],["createdAt",1000]]',
+        '[["id","c1"],["createdAt","1000"]]',
+        '[["id","c1"],["createdAt",null]]',
+        '[["id"],["createdAt"]]',
+      ])("rejects cursor with invalid value types: %s", (json) => {
+        const cursor = Buffer.from(json).toString("base64url");
+        expect(() => decodePaginationCursorByCreatedAt(cursor)).toThrow(
+          `Invalid pagination cursor: ${cursor}`
+        );
+      });
+
       test("returns empty result for invalid cursor", async () => {
         const adapter = createDummyAdapter();
         mocks.mockGetThread.mockResolvedValue(
