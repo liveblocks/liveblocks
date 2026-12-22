@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { nanoid } from "@liveblocks/core";
 
 // Store cleanup functions per test - using a simple array since we can't use test.info()
@@ -54,4 +54,23 @@ export async function waitForAssistantReply(page: Page): Promise<void> {
     "completed",
     { timeout: 30000 }
   );
+}
+
+/**
+ * Waits until the latest AI answer in an <AiChat /> contains the given text
+ * (ignoring case). Only looks at the answer itself, not at the reasoning that
+ * some models show along with it. Pass a locator instead of the page to pick
+ * one of multiple chats.
+ */
+export async function expectLatestAnswer(
+  scope: Page | Locator,
+  text: string
+): Promise<void> {
+  await expect(
+    scope
+      .locator(".lb-ai-chat-assistant-message")
+      .last()
+      .locator(".lb-ai-chat-message-text")
+      .last()
+  ).toContainText(text, { ignoreCase: true, timeout: 30000 });
 }

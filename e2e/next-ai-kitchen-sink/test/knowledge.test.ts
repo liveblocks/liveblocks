@@ -1,6 +1,10 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { createRandomChat, cleanupAllChats } from "./test-helpers";
+import {
+  createRandomChat,
+  cleanupAllChats,
+  expectLatestAnswer,
+} from "./test-helpers";
 
 async function setupAiChat(page: Page) {
   // The knowledge page has the chat trigger button with test ID
@@ -95,9 +99,7 @@ test.describe("Knowledge Registration", () => {
       );
 
       // Wait for AI response that should mention the todo view
-      await expect(
-        page.locator("text=Todo").or(page.locator("text=todo"))
-      ).toBeVisible({ timeout: 30000 });
+      await expectLatestAnswer(page, "todo");
     });
 
     await test.step("Test AI knowledge of specific todos", async () => {
@@ -105,14 +107,7 @@ test.describe("Knowledge Registration", () => {
       await sendAiMessage(page, "What todos do I have? Be brief.");
 
       // Wait for AI response that should include the todo items
-      await page.waitForTimeout(10000);
-      // The AI should mention the specific todos in its response - use first() to handle duplicates
-      await expect(
-        page
-          .locator("text=groceries")
-          .or(page.locator("text=Groceries"))
-          .first()
-      ).toBeVisible({ timeout: 20000 });
+      await expectLatestAnswer(page, "groceries");
     });
   });
 
@@ -145,7 +140,7 @@ test.describe("Knowledge Registration", () => {
     await sendAiMessage(page, "What is my nickname? Be brief.");
 
     // Wait for AI response that should include "nvie"
-    await expect(page.locator("text=nvie")).toBeVisible({ timeout: 30000 });
+    await expectLatestAnswer(page, "nvie");
   });
 
   test("should use dark mode knowledge and tool", async ({ page }) => {
@@ -186,9 +181,7 @@ test.describe("Knowledge Registration", () => {
     );
 
     // Wait for AI response about light mode
-    await expect(
-      page.locator("text=light").or(page.locator("text=Light"))
-    ).toBeVisible({ timeout: 30000 });
+    await expectLatestAnswer(page, "light");
 
     // Ask AI to change to dark mode using the tool
     await sendAiMessage(page, "Change the app to dark mode. Be brief.");
