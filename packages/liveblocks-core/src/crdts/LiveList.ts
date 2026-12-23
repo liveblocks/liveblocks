@@ -150,11 +150,13 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
    * Encapsulates the remove -> mutate -> add cycle needed when changing sort keys.
    *
    * IMPORTANT: Item must exist in this list. List count remains unchanged.
+   * Returns the new index of the item.
    */
-  #updateItemPosition(item: LiveNode, newKey: string): void {
+  #updateItemPosition(item: LiveNode, newKey: string): number {
     item._setParentLink(this, newKey);
-    this.#items.reposition(item);
+    const newIndex = this.#items.reposition(item);
     this.invalidate();
+    return newIndex;
   }
 
   /**
@@ -201,9 +203,9 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
 
   /** @internal */
   _indexOfPosition(position: string): number {
-    return this.#items.findIndex(
-      (item) => item._getParentKeyOrThrow() === position
-    );
+    const pos = asPos(position);
+    const index = this.#items.bisectLeft((item) => item._parentPos < pos);
+    return this.#items.at(index)?._parentPos === pos ? index : -1;
   }
 
   /**
@@ -273,7 +275,7 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
 
     const existingItem = nn(this.#items.at(index));
     if (existingItem._id === deletedId) {
-      this.#items.remove(existingItem);
+      this.#items.removeAt(index);
       existingItem._detach();
     } else {
       // Not the item that the "set" was meant to replace, so whether this one
@@ -341,10 +343,10 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
 
     const indexOfItemWithSamePosition = this._indexOfPosition(op.parentKey);
 
-    const existingItem = this.#items.find((item) => item._id === op.id);
+    const existingItem = this._pool.getNode(op.id);
 
     // If item already exists...
-    if (existingItem !== undefined) {
+    if (existingItem !== undefined && this.#items.includes(existingItem)) {
       // ...and if it's at the right position
       if (existingItem._parentKey === op.parentKey) {
         // ... do nothing
@@ -362,9 +364,8 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
         delta.push(deleteDelta(indexOfItemWithSamePosition, itemAtPosition));
       }
 
-      const prevIndex = this.#items.findIndex((item) => item === existingItem);
-      this.#updateItemPosition(existingItem, op.parentKey);
-      const newIndex = this.#items.findIndex((item) => item === existingItem);
+      const prevIndex = this.#items.indexOf(existingItem);
+      const newIndex = this.#updateItemPosition(existingItem, op.parentKey);
       if (newIndex !== prevIndex) {
         delta.push(moveDelta(prevIndex, newIndex, existingItem));
       }
@@ -375,17 +376,16 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
       };
     } else {
       // Item associated to the set ack does not exist either deleted locally or via remote undo/redo
-      const orphan = this._pool.getNode(op.id);
-      if (orphan && this.#implicitlyDeletedItems.has(orphan)) {
+      if (existingItem && this.#implicitlyDeletedItems.has(existingItem)) {
         // If the set displaced an item on the server, the server sent us the
         // deletion of that item before this ack. So an item that is at this
         // position now can only have been put there locally, after the set, and
         // should stay in the list.
-        const restoredIndex = this.#restore(orphan, asPos(op.parentKey));
+        const restoredIndex = this.#restore(existingItem, asPos(op.parentKey));
         return {
           modified: makeUpdate(
             this,
-            [insertDelta(restoredIndex, orphan), ...delta],
+            [insertDelta(restoredIndex, existingItem), ...delta],
             source
           ),
           reverse: [],
@@ -557,10 +557,9 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
 
     const deltas: LiveListUpdateDelta[] = [];
     for (const node of pending) {
-      const previousIndex = this.#items.findIndex((item) => item === node);
+      const previousIndex = this.#items.indexOf(node);
       base = makePosition(base);
-      this.#updateItemPosition(node, base);
-      const index = this.#items.findIndex((item) => item === node);
+      const index = this.#updateItemPosition(node, base);
       if (index !== previousIndex) {
         deltas.push(moveDelta(previousIndex, index, node));
       }
@@ -569,28 +568,24 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
   }
 
   #applyInsertAck(op: CreateOp, source: UpdateSource): ApplyResult {
-    const existingItem = this.#items.find((item) => item._id === op.id);
+    const existingItem = nn(this._pool).getNode(op.id);
     const key = asPos(op.parentKey);
 
     const itemIndexAtPosition = this._indexOfPosition(key);
 
-    if (existingItem) {
+    if (existingItem && this.#items.includes(existingItem)) {
       if (existingItem._parentKey === key) {
         // Normal case, no modification
         return {
           modified: false,
         };
       } else {
-        const oldPositionIndex = this.#items.findIndex(
-          (item) => item === existingItem
-        );
+        const oldPositionIndex = this.#items.indexOf(existingItem);
         if (itemIndexAtPosition !== -1) {
           this.#shiftItemPosition(itemIndexAtPosition, key);
         }
 
-        this.#updateItemPosition(existingItem, key);
-
-        const newIndex = this._indexOfPosition(key);
+        const newIndex = this.#updateItemPosition(existingItem, key);
 
         if (newIndex === oldPositionIndex) {
           return { modified: false };
@@ -606,13 +601,16 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
         };
       }
     } else {
-      const orphan = nn(this._pool).getNode(op.id);
-      if (orphan && this.#implicitlyDeletedItems.has(orphan)) {
+      if (existingItem && this.#implicitlyDeletedItems.has(existingItem)) {
         // Implicit delete after set
-        const newIndex = this.#restore(orphan, key);
+        const newIndex = this.#restore(existingItem, key);
 
         return {
-          modified: makeUpdate(this, [insertDelta(newIndex, orphan)], source),
+          modified: makeUpdate(
+            this,
+            [insertDelta(newIndex, existingItem)],
+            source
+          ),
           reverse: [],
         };
       } else {
@@ -680,7 +678,9 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
       return { modified: false };
     }
 
-    const existingItem = this.#items.find((item) => item._parentKey === key);
+    const existingItemIndex = this._indexOfPosition(key);
+    const existingItem =
+      existingItemIndex !== -1 ? this.#items.at(existingItemIndex) : undefined;
 
     let reverse: Op[];
     if (existingItem === undefined) {
@@ -747,7 +747,7 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
       const parentKey = nn(child._parentKey);
       const reverse = child._toOps(nn(this._id), parentKey);
 
-      const indexToDelete = this.#items.findIndex((item) => item === child);
+      const indexToDelete = this.#items.indexOf(child);
 
       if (indexToDelete === -1) {
         // Implicitly deleted items are no longer in the list, but still live in
@@ -760,18 +760,13 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
         };
       }
 
-      const previousNode = this.#items.at(indexToDelete)!; // eslint-disable-line no-restricted-syntax
-      this.#items.remove(child);
+      this.#items.removeAt(indexToDelete);
       this.invalidate();
 
       child._detach();
 
       return {
-        modified: makeUpdate(
-          this,
-          [deleteDelta(indexToDelete, previousNode)],
-          source
-        ),
+        modified: makeUpdate(this, [deleteDelta(indexToDelete, child)], source),
         reverse,
       };
     }
@@ -800,16 +795,14 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
       return { modified: false };
     }
 
-    const previousIndex = this.#items.findIndex((item) => item === child);
+    const previousIndex = this.#items.indexOf(child);
 
     const existingItemIndex = this._indexOfPosition(newKey);
     if (existingItemIndex !== -1) {
       this.#shiftItemPosition(existingItemIndex, newKey);
     }
 
-    this.#updateItemPosition(child, newKey);
-
-    const newIndex = this.#items.findIndex((item) => item === child);
+    const newIndex = this.#updateItemPosition(child, newKey);
     if (newIndex === previousIndex) {
       // parentKey changed but final position in the list didn't
       return { modified: false };
@@ -839,7 +832,7 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
 
     const previousKey = nn(child._parentKey);
 
-    const previousIndex = this.#items.findIndex((item) => item === child);
+    const previousIndex = this.#items.indexOf(child);
     const existingItemIndex = this._indexOfPosition(newKey);
 
     // If position is occupied, find a free position for item being moved
@@ -852,9 +845,7 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
       );
     }
 
-    this.#updateItemPosition(child, actualNewKey);
-
-    const newIndex = this.#items.findIndex((item) => item === child);
+    const newIndex = this.#updateItemPosition(child, actualNewKey);
 
     if (previousIndex === newIndex) {
       return {
@@ -1065,7 +1056,7 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
 
     const item = this.#items.at(index)!; // eslint-disable-line no-restricted-syntax
     item._detach();
-    this.#items.remove(item);
+    this.#items.removeAt(index);
     this.invalidate();
 
     if (this._pool) {
@@ -1158,7 +1149,7 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
 
     const value = lsonToLiveNode(item);
     value._setParentLink(this, position);
-    this.#items.remove(existingItem);
+    this.#items.removeAt(index);
     this.#items.add(value);
     this.invalidate();
 
@@ -1326,9 +1317,7 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
     newItem._attach(op.id, nn(this._pool));
     newItem._setParentLink(this, key);
 
-    this.#insert(newItem);
-
-    const newIndex = this._indexOfPosition(key);
+    const newIndex = this.#insert(newItem);
 
     return { newItem, newIndex };
   }
