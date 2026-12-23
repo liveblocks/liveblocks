@@ -291,7 +291,7 @@ export class SortedList<T> {
     predicate: (value: T, index: number) => unknown,
     start?: number
   ): T | undefined {
-    const idx = this.findIndex(predicate, start);
+    const idx = this.#findIndex(predicate, start);
     return idx > -1 ? this.#data.at(idx)! : undefined; // eslint-disable-line no-restricted-syntax
   }
 
@@ -300,7 +300,7 @@ export class SortedList<T> {
    * right, so works for any predicate. To look up items by their sort key, use
    * bisectLeft(), which is faster.
    */
-  findIndex(
+  #findIndex(
     predicate: (value: T, index: number) => unknown,
     start = 0
   ): number {
