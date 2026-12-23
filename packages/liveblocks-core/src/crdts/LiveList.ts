@@ -248,92 +248,64 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
     }
   }
 
+  /**
+   * Puts a newly created item in the list as the result of a "set": it takes
+   * the place of the item at its position (if any), and the item that the "set"
+   * was meant to replace is deleted, wherever that is now.
+   */
+  #placeSetItem(
+    child: LiveNode,
+    key: string,
+    deletedId: string | undefined,
+    source: UpdateSource
+  ): LiveListUpdateDelta[] {
+    child._setParentLink(this, key);
+
+    const index = this._indexOfPosition(key);
+    if (index === -1) {
+      const deletedDelta = this.#detachItemAssociatedToSetOperation(
+        deletedId,
+        source
+      );
+      const insertedDelta = insertDelta(this.#insert(child), child);
+      return deletedDelta ? [deletedDelta, insertedDelta] : [insertedDelta];
+    }
+
+    const existingItem = nn(this.#items.at(index));
+    if (existingItem._id === deletedId) {
+      this.#items.remove(existingItem);
+      existingItem._detach();
+    } else {
+      // Not the item that the "set" was meant to replace, so whether this one
+      // is really gone is up to the server
+      this.#implicitlyDeleteAt(index);
+    }
+    this.#insert(child);
+
+    const deletedDelta = this.#detachItemAssociatedToSetOperation(
+      deletedId,
+      source
+    );
+    return deletedDelta
+      ? [setDelta(index, child), deletedDelta]
+      : [setDelta(index, child)];
+  }
+
   #applyRemoteSet(op: CreateOp): ApplyResult {
     if (this._pool === undefined) {
       throw new Error("Can't attach child if managed pool is not present");
     }
 
-    const { id, parentKey: key } = op;
     const child = creationOpToLiveNode(op);
-    child._attach(id, this._pool);
-    child._setParentLink(this, key);
+    child._attach(op.id, this._pool);
 
-    const deletedId = op.deletedId;
-
-    const indexOfItemWithSamePosition = this._indexOfPosition(key);
-
-    // If there is already an item at this position
-    if (indexOfItemWithSamePosition !== -1) {
-      const itemWithSamePosition = nn(
-        this.#items.at(indexOfItemWithSamePosition)
-      );
-
-      // No conflict, the item that is being replaced is the same that was deleted on the sender
-      if (itemWithSamePosition._id === deletedId) {
-        this.#items.remove(itemWithSamePosition);
-        itemWithSamePosition._detach();
-
-        // Replace the existing item with the newly created item
-        this.#items.add(child);
-
-        return {
-          modified: makeUpdate(
-            this,
-            [setDelta(indexOfItemWithSamePosition, child)],
-            REMOTE
-          ),
-          reverse: [],
-        };
-      } else {
-        // Item at position to be replaced is different from server, so we
-        // remember it in case we need to restore it later.
-        // This scenario can happen if an other item has been put at this position
-        // while getting the acknowledgement of the set (move, insert or set)
-        this.#implicitlyDeleteAt(indexOfItemWithSamePosition);
-
-        // Replace the existing item with the newly created item
-        this.#items.add(child);
-
-        const delta: LiveListUpdateDelta[] = [
-          setDelta(indexOfItemWithSamePosition, child),
-        ];
-
-        // Even if we implicitly delete the item at the set position
-        // We still need to delete the item that was orginaly deleted by the set
-        const deleteDelta = this.#detachItemAssociatedToSetOperation(
-          op.deletedId,
-          REMOTE
-        );
-
-        if (deleteDelta) {
-          delta.push(deleteDelta);
-        }
-
-        return {
-          modified: makeUpdate(this, delta, REMOTE),
-          reverse: [],
-        };
-      }
-    } else {
-      // Item at position to be replaced doesn't exist
-      const updates: LiveListUpdateDelta[] = [];
-      const deleteDelta = this.#detachItemAssociatedToSetOperation(
-        op.deletedId,
-        REMOTE
-      );
-      if (deleteDelta) {
-        updates.push(deleteDelta);
-      }
-
-      this.#insert(child);
-
-      updates.push(insertDelta(this._indexOfPosition(key), child));
-
-      return {
-        reverse: [],
-        modified: makeUpdate(this, updates, REMOTE),
-      };
-    }
+    const deltas = this.#placeSetItem(
+      child,
+      op.parentKey,
+      op.deletedId,
+      REMOTE
+    );
+    return { modified: makeUpdate(this, deltas, REMOTE), reverse: [] };
   }
 
   #applySetAck(op: CreateOp, source: UpdateSource): ApplyResult {
@@ -405,8 +377,10 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
       // Item associated to the set ack does not exist either deleted locally or via remote undo/redo
       const orphan = this._pool.getNode(op.id);
       if (orphan && this.#implicitlyDeletedItems.has(orphan)) {
-        // An item that is at this position now can only have been put there
-        // locally, after the set, so it should stay in the list
+        // If the set displaced an item on the server, the server sent us the
+        // deletion of that item before this ack. So an item that is at this
+        // position now can only have been put there locally, after the set, and
+        // should stay in the list.
         const restoredIndex = this.#restore(orphan, asPos(op.parentKey));
         return {
           modified: makeUpdate(
@@ -660,33 +634,37 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
     const { id, parentKey: key } = op;
     const pool = nn(this._pool);
 
-    // An implicitly deleted item is still in the pool, and may have received
-    // updates since it left the list, so prefer it over the state in the op
-    let child = pool.getNode(id);
-    if (child === undefined) {
-      child = creationOpToLiveNode(op);
-      child._attach(id, pool);
-    } else if (!this.#implicitlyDeletedItems.delete(child)) {
+    const existingChild = pool.getNode(id);
+    if (
+      existingChild !== undefined &&
+      !this.#implicitlyDeletedItems.has(existingChild)
+    ) {
       return { modified: false };
     }
 
-    child._setParentLink(this, key);
-
+    // If position is occupied, find a free position right after it
+    let newKey = asPos(key);
     const existingItemIndex = this._indexOfPosition(key);
-
-    let newKey = key;
-
     if (existingItemIndex !== -1) {
-      const before = this.#items.at(existingItemIndex)?._parentPos;
-      const after = this.#items.at(existingItemIndex + 1)?._parentPos;
-
-      newKey = makePosition(before, after);
-      child._setParentLink(this, newKey);
+      newKey = makePosition(
+        newKey,
+        this.#items.at(existingItemIndex + 1)?._parentPos
+      );
     }
 
-    this.#insert(child);
-
-    const newIndex = this._indexOfPosition(newKey);
+    let child: LiveNode;
+    let newIndex: number;
+    if (existingChild !== undefined) {
+      // An implicitly deleted item may have received updates since it left the
+      // list, so prefer it over the state in the op
+      child = existingChild;
+      newIndex = this.#restore(child, newKey);
+    } else {
+      child = creationOpToLiveNode(op);
+      child._attach(id, pool);
+      child._setParentLink(this, newKey);
+      newIndex = this.#insert(child);
+    }
 
     return {
       modified: makeUpdate(this, [insertDelta(newIndex, child)], source),
@@ -695,70 +673,35 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
   }
 
   #applyLocalSet(op: CreateOp, source: UpdateSource): ApplyResult {
-    const { id, parentKey: key } = op;
-    const child = creationOpToLiveNode(op);
+    const { id, parentKey: key, deletedId } = op;
+    const pool = nn(this._pool);
 
-    if (this._pool?.getNode(id) !== undefined) {
+    if (pool.getNode(id) !== undefined) {
       return { modified: false };
     }
 
-    const indexOfItemWithSameKey = this._indexOfPosition(key);
+    const existingItem = this.#items.find((item) => item._parentKey === key);
 
-    child._attach(id, nn(this._pool));
-    child._setParentLink(this, key);
-
-    const newKey = key;
-
-    // If there is already an item at this position
-    if (indexOfItemWithSameKey !== -1) {
-      const existingItem = this.#items.at(indexOfItemWithSameKey)!; // eslint-disable-line no-restricted-syntax
+    let reverse: Op[];
+    if (existingItem === undefined) {
+      reverse = [{ type: OpCode.DELETE_CRDT, id }];
+    } else {
       const existingItemOps = existingItem._toOps(nn(this._id), key);
-
-      let reverse: Op[];
-      if (existingItem._id === op.deletedId) {
-        this.#items.remove(existingItem);
-        existingItem._detach();
-        reverse = addIntentToRootOp(existingItemOps, "set", op.id);
+      if (existingItem._id === deletedId) {
+        reverse = addIntentToRootOp(existingItemOps, "set", id);
       } else {
-        // Displacing this item is only a prediction. The server may have moved
-        // it elsewhere before it processes this set, in which case it survives
-        // and has to be put back into the list.
-        this.#implicitlyDeleteAt(indexOfItemWithSameKey);
-
-        // For the same reason, don't reverse this with a single "set" op. The
-        // server ignores Create ops for items that still exist, and would then
-        // not delete the newly set item either.
+        // Don't reverse this with a single "set" op, because this item may still
+        // exist on the server. The server ignores Create ops for items that
+        // still exist, and would then not delete the newly set item either.
         reverse = [{ type: OpCode.DELETE_CRDT, id }, ...existingItemOps];
       }
-
-      this.#items.add(child);
-
-      const delta = [setDelta(indexOfItemWithSameKey, child)];
-      const deletedDelta = this.#detachItemAssociatedToSetOperation(
-        op.deletedId,
-        source
-      );
-      if (deletedDelta) {
-        delta.push(deletedDelta);
-      }
-
-      return {
-        modified: makeUpdate(this, delta, source),
-        reverse,
-      };
-    } else {
-      this.#insert(child);
-
-      // TODO: Use delta
-      this.#detachItemAssociatedToSetOperation(op.deletedId, source);
-
-      const newIndex = this._indexOfPosition(newKey);
-
-      return {
-        reverse: [{ type: OpCode.DELETE_CRDT, id }],
-        modified: makeUpdate(this, [insertDelta(newIndex, child)], source),
-      };
     }
+
+    const child = creationOpToLiveNode(op);
+    child._attach(id, pool);
+
+    const deltas = this.#placeSetItem(child, key, deletedId, source);
+    return { modified: makeUpdate(this, deltas, source), reverse };
   }
 
   /** @internal */
@@ -836,130 +779,50 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
     return { modified: false };
   }
 
-  #applyRemoteSetChildKey(newKey: Pos, child: LiveNode): ApplyResult {
-    if (this.#implicitlyDeletedItems.has(child)) {
-      const newIndex = this.#restore(child, newKey);
-      return {
-        modified: makeUpdate(this, [insertDelta(newIndex, child)], REMOTE),
-        reverse: [],
-      };
-    }
-
-    const previousKey = child._parentKey;
-
-    if (newKey === previousKey) {
-      return {
-        modified: false,
-      };
-    }
-
-    // TODO: should we look at orphan
-    const existingItemIndex = this._indexOfPosition(newKey);
-
-    // Normal case
-    if (existingItemIndex === -1) {
-      const previousIndex = this.#items.findIndex((item) => item === child);
-      this.#updateItemPosition(child, newKey);
-      const newIndex = this.#items.findIndex((item) => item === child);
-
-      if (newIndex === previousIndex) {
-        return {
-          modified: false,
-        };
-      }
-
-      return {
-        modified: makeUpdate(
-          this,
-          [moveDelta(previousIndex, newIndex, child)],
-          REMOTE
-        ),
-        reverse: [],
-      };
-    } else {
-      this.#updateItemPositionAt(
-        existingItemIndex,
-        makePosition(newKey, this.#items.at(existingItemIndex + 1)?._parentPos)
-      );
-
-      const previousIndex = this.#items.findIndex((item) => item === child);
-      this.#updateItemPosition(child, newKey);
-      const newIndex = this.#items.findIndex((item) => item === child);
-
-      if (newIndex === previousIndex) {
-        return {
-          modified: false,
-        };
-      }
-
-      return {
-        modified: makeUpdate(
-          this,
-          [moveDelta(previousIndex, newIndex, child)],
-          REMOTE
-        ),
-        reverse: [],
-      };
-    }
-  }
-
-  #applySetChildKeyAck(
+  /**
+   * Moves an item to the position that the server gave it, either because
+   * another client moved it, or as the ack of our own move.
+   */
+  #applyConfirmedSetChildKey(
     newKey: Pos,
     child: LiveNode,
     source: UpdateSource
   ): ApplyResult {
-    const previousKey = nn(child._parentKey);
-
     if (this.#implicitlyDeletedItems.has(child)) {
       const newIndex = this.#restore(child, newKey);
       return {
         modified: makeUpdate(this, [insertDelta(newIndex, child)], source),
         reverse: [],
       };
-    } else {
-      if (newKey === previousKey) {
-        return {
-          modified: false,
-        };
-      }
-
-      // At this point, it means that the item has been moved before receiving the ack
-      // so we replace it at the right position
-
-      const previousIndex = this.#items.findIndex((item) => item === child);
-
-      const existingItemIndex = this._indexOfPosition(newKey);
-
-      if (existingItemIndex !== -1) {
-        this.#updateItemPositionAt(
-          existingItemIndex,
-          makePosition(
-            newKey,
-            this.#items.at(existingItemIndex + 1)?._parentPos
-          )
-        );
-      }
-
-      this.#updateItemPosition(child, newKey);
-
-      const newIndex = this.#items.findIndex((item) => item === child);
-
-      if (previousIndex === newIndex) {
-        // parentKey changed but final position in the list didn't
-        return {
-          modified: false,
-        };
-      } else {
-        return {
-          modified: makeUpdate(
-            this,
-            [moveDelta(previousIndex, newIndex, child)],
-            source
-          ),
-          reverse: [],
-        };
-      }
     }
+
+    if (newKey === child._parentKey) {
+      return { modified: false };
+    }
+
+    const previousIndex = this.#items.findIndex((item) => item === child);
+
+    const existingItemIndex = this._indexOfPosition(newKey);
+    if (existingItemIndex !== -1) {
+      this.#shiftItemPosition(existingItemIndex, newKey);
+    }
+
+    this.#updateItemPosition(child, newKey);
+
+    const newIndex = this.#items.findIndex((item) => item === child);
+    if (newIndex === previousIndex) {
+      // parentKey changed but final position in the list didn't
+      return { modified: false };
+    }
+
+    return {
+      modified: makeUpdate(
+        this,
+        [moveDelta(previousIndex, newIndex, child)],
+        source
+      ),
+      reverse: [],
+    };
   }
 
   #applyLocalSetChildKey(
@@ -967,16 +830,16 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
     child: LiveNode,
     source: UpdateSource
   ): ApplyResult {
-    const previousKey = nn(child._parentKey);
-
-    const previousIndex = this.#items.findIndex((item) => item === child);
-    if (previousIndex === -1) {
-      // The item was implicitly deleted by a set, so there is nothing to move
-      // locally (e.g. when undoing or redoing an earlier move). If the item
-      // still exists on the server, the ack will put it back into the list.
+    if (this.#implicitlyDeletedItems.has(child)) {
+      // There is nothing to move locally (e.g. when undoing or redoing an
+      // earlier move). If the item still exists on the server, the ack will put
+      // it back into the list.
       return { modified: false };
     }
 
+    const previousKey = nn(child._parentKey);
+
+    const previousIndex = this.#items.findIndex((item) => item === child);
     const existingItemIndex = this._indexOfPosition(newKey);
 
     // If position is occupied, find a free position for item being moved
@@ -1018,12 +881,10 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
   /** @internal */
   _setChildKey(newKey: Pos, child: LiveNode, opSource: OpSource): ApplyResult {
     const source = toUpdateSource(opSource);
-    if (opSource.origin === "remote") {
-      return this.#applyRemoteSetChildKey(newKey, child);
-    } else if (!opSource.optimistic) {
-      return this.#applySetChildKeyAck(newKey, child, source);
-    } else {
+    if (opSource.origin === "local" && opSource.optimistic) {
       return this.#applyLocalSetChildKey(newKey, child, source);
+    } else {
+      return this.#applyConfirmedSetChildKey(newKey, child, source);
     }
   }
 
