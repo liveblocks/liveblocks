@@ -210,22 +210,50 @@ export class SortedList<T> {
   }
 
   /**
-   * Whether the given value is present, by identity. O(log n) plus the length
-   * of any run of items that share its sort key (normally 1). Bisects on the
-   * value's own key, so it only finds values sitting at their sorted position,
-   * which is true for any item currently in the list.
+   * Returns the index of the first item for which `isBefore` returns false, or
+   * the length of the list if there is none. O(log n).
+   *
+   * Use this to look up items by their sort key. `isBefore` must be consistent
+   * with the sort order: true for all items before the returned index, and
+   * false for all items from there.
    */
-  includes(value: T): boolean {
-    for (
-      let i = bisectRight(this.#data, value, this.#lt) - 1;
-      i >= 0 && !this.#lt(this.#data[i], value);
-      i--
-    ) {
-      if (this.#data[i] === value) {
-        return true;
+  bisectLeft(isBefore: (item: T) => boolean): number {
+    let lo = 0;
+    let hi = this.#data.length;
+    while (lo < hi) {
+      const mid = lo + ((hi - lo) >> 1);
+      if (isBefore(this.#data[mid])) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
       }
     }
-    return false;
+    return lo;
+  }
+
+  /**
+   * Returns the index of the given value, by identity, or -1 if not present.
+   * O(log n) plus the length of any run of items that share its sort key
+   * (normally 1). Bisects on the value's own key, so it only finds values
+   * sitting at their sorted position, which is true for any item currently in
+   * the list.
+   */
+  indexOf(value: T): number {
+    for (
+      let i = this.bisectLeft((item) => this.#lt(item, value));
+      i < this.#data.length && !this.#lt(value, this.#data[i]);
+      i++
+    ) {
+      if (this.#data[i] === value) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /** Whether the given value is present, by identity. See indexOf(). */
+  includes(value: T): boolean {
+    return this.indexOf(value) !== -1;
   }
 
   *filter(predicate: (value: T) => boolean): IterableIterator<T> {
@@ -267,7 +295,11 @@ export class SortedList<T> {
     return idx > -1 ? this.#data.at(idx)! : undefined; // eslint-disable-line no-restricted-syntax
   }
 
-  /** Finds the leftmost index that matches the predicate. */
+  /**
+   * Finds the leftmost index that matches the predicate. Scans from left to
+   * right, so works for any predicate. To look up items by their sort key, use
+   * bisectLeft(), which is faster.
+   */
   findIndex(
     predicate: (value: T, index: number) => unknown,
     start = 0

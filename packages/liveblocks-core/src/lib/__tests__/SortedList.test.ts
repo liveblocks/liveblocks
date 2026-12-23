@@ -619,6 +619,94 @@ describe("SortedList", () => {
     );
   });
 
+  describe("bisectLeft", () => {
+    test("empty list", () => {
+      const s = SortedList.from<number>([], asc);
+      expect(s.bisectLeft((n) => n < 5)).toBe(0);
+    });
+
+    test("finds the index of the first item that isn't before the target", () => {
+      const s = SortedList.from([10, 20, 30], asc);
+      expect(s.bisectLeft((n) => n < 5)).toBe(0);
+      expect(s.bisectLeft((n) => n < 10)).toBe(0);
+      expect(s.bisectLeft((n) => n < 11)).toBe(1);
+      expect(s.bisectLeft((n) => n < 20)).toBe(1);
+      expect(s.bisectLeft((n) => n < 30)).toBe(2);
+      expect(s.bisectLeft((n) => n < 31)).toBe(3);
+    });
+
+    test("finds the index right after the target when using <=", () => {
+      const s = SortedList.from([10, 20, 30], asc);
+      expect(s.bisectLeft((n) => n <= 5)).toBe(0);
+      expect(s.bisectLeft((n) => n <= 10)).toBe(1);
+      expect(s.bisectLeft((n) => n <= 11)).toBe(1);
+      expect(s.bisectLeft((n) => n <= 20)).toBe(2);
+      expect(s.bisectLeft((n) => n <= 30)).toBe(3);
+      expect(s.bisectLeft((n) => n <= 31)).toBe(3);
+    });
+
+    test("finds the leftmost item in a run of equal items", () => {
+      const s = SortedList.from([1, 5, 5, 5, 9], asc);
+      expect(s.bisectLeft((n) => n < 5)).toBe(1);
+      expect(s.bisectLeft((n) => n <= 5)).toBe(4); // right after the run
+    });
+
+    test("only looks at a logarithmic number of items", () => {
+      const s = SortedList.from(
+        Array.from({ length: 1000 }, (_, i) => i),
+        asc
+      );
+      let calls = 0;
+      const index = s.bisectLeft((n) => {
+        calls++;
+        return n < 777;
+      });
+      expect(index).toBe(777);
+      expect(calls).toBeLessThanOrEqual(10);
+    });
+  });
+
+  describe("indexOf", () => {
+    test("present / absent by value (primitives)", () => {
+      const s = SortedList.from([10, 20, 30], asc);
+      expect(s.indexOf(10)).toBe(0);
+      expect(s.indexOf(20)).toBe(1);
+      expect(s.indexOf(30)).toBe(2);
+      expect(s.indexOf(5)).toBe(-1);
+      expect(s.indexOf(25)).toBe(-1);
+      expect(s.indexOf(35)).toBe(-1);
+      expect(SortedList.from<number>([], asc).indexOf(1)).toBe(-1);
+    });
+
+    test("returns the leftmost index in a run of equal values", () => {
+      const s = SortedList.from([1, 5, 5, 5, 9], asc);
+      expect(s.indexOf(5)).toBe(1);
+    });
+
+    test("matches by identity within a run of equal keys", () => {
+      const lt = (a: { k: number }, b: { k: number }) => a.k < b.k;
+      const [x, y, z] = [{ k: 5 }, { k: 5 }, { k: 5 }];
+      const s = SortedList.from([{ k: 1 }, x, y, z, { k: 9 }], lt);
+      expect(s.indexOf(x)).toBe(1);
+      expect(s.indexOf(y)).toBe(2);
+      expect(s.indexOf(z)).toBe(3);
+      expect(s.indexOf({ k: 5 })).toBe(-1);
+    });
+
+    test("only looks at a logarithmic number of items", () => {
+      let calls = 0;
+      const s = SortedList.fromAlreadySorted(
+        Array.from({ length: 1000 }, (_, i) => i),
+        (a, b) => {
+          calls++;
+          return a < b;
+        }
+      );
+      expect(s.indexOf(777)).toBe(777);
+      expect(calls).toBeLessThanOrEqual(12);
+    });
+  });
+
   describe("includes", () => {
     test("empty list", () => {
       expect(SortedList.from<number>([], asc).includes(13)).toBe(false);
