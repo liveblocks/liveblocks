@@ -115,6 +115,12 @@ export type UpdateStorageClientMsg = {
   readonly ops: ClientWireOp[];
   /** Include authoritative history in text acknowledgements after a storage resync. */
   readonly includeTextHistory?: true;
+  /**
+   * Asks the server to reply in the order in which it processed the ops, with
+   * every fix directly before the ack of the op that caused it. Older servers
+   * ignore this, and send all fixes before all acks.
+   */
+  readonly orderedFixes?: true;
 };
 
 export type FetchStorageClientMsg = {

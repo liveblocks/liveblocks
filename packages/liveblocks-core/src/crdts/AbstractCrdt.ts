@@ -13,6 +13,7 @@ import type {
 import { OpCode } from "../protocol/Op";
 import type { SerializedCrdt } from "../protocol/StorageNode";
 import type * as DevTools from "../types/DevToolsTreeNode";
+import type { LiveList } from "./LiveList";
 import type { LiveNode, Lson } from "./Lson";
 import type { OpSource, StorageUpdate, UpdateSource } from "./StorageUpdates";
 import { toUpdateSource } from "./StorageUpdates";
@@ -25,7 +26,7 @@ const ORPHANED_NODE_WARNING =
   "Cannot sync changes made to this Live structure because it is no longer part of Storage. Retrieve the current value from its parent before mutating it.";
 
 export type ApplyResult =
-  | { reverse: Op[]; modified: StorageUpdate }
+  | { reverse: Op[]; modified: StorageUpdate; needsStorageResync?: true }
   | { modified: false; needsStorageResync?: true };
 
 export type DispatchOptions = {
@@ -92,6 +93,12 @@ export interface ManagedPool {
    * pending-send, not yet confirmed by the server).
    */
   readonly unacknowledgedOps: ReadonlyUnacknowledgedOps;
+
+  /**
+   * The lists that currently show the effects of ops that the server still has
+   * to process. Undefined if this pool never hears back from the server.
+   */
+  readonly predictingLists?: Set<LiveList<Lson>>;
 }
 
 export type CreateManagedPoolOptions = {
@@ -141,6 +148,10 @@ export function createManagedPool(
     isStorageWritable = () => true,
     unacknowledgedOps = new UnacknowledgedOps(),
   } = options;
+  const predictingLists =
+    options.unacknowledgedOps !== undefined
+      ? new Set<LiveList<Lson>>()
+      : undefined;
 
   let clock = 0;
   let opClock = 0;
@@ -174,6 +185,7 @@ export function createManagedPool(
     },
 
     unacknowledgedOps,
+    predictingLists,
   };
 }
 

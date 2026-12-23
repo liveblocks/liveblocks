@@ -144,6 +144,15 @@ export class SortedList<T> {
   }
 
   /**
+   * Inserts an item at the given index. The caller must ensure that this keeps
+   * the list sorted. Use this over add() to control the order of items that
+   * have the same sort key.
+   */
+  insertAt(index: number, value: T): void {
+    this.#data.splice(index, 0, value);
+  }
+
+  /**
    * Repositions an item to maintain sorted order after its sort key has
    * been mutated in-place. For example:
    *

@@ -24,8 +24,9 @@ import {
 } from "./crdts/liveblocks-helpers";
 import type { LiveFile, LiveFileReference } from "./crdts/LiveFile";
 import { getLiveFileId } from "./crdts/LiveFile";
+import type { LiveList } from "./crdts/LiveList";
 import { LiveObject } from "./crdts/LiveObject";
-import type { LiveStructure, LsonObject } from "./crdts/Lson";
+import type { LiveNode, LiveStructure, Lson, LsonObject } from "./crdts/Lson";
 import type {
   OpSource,
   StorageCallback,
@@ -2069,6 +2070,9 @@ export function createRoom<
     }
 
     if (context.root !== undefined) {
+      // The snapshot replaces everything that the server confirmed before
+      stopPredicting();
+
       const result = applyRemoteOps(diffCurrentStorageAgainst(nodes));
 
       // LiveText nodes are not covered by the op diff above (their op path
@@ -2448,6 +2452,13 @@ export function createRoom<
         source = REMOTE;
       }
 
+      if (!isLocal && isIgnoredOp(op)) {
+        mergeUpdates(
+          output.storageUpdates,
+          rebaseLists(toUpdateSource(source))
+        );
+      }
+
       const applyOpResult = applyOp(op, source);
       if ("needsStorageResync" in applyOpResult) {
         refreshStorage();
@@ -2482,6 +2493,11 @@ export function createRoom<
       }
     }
 
+    if (!isLocal && context.unacknowledgedOps.size === 0) {
+      mergeUpdates(output.storageUpdates, rebaseLists(REMOTE));
+      stopPredicting();
+    }
+
     return {
       reverse: Array.from(output.reverse),
       updates: {
@@ -2491,10 +2507,118 @@ export function createRoom<
     };
   }
 
+  function mergeUpdates(
+    target: Map<string, StorageUpdate>,
+    updates: Map<string, StorageUpdate>
+  ) {
+    for (const [id, update] of updates) {
+      target.set(id, mergeStorageUpdates(target.get(id), update));
+    }
+  }
+
+  /**
+   * Call this once lists show exactly what the server confirmed, or when that
+   * is about to get replaced.
+   */
+  function stopPredicting() {
+    for (const list of nn(context.pool.predictingLists)) {
+      list._stopPredicting();
+    }
+  }
+
+  /**
+   * Call this after the server dropped some of our ops. Lists may be showing
+   * the effects of those.
+   */
+  function rebaseLists(source: UpdateSource): Map<string, StorageUpdate> {
+    const updates = new Map<string, StorageUpdate>();
+    for (const list of nn(context.pool.predictingLists)) {
+      const result = list._rebase(source);
+      if (result.needsStorageResync) {
+        refreshStorage();
+        flushNowOrSoon();
+      }
+      if (result.modified) {
+        updates.set(nn(list._id), result.modified);
+      }
+    }
+    return updates;
+  }
+
+  /**
+   * Finds the list that has the given item according to the server. The item
+   * may not be in the pool, if it's deleted locally.
+   */
+  function findListWithItem(id: string): LiveList<Lson> | undefined {
+    const node = context.pool.nodes.get(id);
+    if (node !== undefined) {
+      const parent = node.parent;
+      return parent.type === "HasParent" && isLiveList(parent.node)
+        ? parent.node
+        : undefined;
+    }
+    for (const list of nn(context.pool.predictingLists)) {
+      if (list._isConfirmed(id)) {
+        return list;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Whether the given node is (part of) a list item that this client created,
+   * and that the server didn't create yet.
+   */
+  function isInLocalItem(node: LiveNode | undefined): boolean {
+    while (node?.parent.type === "HasParent") {
+      const parent: LiveNode = node.parent.node;
+      if (isLiveList(parent) && parent._isLocalItem(node)) {
+        return true;
+      }
+      node = parent;
+    }
+    return false;
+  }
+
+  /**
+   * Whether an op that the server processed is about contents that no longer
+   * exist here. This happens after deleting and then restoring a list item.
+   * Until the server has processed that, all ops are about the original item.
+   */
+  function isForReplacedItem(op: Op): boolean {
+    const { nodes } = context.pool;
+    if (isCreateOp(op)) {
+      return isInLocalItem(nodes.get(op.parentId));
+    }
+    const node = nodes.get(op.id);
+    if (op.type === OpCode.DELETE_CRDT || op.type === OpCode.SET_PARENT_KEY) {
+      // About the item as a whole, so that's up to the list that it's in
+      return node?.parent.type === "HasParent"
+        ? isInLocalItem(node.parent.node)
+        : false;
+    }
+    return isInLocalItem(node);
+  }
+
   function applyOp(op: Op, source: OpSource): ApplyResult {
     // Explicit case to handle ignored Ops
     if (isIgnoredOp(op)) {
       return { modified: false };
+    }
+
+    const isConfirmed = source.origin === "remote" || !source.optimistic;
+    if (isConfirmed && isForReplacedItem(op)) {
+      return { modified: false };
+    }
+
+    if (
+      isConfirmed &&
+      (op.type === OpCode.DELETE_CRDT || op.type === OpCode.SET_PARENT_KEY)
+    ) {
+      const list = findListWithItem(op.id);
+      if (list !== undefined) {
+        return list._confirm(op, toUpdateSource(source));
+      }
     }
 
     switch (op.type) {
@@ -2738,6 +2862,11 @@ export function createRoom<
     }
   }
 
+  /** With just one op, there is no order to ask for. */
+  function orderedFixesFor(ops: ClientWireOp[]): { orderedFixes?: true } {
+    return ops.length > 1 ? { orderedFixes: true } : {};
+  }
+
   function applyAndSendOfflineOps(unackedOps: ClientWireOp[]) {
     if (unackedOps.length === 0) {
       return;
@@ -2749,6 +2878,7 @@ export function createRoom<
       type: ClientMsgCode.UPDATE_STORAGE,
       ops: result.opsToEmit,
       includeTextHistory: true,
+      ...orderedFixesFor(result.opsToEmit),
     });
 
     notify(result.updates);
@@ -2901,6 +3031,8 @@ export function createRoom<
               }
             }
           }
+
+          mergeUpdates(updates.storageUpdates, rebaseLists(LOCAL_EDIT));
 
           if (needsStorageResync) {
             refreshStorage();
@@ -3108,6 +3240,7 @@ export function createRoom<
       messages.push({
         type: ClientMsgCode.UPDATE_STORAGE,
         ops: context.buffer.storageOperations,
+        ...orderedFixesFor(context.buffer.storageOperations),
       });
     }
     return messages;

@@ -529,6 +529,84 @@ describe("LiveList edge cases", () => {
     });
   });
 
+  // Servers that don't support `orderedFixes` send fixes ahead of the ops that
+  // happened before it
+  test("a fix can temporarily put two items at the same position", async () => {
+    const { room, root, expectStorage } = await prepareIsolatedStorageTest<{
+      items: LiveList<string>;
+    }>(
+      [
+        createSerializedRoot(),
+        createSerializedList("0:0", "root", "items"),
+        createSerializedRegister("0:1", "0:0", FIRST_POSITION, "a"),
+      ],
+      1
+    );
+
+    root.get("items").push("x"); // Pending, at the second position
+
+    simulateRemoteOps(room, [
+      {
+        type: OpCode.CREATE_REGISTER,
+        id: "2:0",
+        parentId: "0:0",
+        parentKey: SECOND_POSITION,
+        data: "y",
+        intent: "set",
+      },
+      {
+        type: OpCode.SET_PARENT_KEY,
+        id: "0:1",
+        parentKey: SECOND_POSITION,
+      },
+      {
+        type: OpCode.SET_PARENT_KEY,
+        id: "2:0",
+        parentKey: THIRD_POSITION,
+      },
+      {
+        type: OpCode.CREATE_REGISTER,
+        id: "1:0",
+        parentId: "0:0",
+        parentKey: FOURTH_POSITION,
+        data: "x",
+        intent: "push",
+        opId: "1:0", // Ack
+      },
+    ]);
+
+    expectStorage({ items: ["a", "y", "x"] });
+  });
+
+  test("can insert between two items that temporarily have the same position", async () => {
+    const { room, root, expectStorage } = await prepareIsolatedStorageTest<{
+      items: LiveList<string>;
+    }>(
+      [
+        createSerializedRoot(),
+        createSerializedList("0:0", "root", "items"),
+        createSerializedRegister("0:1", "0:0", FIRST_POSITION, "a"),
+        createSerializedRegister("0:2", "0:0", SECOND_POSITION, "b"),
+      ],
+      1
+    );
+
+    const items = root.get("items");
+    items.push("x"); // Pending
+
+    simulateRemoteOps(room, [
+      {
+        type: OpCode.SET_PARENT_KEY,
+        id: "0:1",
+        parentKey: SECOND_POSITION,
+      },
+    ]);
+    expectStorage({ items: ["a", "b", "x"] });
+
+    items.insert("y", 1);
+    expectStorage({ items: ["a", "y", "b", "x"] });
+  });
+
   describe("reconnect with remote changes and subscribe", () => {
     test("register added to list", async () => {
       const { expectStorage, room, root, wss } =

@@ -14,6 +14,9 @@ type PositionKey = `${string}\n${string}`;
  * mutate the set (only the room adds/acks).
  */
 export interface ReadonlyUnacknowledgedOps {
+  /** All still-unacknowledged ops, in dispatch order. */
+  values(): Iterable<ClientWireOp>;
+
   /** Still-unacknowledged Create ops whose `parentId` is the given one. */
   getByParentId(parentId: string): Iterable<ClientWireCreateOp>;
 
