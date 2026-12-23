@@ -1,4 +1,4 @@
-import { test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
 import { LiveList } from "../src/crdts/LiveList";
 import { LiveObject } from "../src/crdts/LiveObject";
@@ -657,6 +657,51 @@ test(
       await control.flushA();
       await control.flushB();
       assert({ list: ["a", "d", "c"] });
+    }
+  )
+);
+
+test(
+  "undo of a set reports the deletion of an item that was moved away remotely",
+  prepareTestsConflicts(
+    {
+      list: new LiveList<string>(["a", "z"]),
+    },
+    async ({ root1, root2, room1, control, assert }) => {
+      root1.get("list").set(0, "b");
+      await control.flushA();
+
+      root2.get("list").move(0, 1);
+      await control.flushB();
+      assert({ list: ["z", "b"] });
+
+      const updates: unknown[] = [];
+      onTestFinished(
+        room1.subscribe(
+          root1.get("list"),
+          (batch) => {
+            for (const update of batch) {
+              if (update.type === "LiveList") {
+                updates.push(...update.updates);
+              }
+            }
+          },
+          { isDeep: true }
+        )
+      );
+
+      room1.history.undo();
+      assert(
+        { list: ["a", "z"] }, //
+        { list: ["z", "b"] }
+      );
+      expect(updates).toEqual([
+        { type: "delete", index: 1, deletedItem: "b" },
+        { type: "insert", index: 0, item: "a" },
+      ]);
+
+      await control.flushA();
+      assert({ list: ["a", "z"] });
     }
   )
 );
