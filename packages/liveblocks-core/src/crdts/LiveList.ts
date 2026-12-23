@@ -166,6 +166,39 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
     this.#updateItemPosition(item, newKey);
   }
 
+  /**
+   * Takes the item at the given index out of the list, because a "set" put
+   * another item at its position.
+   *
+   * Whether the item is really gone is up to the server: it survives if, for
+   * example, it got moved elsewhere before the server processed the "set". So
+   * keep it in the pool, where it will keep receiving updates, until the server
+   * either deletes it, or gives it a position again (see #restore).
+   */
+  #implicitlyDeleteAt(index: number): LiveNode {
+    const item = nn(this.#items.removeAt(index));
+    this.#implicitlyDeletedItems.add(item);
+    this.invalidate();
+    return item;
+  }
+
+  /**
+   * Puts an implicitly deleted item back into the list, at the given position.
+   * If another item is at that position, that item will make room for it.
+   * Returns the insertion index.
+   */
+  #restore(item: LiveNode, key: Pos): number {
+    this.#implicitlyDeletedItems.delete(item);
+
+    const existingItemIndex = this._indexOfPosition(key);
+    if (existingItemIndex !== -1) {
+      this.#shiftItemPosition(existingItemIndex, key);
+    }
+
+    item._setParentLink(this, key);
+    return this.#insert(item);
+  }
+
   /** @internal */
   _indexOfPosition(position: string): number {
     return this.#items.findIndex(
@@ -232,11 +265,12 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
     // If there is already an item at this position
     if (indexOfItemWithSamePosition !== -1) {
       const itemWithSamePosition = nn(
-        this.#items.removeAt(indexOfItemWithSamePosition)
+        this.#items.at(indexOfItemWithSamePosition)
       );
 
       // No conflict, the item that is being replaced is the same that was deleted on the sender
       if (itemWithSamePosition._id === deletedId) {
+        this.#items.remove(itemWithSamePosition);
         itemWithSamePosition._detach();
 
         // Replace the existing item with the newly created item
@@ -255,10 +289,9 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
         // remember it in case we need to restore it later.
         // This scenario can happen if an other item has been put at this position
         // while getting the acknowledgement of the set (move, insert or set)
-        this.#implicitlyDeletedItems.add(itemWithSamePosition);
+        this.#implicitlyDeleteAt(indexOfItemWithSamePosition);
 
-        // Replace the existing item with the newly created item without sorting the list
-        this.#items.remove(itemWithSamePosition);
+        // Replace the existing item with the newly created item
         this.#items.add(child);
 
         const delta: LiveListUpdateDelta[] = [
@@ -351,10 +384,9 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
 
       // Item exists but not at the right position (local move after set)
       if (indexOfItemWithSamePosition !== -1) {
-        const itemAtPosition = nn(
-          this.#items.removeAt(indexOfItemWithSamePosition)
+        const itemAtPosition = this.#implicitlyDeleteAt(
+          indexOfItemWithSamePosition
         );
-        this.#implicitlyDeletedItems.add(itemAtPosition);
         delta.push(deleteDelta(indexOfItemWithSamePosition, itemAtPosition));
       }
 
@@ -373,32 +405,20 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
       // Item associated to the set ack does not exist either deleted locally or via remote undo/redo
       const orphan = this._pool.getNode(op.id);
       if (orphan && this.#implicitlyDeletedItems.has(orphan)) {
-        // Reattach orphan at the new position
-        orphan._setParentLink(this, op.parentKey);
-        // And delete it from the orphan cache
-        this.#implicitlyDeletedItems.delete(orphan);
-
-        const recreatedItemIndex = this.#insert(orphan);
+        // An item that is at this position now can only have been put there
+        // locally, after the set, so it should stay in the list
+        const restoredIndex = this.#restore(orphan, asPos(op.parentKey));
         return {
           modified: makeUpdate(
             this,
-            [
-              // If there is an item at this position, update is a set, else it's an insert
-              indexOfItemWithSamePosition === -1
-                ? insertDelta(recreatedItemIndex, orphan)
-                : setDelta(recreatedItemIndex, orphan),
-              ...delta,
-            ],
+            [insertDelta(restoredIndex, orphan), ...delta],
             source
           ),
           reverse: [],
         };
       } else {
         if (indexOfItemWithSamePosition !== -1) {
-          const displaced = nn(
-            this.#items.removeAt(indexOfItemWithSamePosition)
-          );
-          this.#implicitlyDeletedItems.add(displaced);
+          this.#implicitlyDeleteAt(indexOfItemWithSamePosition);
         }
 
         const { newItem, newIndex } = this.#createAttachItemAndSort(
@@ -615,12 +635,7 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
       const orphan = nn(this._pool).getNode(op.id);
       if (orphan && this.#implicitlyDeletedItems.has(orphan)) {
         // Implicit delete after set
-        orphan._setParentLink(this, key);
-        this.#implicitlyDeletedItems.delete(orphan);
-
-        this.#insert(orphan);
-
-        const newIndex = this._indexOfPosition(key);
+        const newIndex = this.#restore(orphan, key);
 
         return {
           modified: makeUpdate(this, [insertDelta(newIndex, orphan)], source),
@@ -643,13 +658,18 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
 
   #applyLocalInsert(op: CreateOp, source: UpdateSource): ApplyResult {
     const { id, parentKey: key } = op;
-    const child = creationOpToLiveNode(op);
+    const pool = nn(this._pool);
 
-    if (this._pool?.getNode(id) !== undefined) {
+    // An implicitly deleted item is still in the pool, and may have received
+    // updates since it left the list, so prefer it over the state in the op
+    let child = pool.getNode(id);
+    if (child === undefined) {
+      child = creationOpToLiveNode(op);
+      child._attach(id, pool);
+    } else if (!this.#implicitlyDeletedItems.delete(child)) {
       return { modified: false };
     }
 
-    child._attach(id, nn(this._pool));
     child._setParentLink(this, key);
 
     const existingItemIndex = this._indexOfPosition(key);
@@ -691,18 +711,27 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
 
     // If there is already an item at this position
     if (indexOfItemWithSameKey !== -1) {
-      // TODO: Should we add this item to implicitly deleted item?
       const existingItem = this.#items.at(indexOfItemWithSameKey)!; // eslint-disable-line no-restricted-syntax
-      existingItem._detach();
+      const existingItemOps = existingItem._toOps(nn(this._id), key);
 
-      this.#items.remove(existingItem);
+      let reverse: Op[];
+      if (existingItem._id === op.deletedId) {
+        this.#items.remove(existingItem);
+        existingItem._detach();
+        reverse = addIntentToRootOp(existingItemOps, "set", op.id);
+      } else {
+        // Displacing this item is only a prediction. The server may have moved
+        // it elsewhere before it processes this set, in which case it survives
+        // and has to be put back into the list.
+        this.#implicitlyDeleteAt(indexOfItemWithSameKey);
+
+        // For the same reason, don't reverse this with a single "set" op. The
+        // server ignores Create ops for items that still exist, and would then
+        // not delete the newly set item either.
+        reverse = [{ type: OpCode.DELETE_CRDT, id }, ...existingItemOps];
+      }
+
       this.#items.add(child);
-
-      const reverse = addIntentToRootOp(
-        existingItem._toOps(nn(this._id), key),
-        "set",
-        op.id
-      );
 
       const delta = [setDelta(indexOfItemWithSameKey, child)];
       const deletedDelta = this.#detachItemAssociatedToSetOperation(
@@ -778,6 +807,11 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
       const indexToDelete = this.#items.findIndex((item) => item === child);
 
       if (indexToDelete === -1) {
+        // Implicitly deleted items are no longer in the list, but still live in
+        // the pool. This makes their deletion definitive.
+        if (this.#implicitlyDeletedItems.delete(child)) {
+          child._detach();
+        }
         return {
           modified: false,
         };
@@ -804,12 +838,7 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
 
   #applyRemoteSetChildKey(newKey: Pos, child: LiveNode): ApplyResult {
     if (this.#implicitlyDeletedItems.has(child)) {
-      this.#implicitlyDeletedItems.delete(child);
-
-      child._setParentLink(this, newKey);
-      const newIndex = this.#insert(child);
-
-      // TODO: Shift existing item?
+      const newIndex = this.#restore(child, newKey);
       return {
         modified: makeUpdate(this, [insertDelta(newIndex, child)], REMOTE),
         reverse: [],
@@ -882,24 +911,7 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
     const previousKey = nn(child._parentKey);
 
     if (this.#implicitlyDeletedItems.has(child)) {
-      const existingItemIndex = this._indexOfPosition(newKey);
-
-      this.#implicitlyDeletedItems.delete(child);
-
-      if (existingItemIndex !== -1) {
-        const existingItem = this.#items.at(existingItemIndex)!; // eslint-disable-line no-restricted-syntax
-        existingItem._setParentLink(
-          this,
-          makePosition(
-            newKey,
-            this.#items.at(existingItemIndex + 1)?._parentPos
-          )
-        );
-        this.#items.reposition(existingItem);
-      }
-
-      child._setParentLink(this, newKey);
-      const newIndex = this.#insert(child);
+      const newIndex = this.#restore(child, newKey);
       return {
         modified: makeUpdate(this, [insertDelta(newIndex, child)], source),
         reverse: [],
@@ -958,6 +970,13 @@ export class LiveList<TItem extends Lson> extends AbstractCrdt {
     const previousKey = nn(child._parentKey);
 
     const previousIndex = this.#items.findIndex((item) => item === child);
+    if (previousIndex === -1) {
+      // The item was implicitly deleted by a set, so there is nothing to move
+      // locally (e.g. when undoing or redoing an earlier move). If the item
+      // still exists on the server, the ack will put it back into the list.
+      return { modified: false };
+    }
+
     const existingItemIndex = this._indexOfPosition(newKey);
 
     // If position is occupied, find a free position for item being moved
