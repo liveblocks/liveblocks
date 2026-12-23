@@ -1,6 +1,7 @@
 import { test } from "vitest";
 
 import { LiveList } from "../src/crdts/LiveList";
+import { LiveObject } from "../src/crdts/LiveObject";
 import { prepareTestsConflicts } from "./utils";
 
 test(
@@ -297,6 +298,365 @@ test(
         { list: ["b", "d"] }, //
         { list: ["b", "d"] }
       );
+    }
+  )
+);
+
+test(
+  "remote set displaces an item that was moved away locally",
+  prepareTestsConflicts(
+    {
+      list: new LiveList<string>([]),
+    },
+    async ({ root1, root2, control, assert }) => {
+      root1.get("list").push("a");
+      root1.get("list").set(0, "b");
+
+      // "c" lands at the same position "b" was set at
+      root2.get("list").push("c");
+      await control.flushB();
+      assert(
+        { list: ["c", "b"] }, //
+        { list: ["c"] }
+      );
+
+      // Same index, but this does change the position of "c"
+      root2.get("list").move(0, 0);
+
+      // The set displaces "c" on the server
+      await control.flushA();
+      await control.flushB();
+      assert({ list: ["b"] });
+    }
+  )
+);
+
+test(
+  "redo a move of an item that was displaced by a remote set",
+  prepareTestsConflicts(
+    {
+      list: new LiveList<string>([]),
+    },
+    async ({ root1, root2, room2, control, assert }) => {
+      root1.get("list").push("a");
+      root1.get("list").set(0, "b");
+
+      // "c" lands at the same position "b" was set at
+      root2.get("list").push("c");
+      root2.get("list").push("d");
+      root2.get("list").move(0, 1);
+      room2.history.undo();
+      await control.flushB();
+      assert(
+        { list: ["c", "d", "b"] }, //
+        { list: ["c", "d"] }
+      );
+
+      // The set displaces "c"
+      await control.flushA();
+      assert({ list: ["b", "d"] });
+
+      // Nothing to move anymore
+      room2.history.redo();
+      assert({ list: ["b", "d"] });
+
+      await control.flushB();
+      assert({ list: ["b", "d"] });
+    }
+  )
+);
+
+test(
+  "undo of a set displaces an item that was moved away remotely",
+  prepareTestsConflicts(
+    {
+      list: new LiveList<string>([]),
+    },
+    async ({ root1, root2, room1, control, assert }) => {
+      root1.get("list").push("a");
+      root1.get("list").set(0, "b");
+
+      // "c" lands at the same position "b" was set at
+      root2.get("list").push("c");
+      await control.flushB();
+      assert(
+        { list: ["c", "b"] }, //
+        { list: ["c"] }
+      );
+
+      // Setting back "a" locally displaces "c"
+      room1.history.undo();
+      assert(
+        { list: ["a"] }, //
+        { list: ["c"] }
+      );
+
+      // ...but on the server, "c" is moved out of the way first
+      root2.get("list").move(0, 0);
+      await control.flushB();
+      assert(
+        { list: ["c", "a"] }, //
+        { list: ["c"] }
+      );
+
+      await control.flushA();
+      assert({ list: ["c", "a"] });
+    }
+  )
+);
+
+test(
+  "redo after an undo of a set that displaced a remote item",
+  prepareTestsConflicts(
+    {
+      list: new LiveList<string>([]),
+    },
+    async ({ root1, root2, room1, control, assert }) => {
+      root1.get("list").push("a");
+      root1.get("list").set(0, "b");
+      root2.get("list").push("c");
+      await control.flushB();
+
+      room1.history.undo();
+      assert(
+        { list: ["a"] }, //
+        { list: ["c"] }
+      );
+
+      // Puts "c" back immediately
+      room1.history.redo();
+      assert({ list: ["c"] });
+
+      await control.flushA();
+      await control.flushB();
+      assert({ list: ["c"] });
+    }
+  )
+);
+
+test(
+  "redo after the server confirmed that a remote item was displaced",
+  prepareTestsConflicts(
+    {
+      list: new LiveList<string>([]),
+    },
+    async ({ root1, root2, room1, control, assert }) => {
+      root1.get("list").push("a");
+      root1.get("list").set(0, "b");
+      root2.get("list").push("c");
+      await control.flushB();
+
+      room1.history.undo();
+      await control.flushA();
+      await control.flushB();
+      assert({ list: ["a"] });
+
+      // Puts "c" back immediately
+      room1.history.redo();
+      assert(
+        { list: ["c"] }, //
+        { list: ["a"] }
+      );
+
+      await control.flushA();
+      assert({ list: ["c"] });
+    }
+  )
+);
+
+test(
+  "undo + redo of a set that displaces an item that was moved away remotely",
+  prepareTestsConflicts(
+    {
+      list: new LiveList<string>([]),
+    },
+    async ({ root1, root2, room1, control, assert }) => {
+      root1.get("list").push("a");
+      root1.get("list").set(0, "b");
+      root2.get("list").push("c");
+      await control.flushB();
+
+      room1.history.undo(); // Displaces "c"
+      room1.history.redo(); // Puts "c" back
+      assert({ list: ["c"] });
+
+      // Same index, but this does change the position of "c"
+      root2.get("list").move(0, 0);
+      await control.flushB();
+      await control.flushA();
+      assert({ list: ["c"] });
+    }
+  )
+);
+
+test(
+  "undo + redo of a set that displaces an item that was edited remotely",
+  prepareTestsConflicts(
+    {
+      list: new LiveList<LiveObject<{ v: string }>>([]),
+    },
+    async ({ root1, root2, room1, control, assert }) => {
+      root1.get("list").push(new LiveObject({ v: "a" }));
+      root1.get("list").set(0, new LiveObject({ v: "b" }));
+      root2.get("list").push(new LiveObject({ v: "c" }));
+      await control.flushB();
+
+      room1.history.undo(); // Displaces "c"
+      assert(
+        { list: [{ v: "a" }] }, //
+        { list: [{ v: "c" }] }
+      );
+
+      // Same index, but this does change the position of "c"
+      root2.get("list").move(0, 0);
+      root2.get("list").get(0)!.set("v", "d");
+      await control.flushB();
+      room1.history.redo();
+
+      await control.flushA();
+      assert({ list: [{ v: "d" }] });
+    }
+  )
+);
+
+test(
+  "undo + redo of a set while a displaced item is edited remotely",
+  prepareTestsConflicts(
+    {
+      list: new LiveList<LiveObject<{ v: string }>>([]),
+    },
+    async ({ root1, root2, room1, control, assert }) => {
+      root1.get("list").push(new LiveObject({ v: "a" }));
+      root1.get("list").set(0, new LiveObject({ v: "b" }));
+      root2.get("list").push(new LiveObject({ v: "c" }));
+      await control.flushB();
+
+      room1.history.undo(); // Displaces "c"
+      root2.get("list").get(0)!.set("v", "d");
+      await control.flushB();
+      room1.history.redo(); // Puts "c" back
+
+      // The server displaces "c", then recreates it as it was when displaced
+      await control.flushA();
+      assert({ list: [{ v: "c" }] });
+    }
+  )
+);
+
+test(
+  "displaced item is moved remotely to a position that is taken locally",
+  prepareTestsConflicts(
+    {
+      list: new LiveList<string>([]),
+    },
+    async ({ root1, root2, room1, control, assert }) => {
+      root1.get("list").push("a");
+      root1.get("list").set(0, "b");
+      root2.get("list").push("c");
+      await control.flushB();
+
+      room1.history.undo(); // Displaces "c"
+
+      // Both "d" and "c" now take the position before the first item
+      root1.get("list").insert("d", 0);
+      root2.get("list").move(0, 0);
+      await control.flushB();
+      assert(
+        { list: ["c", "d", "a"] }, //
+        { list: ["c"] }
+      );
+
+      root1.get("list").insert("e", 1);
+      assert(
+        { list: ["c", "e", "d", "a"] }, //
+        { list: ["c"] }
+      );
+
+      await control.flushA();
+      await control.flushB();
+      assert({ list: ["c", "e", "d", "a"] });
+    }
+  )
+);
+
+test(
+  "acked push of a displaced item to a position that is taken locally",
+  prepareTestsConflicts(
+    {
+      list: new LiveList<string>(["z"]),
+    },
+    async ({ root1, root2, control, assert }) => {
+      // "a" lands at the same position "b" will be set at
+      root1.get("list").delete(0);
+      root1.get("list").push("a");
+      root2.get("list").set(0, "b");
+      root2.get("list").delete(0);
+
+      // Displaces "a", and then frees up its position again
+      await control.flushB();
+      assert({ list: [] });
+
+      // "c" takes the position that "a" was pushed at
+      control.flushSyncA();
+      root1.get("list").push("c");
+      await control.flushB();
+      assert(
+        { list: ["a", "c"] }, //
+        { list: ["a"] }
+      );
+
+      // Every item must have its own position to be able to insert in between
+      root1.get("list").insert("d", 1);
+      assert(
+        { list: ["a", "d", "c"] }, //
+        { list: ["a"] }
+      );
+
+      await control.flushA();
+      await control.flushB();
+      assert({ list: ["a", "d", "c"] });
+    }
+  )
+);
+
+test(
+  "acked set of a displaced item to a position that is taken locally",
+  prepareTestsConflicts(
+    {
+      list: new LiveList<string>(["z"]),
+    },
+    async ({ root1, root2, control, assert }) => {
+      root1.get("list").set(0, "a");
+      root2.get("list").set(0, "b");
+
+      // Displaces "a"
+      await control.flushB();
+      assert({ list: ["b"] });
+
+      // "c" takes the position that "a" was set at
+      control.flushSyncA();
+      root1.get("list").delete(0);
+      root1.get("list").push("c");
+      assert(
+        { list: ["c"] }, //
+        { list: ["b"] }
+      );
+      await control.flushB();
+      assert(
+        { list: ["a", "c"] }, //
+        { list: ["a"] }
+      );
+
+      // Every item must have its own position to be able to insert in between
+      root1.get("list").insert("d", 1);
+      assert(
+        { list: ["a", "d", "c"] }, //
+        { list: ["a"] }
+      );
+
+      await control.flushA();
+      await control.flushB();
+      assert({ list: ["a", "d", "c"] });
     }
   )
 );
