@@ -13,7 +13,7 @@
 // There are some lint errors in this file as it's a direct copy of the original code from Tiptap. In order to not diverge from the original code, we're disabling the lint errors.
 /* eslint-disable */
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type PluginView } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import {
   redo,
@@ -33,6 +33,19 @@ import {
 
 type YSyncOpts = Parameters<typeof ySyncPlugin>[1];
 type YUndoOpts = Parameters<typeof yUndoPlugin>[0];
+
+function touchesFragment(transaction: Transaction, fragment: XmlFragment) {
+  for (const changed of transaction.changed.keys()) {
+    let current: typeof changed.parent = changed;
+    while (current) {
+      if (current === fragment) {
+        return true;
+      }
+      current = current.parent;
+    }
+  }
+  return false;
+}
 
 export interface CollaborationStorage {
   /**
@@ -267,45 +280,60 @@ export const Collaboration = Extension.create<
 
     if (this.editor.options.enableContentCheck && fragment.doc) {
       const doc = fragment.doc;
-      let needsCheck = true;
-      const onChange = (_events: unknown, transaction: Transaction) => {
-        if (transaction.origin !== ySyncPluginKey) {
-          needsCheck = true;
-        }
-      };
       const checkContent = () => {
-        if (!needsCheck) {
-          return;
-        }
-
         try {
           const jsonContent = yXmlFragmentToProsemirrorJSON(fragment);
           if (jsonContent.content.length > 0) {
             this.editor.schema.nodeFromJSON(jsonContent).check();
           }
-          needsCheck = false;
         } catch (error) {
           this.editor.emit("contentError", {
             error: error as Error,
             editor: this.editor,
             disableCollaboration: () => {
-              fragment.doc?.destroy();
+              doc.destroy();
               this.storage.isDisabled = true;
             },
           });
         }
       };
-      const stopChecking = () => {
-        fragment.unobserveDeep(onChange);
-        doc.off("beforeTransaction", checkContent);
-        this.editor.off("unmount", stopChecking);
-        this.editor.off("destroy", stopChecking);
-      };
+      const createView = ySyncPluginInstance.spec.view;
+      ySyncPluginInstance.spec.view = (view: EditorView): PluginView => {
+        let syncingLocalChanges = false;
+        const onChange = (transaction: Transaction) => {
+          if (syncingLocalChanges && transaction.origin === ySyncPluginKey) {
+            return;
+          }
 
-      fragment.observeDeep(onChange);
-      doc.on("beforeTransaction", checkContent);
-      this.editor.on("unmount", stopChecking);
-      this.editor.on("destroy", stopChecking);
+          if (touchesFragment(transaction, fragment)) {
+            checkContent();
+          }
+        };
+
+        checkContent();
+        doc.on("beforeObserverCalls", onChange);
+        let sync: PluginView;
+        try {
+          sync = createView(view);
+        } catch (error) {
+          doc.off("beforeObserverCalls", onChange);
+          throw error;
+        }
+        return {
+          update(view, prevState) {
+            syncingLocalChanges = true;
+            try {
+              sync.update?.(view, prevState);
+            } finally {
+              syncingLocalChanges = false;
+            }
+          },
+          destroy() {
+            doc.off("beforeObserverCalls", onChange);
+            sync.destroy?.();
+          },
+        };
+      };
     }
 
     return [

@@ -1,4 +1,4 @@
-import { Editor, type JSONContent } from "@tiptap/core";
+import { Editor, type JSONContent, Node } from "@tiptap/core";
 import Document from "@tiptap/extension-document";
 import Paragraph from "@tiptap/extension-paragraph";
 import Text from "@tiptap/extension-text";
@@ -7,7 +7,7 @@ import * as Y from "yjs";
 
 import { Collaboration } from "../collaboration/collaboration";
 
-function createEditor(doc: Y.Doc) {
+function createEditor(doc: Y.Doc, extraNodes: Node[] = []) {
   const onContentError = vi.fn();
   const editor = new Editor({
     enableContentCheck: true,
@@ -16,6 +16,7 @@ function createEditor(doc: Y.Doc) {
       Document,
       Paragraph,
       Text,
+      ...extraNodes,
       Collaboration.configure({ document: doc }),
     ],
   });
@@ -53,7 +54,12 @@ test("an outside change or undo triggers one check of the affected fragment", ()
 
   const peer = new Y.Doc();
   Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
-  peer.getXmlFragment("default").insert(0, [new Y.XmlElement("paragraph")]);
+  const paragraph = peer.getXmlFragment("default").get(0);
+  const text = paragraph instanceof Y.XmlElement && paragraph.get(0);
+  if (!(text instanceof Y.XmlText)) {
+    throw new Error("Missing paragraph text");
+  }
+  text.insert(0, "peer");
   Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer));
   editor.view.dispatch(editor.state.tr.insertText("c"));
   editor.view.dispatch(editor.state.tr.insertText("d"));
@@ -79,10 +85,13 @@ test("reports an unknown node before y-prosemirror removes it", () => {
   editor.view.dispatch(editor.state.tr.insertText("a"));
   expect(onContentError).not.toHaveBeenCalled();
 
+  const second = createEditor(doc);
+  expect(second.onContentError).not.toHaveBeenCalled();
   const contents: string[] = [];
   editor.on("contentError", () => contents.push(fragment.toString()));
   fragment.insert(0, [new Y.XmlElement("unknown")]);
   expect(contents[0]).toContain("<unknown>");
+  expect(second.onContentError).toHaveBeenCalled();
 });
 
 test("unmounting stops checks and remounting restores them once", () => {
@@ -92,18 +101,40 @@ test("unmounting stops checks and remounting restores them once", () => {
   editor.unmount();
 
   const fragment = doc.getXmlFragment("default");
-  const read = vi.spyOn(fragment, "toArray");
   fragment.insert(0, [new Y.XmlElement("paragraph")]);
-  doc.getMap("other").set("key", true);
-  expect(read).not.toHaveBeenCalled();
+  expect(rebuilds()).toHaveLength(0);
 
   editor.mount(document.createElement("div"));
+  const reopened = rebuilds().length;
+  fragment.insert(0, [new Y.XmlElement("paragraph")]);
   editor.view.dispatch(editor.state.tr.insertText("b"));
-  expect(rebuilds()).toHaveLength(1);
+  expect(rebuilds()).toHaveLength(reopened + 1);
 
   editor.destroy();
-  read.mockClear();
   fragment.insert(0, [new Y.XmlElement("paragraph")]);
-  doc.getMap("other").set("key", false);
-  expect(read).not.toHaveBeenCalled();
+  expect(rebuilds()).toHaveLength(reopened + 1);
+});
+
+test("reports an unknown node received while unmounted", () => {
+  const doc = new Y.Doc();
+  const { editor, onContentError } = createEditor(doc);
+  editor.view.dispatch(editor.state.tr.insertText("a"));
+  editor.unmount();
+  doc.getXmlFragment("default").insert(0, [new Y.XmlElement("unknown")]);
+  editor.mount(document.createElement("div"));
+  expect(onContentError).toHaveBeenCalled();
+});
+
+test("checks edits from a second editor with a different schema", () => {
+  const doc = new Y.Doc();
+  const { onContentError } = createEditor(doc);
+  const callout = Node.create({
+    name: "callout",
+    group: "block",
+    renderHTML: () => ["aside"],
+  });
+  const second = createEditor(doc, [callout]);
+  expect(onContentError).not.toHaveBeenCalled();
+  second.editor.commands.insertContent({ type: "callout" });
+  expect(onContentError).toHaveBeenCalled();
 });
