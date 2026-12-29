@@ -19,11 +19,12 @@ import {
   redo,
   undo,
   ySyncPlugin,
+  ySyncPluginKey,
   yUndoPlugin,
   yUndoPluginKey,
   yXmlFragmentToProsemirrorJSON,
 } from "y-prosemirror";
-import type { Doc, UndoManager, XmlFragment } from "yjs";
+import type { Doc, Transaction, UndoManager, XmlFragment } from "yjs";
 
 import {
   createMappablePosition,
@@ -264,16 +265,25 @@ export const Collaboration = Extension.create<
 
     const ySyncPluginInstance = ySyncPlugin(fragment, ySyncPluginOptions);
 
-    if (this.editor.options.enableContentCheck) {
-      fragment.doc?.on("beforeTransaction", () => {
+    if (this.editor.options.enableContentCheck && fragment.doc) {
+      const doc = fragment.doc;
+      let needsCheck = true;
+      const onChange = (_events: unknown, transaction: Transaction) => {
+        if (transaction.origin !== ySyncPluginKey) {
+          needsCheck = true;
+        }
+      };
+      const checkContent = () => {
+        if (!needsCheck) {
+          return;
+        }
+
         try {
           const jsonContent = yXmlFragmentToProsemirrorJSON(fragment);
-
-          if (jsonContent.content.length === 0) {
-            return;
+          if (jsonContent.content.length > 0) {
+            this.editor.schema.nodeFromJSON(jsonContent).check();
           }
-
-          this.editor.schema.nodeFromJSON(jsonContent).check();
+          needsCheck = false;
         } catch (error) {
           this.editor.emit("contentError", {
             error: error as Error,
@@ -283,11 +293,19 @@ export const Collaboration = Extension.create<
               this.storage.isDisabled = true;
             },
           });
-          // If the content is invalid, return false to prevent the transaction from being applied
-          return false;
         }
-        return;
-      });
+      };
+      const stopChecking = () => {
+        fragment.unobserveDeep(onChange);
+        doc.off("beforeTransaction", checkContent);
+        this.editor.off("unmount", stopChecking);
+        this.editor.off("destroy", stopChecking);
+      };
+
+      fragment.observeDeep(onChange);
+      doc.on("beforeTransaction", checkContent);
+      this.editor.on("unmount", stopChecking);
+      this.editor.on("destroy", stopChecking);
     }
 
     return [
