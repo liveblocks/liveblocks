@@ -299,9 +299,10 @@ export const Collaboration = Extension.create<
       };
       const createView = ySyncPluginInstance.spec.view;
       ySyncPluginInstance.spec.view = (view: EditorView): PluginView => {
-        let syncingLocalChanges = false;
+        let expectingLocalSync = false;
         const onChange = (transaction: Transaction) => {
-          if (syncingLocalChanges && transaction.origin === ySyncPluginKey) {
+          if (expectingLocalSync && transaction.origin === ySyncPluginKey) {
+            expectingLocalSync = false;
             return;
           }
 
@@ -321,11 +322,11 @@ export const Collaboration = Extension.create<
         }
         return {
           update(view, prevState) {
-            syncingLocalChanges = true;
+            expectingLocalSync = true;
             try {
               sync.update?.(view, prevState);
             } finally {
-              syncingLocalChanges = false;
+              expectingLocalSync = false;
             }
           },
           destroy() {

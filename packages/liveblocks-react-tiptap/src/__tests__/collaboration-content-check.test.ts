@@ -125,16 +125,31 @@ test("reports an unknown node received while unmounted", () => {
   expect(onContentError).toHaveBeenCalled();
 });
 
+const callout = Node.create({
+  name: "callout",
+  group: "block",
+  renderHTML: () => ["aside"],
+});
+
 test("checks edits from a second editor with a different schema", () => {
   const doc = new Y.Doc();
   const { onContentError } = createEditor(doc);
-  const callout = Node.create({
-    name: "callout",
-    group: "block",
-    renderHTML: () => ["aside"],
-  });
   const second = createEditor(doc, [callout]);
   expect(onContentError).not.toHaveBeenCalled();
   second.editor.commands.insertContent({ type: "callout" });
+  expect(onContentError).toHaveBeenCalled();
+});
+
+test("checks a second editor's write during a local update", () => {
+  const doc = new Y.Doc();
+  const { editor, onContentError } = createEditor(doc);
+  editor.commands.insertContent("start");
+  const second = createEditor(doc, [callout]);
+  doc.once("update", () => {
+    second.editor.commands.insertContent({ type: "callout" });
+  });
+
+  expect(onContentError).not.toHaveBeenCalled();
+  editor.commands.insertContent("x");
   expect(onContentError).toHaveBeenCalled();
 });
