@@ -13,18 +13,20 @@
 // There are some lint errors in this file as it's a direct copy of the original code from Tiptap. In order to not diverge from the original code, we're disabling the lint errors.
 /* eslint-disable */
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import type { PluginView } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import {
   redo,
   undo,
   ySyncPlugin,
+  ySyncPluginKey,
   yUndoPlugin,
   yUndoPluginKey,
   yXmlFragmentToProsemirrorJSON,
 } from "y-prosemirror";
-import type { Doc, UndoManager, XmlFragment } from "yjs";
+import type { Doc, Transaction, UndoManager, XmlFragment } from "yjs";
 
+import type { YSyncPluginState } from "../types";
 import {
   createMappablePosition,
   getUpdatedPosition,
@@ -32,6 +34,19 @@ import {
 
 type YSyncOpts = Parameters<typeof ySyncPlugin>[1];
 type YUndoOpts = Parameters<typeof yUndoPlugin>[0];
+
+function touchesFragment(transaction: Transaction, fragment: XmlFragment) {
+  for (const changed of transaction.changed.keys()) {
+    let current: typeof changed.parent = changed;
+    while (current) {
+      if (current === fragment) {
+        return true;
+      }
+      current = current.parent;
+    }
+  }
+  return false;
+}
 
 export interface CollaborationStorage {
   /**
@@ -160,7 +175,7 @@ export const Collaboration = Extension.create<
           const undoManager: UndoManager =
             yUndoPluginKey.getState(state)!.undoManager;
 
-          if (undoManager.undoStack.length === 0) {
+          if (this.storage.isDisabled || undoManager.undoStack.length === 0) {
             return false;
           }
 
@@ -178,7 +193,7 @@ export const Collaboration = Extension.create<
           const undoManager: UndoManager =
             yUndoPluginKey.getState(state)!.undoManager;
 
-          if (undoManager.redoStack.length === 0) {
+          if (this.storage.isDisabled || undoManager.redoStack.length === 0) {
             return false;
           }
 
@@ -264,52 +279,92 @@ export const Collaboration = Extension.create<
 
     const ySyncPluginInstance = ySyncPlugin(fragment, ySyncPluginOptions);
 
-    if (this.editor.options.enableContentCheck) {
-      fragment.doc?.on("beforeTransaction", () => {
-        try {
-          const jsonContent = yXmlFragmentToProsemirrorJSON(fragment);
+    if (this.editor.options.enableContentCheck && fragment.doc) {
+      const doc = fragment.doc;
+      const { editor, storage } = this;
+      const createView = ySyncPluginInstance.spec.view;
+      ySyncPluginInstance.spec.view = (view: EditorView): PluginView => {
+        const { binding }: YSyncPluginState = ySyncPluginKey.getState(
+          view.state
+        );
+        const disableCollaboration = () => {
+          storage.isDisabled = true;
+          doc.off("beforeObserverCalls", onChange);
+          // Detach before y-prosemirror removes unsupported nodes. Other
+          // editors and the provider can keep using the shared document.
+          binding.destroy();
+        };
 
-          if (jsonContent.content.length === 0) {
+        const checkContent = () => {
+          if (storage.isDisabled) {
             return;
           }
 
-          this.editor.schema.nodeFromJSON(jsonContent).check();
-        } catch (error) {
-          this.editor.emit("contentError", {
-            error: error as Error,
-            editor: this.editor,
-            disableCollaboration: () => {
-              fragment.doc?.destroy();
-              this.storage.isDisabled = true;
-            },
-          });
-          // If the content is invalid, return false to prevent the transaction from being applied
-          return false;
+          try {
+            const jsonContent = yXmlFragmentToProsemirrorJSON(fragment);
+            if (jsonContent.content.length > 0) {
+              editor.schema.nodeFromJSON(jsonContent).check();
+            }
+          } catch (error) {
+            const reportError = () =>
+              editor.emit("contentError", {
+                error:
+                  error instanceof Error ? error : new Error(String(error)),
+                editor,
+                disableCollaboration,
+              });
+
+            // The editor still has the previous document. Keep callbacks like
+            // setEditable() from writing it back. Nested writes can arrive
+            // while the binding already holds the lock, so report in both cases.
+            binding.mux(reportError, reportError);
+          }
+        };
+
+        let expectingLocalSync = false;
+        const onChange = (transaction: Transaction) => {
+          if (expectingLocalSync && transaction.origin === ySyncPluginKey) {
+            expectingLocalSync = false;
+            return;
+          }
+
+          if (touchesFragment(transaction, fragment)) {
+            checkContent();
+          }
+        };
+
+        checkContent();
+        if (storage.isDisabled) {
+          return {};
         }
-        return;
-      });
+        doc.on("beforeObserverCalls", onChange);
+        let sync: PluginView;
+        try {
+          sync = createView(view);
+        } catch (error) {
+          doc.off("beforeObserverCalls", onChange);
+          throw error;
+        }
+        return {
+          update(view, prevState) {
+            if (storage.isDisabled) {
+              return;
+            }
+            expectingLocalSync = true;
+            try {
+              sync.update?.(view, prevState);
+            } finally {
+              expectingLocalSync = false;
+            }
+          },
+          destroy() {
+            doc.off("beforeObserverCalls", onChange);
+            sync.destroy?.();
+          },
+        };
+      };
     }
 
-    return [
-      ySyncPluginInstance,
-      yUndoPluginInstance,
-      // Only add the filterInvalidContent plugin if content checking is enabled
-      this.editor.options.enableContentCheck &&
-        new Plugin({
-          key: new PluginKey("filterInvalidContent"),
-          filterTransaction: () => {
-            // When collaboration is disabled, prevent any sync transactions from being applied
-            if (this.storage.isDisabled !== false) {
-              // Destroy the Yjs document to prevent any further sync transactions
-              fragment.doc?.destroy();
-
-              return true;
-            }
-            // TODO should we be returning false when the transaction is a collaboration transaction?
-
-            return true;
-          },
-        }),
-    ].filter(Boolean);
+    return [ySyncPluginInstance, yUndoPluginInstance];
   },
 });
