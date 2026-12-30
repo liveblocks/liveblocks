@@ -3,13 +3,14 @@ meta:
   title: "How to test webhooks on localhost"
   description:
     "Learn how to test Liveblocks webhooks on your local system using
-    localtunnel or ngrok."
+    localtunnel, ngrok, or Hookdeck CLI."
 ---
 
 Testing webhooks on your local system can be difficult, but there are ways to
 make it possible using tools such as
-[`localtunnel`](https://www.npmjs.com/package/localtunnel) and
-[`ngrok`](https://www.npmjs.com/package/ngrok).
+[`localtunnel`](https://www.npmjs.com/package/localtunnel),
+[`ngrok`](https://www.npmjs.com/package/ngrok), and
+[Hookdeck CLI](https://hookdeck.com/docs/cli).
 
 To inspect webhook requests without running a local server, use a
 [test endpoint](/docs/platform/webhooks#testing-an-endpoint).
@@ -100,6 +101,19 @@ https://my-ngrok-url.ngrok.io/api/liveblocks-webhook
 ```
 
 You now have a URL that can be used in the webhooks dashboard.
+
+### Hookdeck CLI
+
+[Hookdeck CLI](https://hookdeck.com/docs/cli) forwards webhooks to your local
+server and includes a web UI to inspect and replay requests without signing up.
+If your project is running on `localhost:3000`, run:
+
+```bash
+hookdeck listen 3000 liveblocks --path /api/liveblocks-webhook
+```
+
+Copy the `Requests to` HTTPS URL printed by the CLI and paste it directly into
+the Liveblocks webhooks dashboard.
 
 ## Set up webhooks on the Liveblocks dashboard
 
