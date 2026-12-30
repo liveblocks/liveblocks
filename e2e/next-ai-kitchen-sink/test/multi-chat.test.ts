@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { waitForAssistantReply } from "./test-helpers";
 
 async function setupChatComposer(page: Page) {
   // Wait for the chat interface to load (based on the AiChatComposer structure)
@@ -80,28 +81,16 @@ test.describe("Multi Chat", () => {
     // Go back to first chat and wait for assistant response
     await page.goto(firstChatUrl, { waitUntil: "networkidle" });
 
-    // Wait for assistant response in first chat (should have at least 2 messages - user + assistant)
+    // Wait for assistant response in first chat
     await expect(page.locator('[role="textbox"]')).toBeVisible(); // Wait for page to load
-    await page.waitForFunction(
-      () => {
-        const messages = document.querySelectorAll("p"); // Messages are in <p> tags
-        return messages.length >= 2; // At least user message + assistant response
-      },
-      { timeout: 30000 }
-    );
+    await waitForAssistantReply(page);
 
     // Go back to second chat and wait for assistant response
     await page.goto(secondChatUrl, { waitUntil: "networkidle" });
 
     // Wait for assistant response in second chat
     await expect(page.locator('[role="textbox"]')).toBeVisible(); // Wait for page to load
-    await page.waitForFunction(
-      () => {
-        const messages = document.querySelectorAll("p");
-        return messages.length >= 2; // At least user message + assistant response
-      },
-      { timeout: 30000 }
-    );
+    await waitForAssistantReply(page);
 
     // Go back to index page for cleanup
     await page.goto("/chats", { waitUntil: "networkidle" });
@@ -165,13 +154,7 @@ test.describe("Multi Chat", () => {
     ).toBeVisible();
 
     // Wait for assistant response
-    await page.waitForFunction(
-      () => {
-        const messages = document.querySelectorAll("p"); // Messages are in <p> tags
-        return messages.length >= 2; // At least user message + assistant response
-      },
-      { timeout: 30000 }
-    );
+    await waitForAssistantReply(page);
 
     // Wait for title to be auto-generated (should change from "Untitled")
     await expect(page.locator('[data-testid="chat-title"]')).not.toHaveText(

@@ -1,0 +1,643 @@
+---
+meta:
+  title: "Video game"
+  parentTitle: "Use cases"
+  description:
+    "Create a multiplayer city builder or tabletop game with Liveblocks. Save
+    maps and boards in Storage and share player positions with presence."
+---
+
+[Liveblocks Sync](/docs/products/sync) works best for multiplayer games where
+the world behaves like a shared document. In a city builder, one player can draw
+roads on a map while another builds houses along them. The same idea works for
+tabletop role-playing games, where players move tokens around a shared board and
+pick up where they left off at the next session.
+
+<Figure
+  caption={
+    <>
+      Roads and towns in a{" "}
+      <a href="/examples/transport-game">
+        multiplayer transport game
+      </a>
+    </>
+  }
+>
+  <MuxVideo
+    playbackId="86froHm7IWrZVxqqGJvMqpN02tPoeqq5pB7wKt2bcsd8"
+    alt="An isometric map with roads connecting houses and docks along the coast"
+    static={true}
+    height={520}
+    width={768}
+  />
+</Figure>
+
+## Features [#features]
+
+- [**Game rooms**](#game-rooms): Give each world or board its own room.
+- [**Game state**](#game-state): Save items as players place them on a map or
+  board.
+- [**Presence**](#presence): Show each player’s position and selected tool.
+- [**Map pings**](#map-pings): Point out a tile to other players without
+  changing the map.
+- [**In-game chat**](#in-game-chat): Let players chat in realtime and catch up
+  on messages they missed.
+- [**Game event feed**](#game-event-feed): Keep a log of dice rolls, completed
+  turns, and other game events.
+- [**AI-powered players**](#ai-powered-players): Show where an AI player is
+  building and let it place items on the map.
+- [**Multiplayer undo/redo**](#multiplayer-undo-redo): Let each player undo and
+  redo their own moves.
+- [**Permissions**](#permissions): Decide who can build and who can watch.
+
+## Get started [#get-started]
+
+<ListGrid columns={2} defaultVisibleItems={4}>
+  <DocsCard
+    type="technology"
+    title="Get started with Sync"
+    href="/docs/get-started/nextjs"
+    description="Synchronize and save your game world"
+    visual={<DocsNextjsIcon />}
+  />
+  <DocsCard
+    type="technology"
+    title="Get started with presence"
+    href="/docs/get-started/nextjs-presence"
+    description="Share live player positions"
+    visual={<DocsNextjsIcon />}
+  />
+  <DocsCard
+    type="technology"
+    title="Get started with Feeds"
+    href="/docs/get-started/nextjs-feeds"
+    description="Save chat messages and game events"
+    visual={<DocsNextjsIcon />}
+  />
+  <DocsCard
+    type="technology"
+    title="Get started with AI presence"
+    href="/docs/get-started/nextjs-ai-presence"
+    description="Show AI players alongside human players"
+    visual={<DocsNextjsIcon />}
+  />
+</ListGrid>
+
+## Implementation [#implementation]
+
+When players return to a game, [Storage](/docs/products/sync/storage) gives them
+the latest map or board, while [Feeds](/docs/products/sync/feeds) lets them
+catch up on the messages and game events they missed.
+
+[Presence](/docs/products/sync/presence) shows who’s playing now and where they
+are on the map. A ping only matters for a moment, so it’s a good fit for a
+[broadcast event](/docs/products/sync/events).
+
+### Game rooms [#game-rooms]
+
+Each world has its own [room](/docs/concepts#Rooms). Keeping the room ID stable
+across sessions means a friend who joins `world:valley` tomorrow can finish the
+road you started today.
+
+You can
+[define the types](/docs/api-reference/liveblocks-react#Typing-your-data) for
+the map, player presence, and events in `liveblocks.config.ts`. In this city
+builder, each occupied tile has an entry in a
+[`LiveMap`](/docs/api-reference/liveblocks-client#LiveMap) keyed by its
+coordinates. A road at `(4, 7)`, for example, has the key `"4,7"` and the value
+`"road"`.
+
+The chat and game event feeds share a single
+[`FeedMessageData`](/docs/api-reference/liveblocks-react#feeds-typescript) type.
+Checking `kind` tells TypeScript which field you can read: `text` for a chat
+message or `result` for a dice roll in a tabletop game.
+
+Because [your server creates the map and both feeds](#permissions) before anyone
+joins, the client doesn’t need to supply an
+[`initialStorage`](/docs/api-reference/liveblocks-react#setting-initial-storage)
+value. Mark `tiles` as optional to reflect this in TypeScript.
+
+```ts file="liveblocks.config.ts"
+import type { LiveMap } from "@liveblocks/client";
+
+export type Position = { x: number; y: number };
+export type Piece = "road" | "house";
+
+declare global {
+  interface Liveblocks {
+    // +++
+    Storage: { tiles?: LiveMap<string, Piece> };
+    Presence: { position: Position | null; tool: Piece | null };
+    RoomEvent: { type: "PING"; position: Position };
+    FeedMessageData:
+      | { kind: "chat"; playerId: string; text: string }
+      | { kind: "dice-roll"; playerId: string; result: number };
+    // +++
+  }
+}
+```
+
+To join a world, pass its room ID to
+[`RoomProvider`](/docs/api-reference/liveblocks-react#RoomProvider) inside
+[`LiveblocksProvider`](/docs/api-reference/liveblocks-react#LiveblocksProvider).
+Here,
+[`initialPresence`](/docs/api-reference/liveblocks-react#setting-initial-presence)
+sets `position` and `tool` to `null` until the player points at a tile or
+chooses a tool.
+
+```tsx
+"use client";
+
+import {
+  ClientSideSuspense,
+  LiveblocksProvider,
+  RoomProvider,
+} from "@liveblocks/react/suspense";
+import type { ReactNode } from "react";
+
+export function GameRoom({
+  worldId,
+  children,
+}: {
+  worldId: string;
+  children: ReactNode;
+}) {
+  return (
+    <LiveblocksProvider authEndpoint="/api/liveblocks-auth" throttle={16}>
+      <RoomProvider
+        // +++
+        id={`world:${worldId}`}
+        initialPresence={{ position: null, tool: null }}
+        // +++
+      >
+        <ClientSideSuspense fallback="Loading world…">
+          {children}
+        </ClientSideSuspense>
+      </RoomProvider>
+    </LiveblocksProvider>
+  );
+}
+```
+
+While players authenticate with
+[ID tokens](/docs/api-reference/authentication/id-token/nextjs) and the map
+loads,
+[`ClientSideSuspense`](/docs/api-reference/liveblocks-react#ClientSideSuspense)
+displays “Loading world…”.
+
+#### Client update rate [#client-update-rate]
+
+By default, each client sends up to 10 updates per second to the game server. In
+the example above, `throttle={16}` on `LiveblocksProvider` sets the
+[WebSocket throttle](/docs/api-reference/liveblocks-react#LiveblocksProviderThrottle)
+to 16 ms, allowing about 60 updates per second. That’s roughly one update per
+frame at 60 frames per second (FPS), but the game can still render faster.
+
+### Game state [#game-state]
+
+Each `MapTile` uses its coordinates to look up the current piece with
+[`useStorage`](/docs/api-reference/liveblocks-react#useStorage). If the tile is
+empty, a player can click it to place their selected piece with
+[`useMutation`](/docs/api-reference/liveblocks-react#useMutation). The button
+stays disabled for [spectators](#permissions) because their `canWrite` flag from
+[`useSelf`](/docs/api-reference/liveblocks-react#useSelf) is `false`.
+
+Two players can build on different tiles at the same time without overwriting
+each other’s work. If they pick the same tile, the
+[last change to reach the server wins](/docs/guides/how-conflict-resolution-works-in-liveblocks-sync).
+
+```tsx
+import { useMutation, useSelf, useStorage } from "@liveblocks/react/suspense";
+import type { Piece, Position } from "./liveblocks.config";
+
+function MapTile({ x, y, tool }: Position & { tool: Piece }) {
+  const key = `${x},${y}`;
+  const canBuild = useSelf((me) => me.canWrite);
+  // +++
+  const piece = useStorage((root) => root.tiles?.[key]);
+  const build = useMutation(
+    ({ storage }) => {
+      storage.get("tiles")?.set(key, tool);
+    },
+    [key, tool]
+  );
+  // +++
+
+  return (
+    <button type="button" onClick={build} disabled={!canBuild || !!piece}>
+      {piece ?? (canBuild ? `Place ${tool}` : "Empty tile")}
+    </button>
+  );
+}
+```
+
+To animate a bus along a road, save its route, departure time, and speed in
+Storage. Each client can calculate the bus’s position locally instead of writing
+to Storage on every frame.
+
+Learn more under [Storage](/docs/products/sync/storage).
+
+### Presence [#presence]
+
+One player might zoom in on a single house while another looks at the whole
+city. To keep their markers on the right tiles as they pan and zoom, share
+positions in world coordinates rather than screen pixels.
+
+The `usePlayers` hook below uses
+[`useUpdateMyPresence`](/docs/api-reference/liveblocks-react#useUpdateMyPresence)
+to share the current player’s position and tool, and
+[`useOthers`](/docs/api-reference/liveblocks-react#useOthers) to read the
+presence of everyone else in the room.
+
+```tsx
+import { useOthers, useUpdateMyPresence } from "@liveblocks/react/suspense";
+import type { Piece, Position } from "./liveblocks.config";
+
+function usePlayers() {
+  const updateMyPresence = useUpdateMyPresence();
+  const others = useOthers();
+
+  return {
+    // +++
+    move: (position: Position) => updateMyPresence({ position }),
+    selectTool: (tool: Piece | null) => updateMyPresence({ tool }),
+    otherPlayers: others.map(({ connectionId, info, presence }) => ({
+      id: connectionId,
+      name: info?.name,
+      ...presence,
+    })),
+    // +++
+  };
+}
+```
+
+Draw a marker for each player with a non-null position. When a player
+disconnects, their marker disappears but the roads they built stay on the map.
+
+Learn more under [Presence](/docs/products/sync/presence).
+
+### Map pings [#map-pings]
+
+Players can point out a spot on the map or board by sending a ping with
+[`useBroadcastEvent`](/docs/api-reference/liveblocks-react#useBroadcastEvent).
+Only the other players in the room receive the ping through
+[`useEventListener`](/docs/api-reference/liveblocks-react#useEventListener), so
+the example also calls `showPing` locally for the sender.
+
+```tsx
+import {
+  useBroadcastEvent,
+  useEventListener,
+} from "@liveblocks/react/suspense";
+import type { Position } from "./liveblocks.config";
+
+function useMapPing(showPing: (position: Position) => void) {
+  const broadcast = useBroadcastEvent();
+
+  // +++
+  useEventListener(({ event }) => {
+    if (event.type === "PING") showPing(event.position);
+  });
+  // +++
+
+  return (position: Position) => {
+    showPing(position);
+    // +++
+    broadcast({ type: "PING", position });
+    // +++
+  };
+}
+```
+
+Learn more under [Events](/docs/products/sync/events).
+
+### In-game chat [#in-game-chat]
+
+Use [Feeds](/docs/products/sync/feeds) to save each room’s chat history so
+players can pick up the conversation when they rejoin. In this React 19 example,
+[`useFeedMessages`](/docs/api-reference/liveblocks-react#useFeedMessages) keeps
+the conversation up to date as players send messages with
+[`useCreateFeedMessage`](/docs/api-reference/liveblocks-react#useCreateFeedMessage).
+Set `canChat` to `false` to hide the form from [spectators](#permissions).
+
+```tsx
+import {
+  useCreateFeedMessage,
+  useFeedMessages,
+  useSelf,
+} from "@liveblocks/react/suspense";
+
+function GameChat({ canChat }: { canChat: boolean }) {
+  const playerId = useSelf((me) => me.id);
+  // +++
+  const { messages } = useFeedMessages("chat");
+  const createMessage = useCreateFeedMessage();
+  // +++
+
+  async function send(form: FormData) {
+    const text = String(form.get("message") ?? "").trim();
+    if (!canChat || !playerId || !text) return;
+
+    // +++
+    await createMessage("chat", { kind: "chat", playerId, text });
+    // +++
+  }
+
+  return (
+    <>
+      {messages.map(({ id, data }) =>
+        data.kind === "chat" ? (
+          <p key={id}>
+            {data.playerId}: {data.text}
+          </p>
+        ) : null
+      )}
+      {canChat && playerId && (
+        <form action={send}>
+          <input name="message" aria-label="Chat message" required />
+          <button type="submit">Send</button>
+        </form>
+      )}
+    </>
+  );
+}
+```
+
+Learn more under [Chat](/docs/use-cases/chat).
+
+### Game event feed [#game-event-feed]
+
+In a tabletop game, Storage tells you where a token is now, while a separate
+`game-events` feed can show what the player rolled to get there. Your backend
+can add each roll to the log with
+[`Liveblocks.createFeedMessage`](/docs/api-reference/liveblocks-node#post-rooms-roomId-feeds-feedId-messages).
+
+```ts
+import { Liveblocks } from "@liveblocks/node";
+
+const liveblocks = new Liveblocks({
+  secret: process.env.LIVEBLOCKS_SECRET_KEY!,
+});
+
+// +++
+await liveblocks.createFeedMessage({
+  roomId: "world:valley",
+  feedId: "game-events",
+  data: { kind: "dice-roll", playerId: "maya", result: 6 },
+});
+// +++
+```
+
+`GameLog` shows new rolls as they happen and lets players
+[load earlier events](/docs/api-reference/liveblocks-react#useFeedMessages-pagination)
+without scrolling through chat.
+
+```tsx
+import { useFeedMessages } from "@liveblocks/react/suspense";
+
+function GameLog() {
+  // +++
+  const { messages, fetchMore, hasFetchedAll, isFetchingMore } =
+    useFeedMessages("game-events", { limit: 20 });
+  // +++
+
+  return (
+    <>
+      {!hasFetchedAll && (
+        <button type="button" onClick={fetchMore} disabled={isFetchingMore}>
+          Load earlier events
+        </button>
+      )}
+      <ol>
+        {messages.map(({ id, data }) =>
+          data.kind === "dice-roll" ? (
+            <li key={id}>
+              {data.playerId} rolled {data.result}
+            </li>
+          ) : null
+        )}
+      </ol>
+    </>
+  );
+}
+```
+
+Learn more under [Feeds](/docs/products/sync/feeds).
+
+### AI-powered players [#ai-powered-players]
+
+The AI player in this example runs on your backend. While it decides what to
+build,
+[`Liveblocks.setPresence`](/docs/api-reference/liveblocks-node#post-rooms-roomId-presence)
+shares the tile it’s considering, so you can draw its [marker](#presence) with
+`useOthers` just as you would for a human player.
+
+Read the map with
+[`Liveblocks.getStorageDocument`](/docs/api-reference/liveblocks-node#get-rooms-roomId-storage)
+and use the
+[AI SDK](https://ai-sdk.dev/docs/ai-sdk-core/generating-structured-data) to
+limit the choice to a road or a house. Another player may have built there while
+the AI was thinking, so check that the tile is still empty inside
+[`Liveblocks.mutateStorage`](/docs/api-reference/liveblocks-node#mutate-storage)
+before placing the piece.
+
+```ts
+import { Liveblocks } from "@liveblocks/node";
+import { generateText, Output } from "ai";
+import type { Piece, Position } from "./liveblocks.config";
+
+const liveblocks = new Liveblocks({
+  secret: process.env.LIVEBLOCKS_SECRET_KEY!,
+});
+
+async function playTurn(roomId: string, position: Position) {
+  const agent = { userId: "ai-builder", userInfo: { name: "AI builder" } };
+  const key = `${position.x},${position.y}`;
+  const map = await liveblocks.getStorageDocument(roomId, "json");
+  if (!map.tiles || map.tiles[key]) return;
+
+  // +++
+  await liveblocks.setPresence(roomId, {
+    ...agent,
+    data: { position, tool: null },
+    ttl: 60,
+  });
+  // +++
+
+  try {
+    // +++
+    const { output: piece } = await generateText({
+      model: "openai/gpt-5-mini",
+      output: Output.choice<Piece>({ options: ["road", "house"] }),
+      prompt: `Choose a piece for tile ${key} so houses connect to roads.
+        Current map: ${JSON.stringify(map.tiles)}`,
+    });
+    // +++
+
+    // +++
+    await liveblocks.mutateStorage(roomId, ({ root }) => {
+      const tiles = root.get("tiles");
+      if (tiles && !tiles.has(key)) tiles.set(key, piece);
+    });
+    // +++
+  } finally {
+    // +++
+    await liveblocks.setPresence(roomId, {
+      ...agent,
+      data: { position: null, tool: null },
+      ttl: 2,
+    });
+    // +++
+  }
+}
+
+await playTurn("world:valley", { x: 5, y: 7 });
+```
+
+The `finally` block clears the position so the marker disappears even if
+generation fails. The AI player’s presence expires two seconds later, but any
+piece it placed stays on the map.
+
+Learn more under [Agentic editing](/docs/products/sync/agentic-editing) and
+[Agentic users](/docs/use-cases/agentic-users).
+
+### Multiplayer undo/redo [#multiplayer-undo-redo]
+
+If you place a road and another player builds a house next to it, undo removes
+your road and leaves their house in place. Each player’s Storage history lives
+in memory until they leave the page. Undoing a move doesn’t affect chat messages
+or game events stored in Feeds.
+
+Players can step back and forth through their own changes with
+[`useUndo`](/docs/api-reference/liveblocks-react#useUndo) and
+[`useRedo`](/docs/api-reference/liveblocks-react#useRedo). To disable each
+button when there’s nothing left to undo or redo, use
+[`useCanUndo`](/docs/api-reference/liveblocks-react#useCanUndo) and
+[`useCanRedo`](/docs/api-reference/liveblocks-react#useCanRedo).
+
+```tsx
+import {
+  useCanRedo,
+  useCanUndo,
+  useRedo,
+  useUndo,
+} from "@liveblocks/react/suspense";
+
+function GameHistory() {
+  // +++
+  const undo = useUndo();
+  const redo = useRedo();
+  const canUndo = useCanUndo();
+  const canRedo = useCanRedo();
+  // +++
+
+  return (
+    <>
+      <button type="button" onClick={undo} disabled={!canUndo}>
+        Undo
+      </button>
+      <button type="button" onClick={redo} disabled={!canRedo}>
+        Redo
+      </button>
+    </>
+  );
+}
+```
+
+A road might span dozens of tiles, but a player should only have to press Undo
+once to remove it. If you know the whole route up front, place all its tiles in
+a single `useMutation` call.
+
+If players draw roads by dragging, you can group the changes with
+[`useHistory`](/docs/api-reference/liveblocks-react#useHistory) instead. Calling
+`pause()` when the drag starts and `resume()` when it ends or is canceled
+creates a single undo step, even though other players see each tile as it’s
+placed.
+
+Learn more under
+[Multiplayer undo/redo](/docs/products/sync/storage#multiplayer-undo-redo).
+
+### Permissions [#permissions]
+
+If the first two players to join a world each create a map, one map can
+overwrite the other even if they build on different tiles. To avoid this, have
+your server create a private room with
+[`Liveblocks.createRoom`](/docs/api-reference/liveblocks-node#post-rooms) and
+set up the map once with
+[`Liveblocks.initializeStorageDocument`](/docs/api-reference/liveblocks-node#post-rooms-roomId-storage).
+
+While the room is still private, create the chat and game event feeds with
+[`Liveblocks.createFeed`](/docs/api-reference/liveblocks-node#post-rooms-roomId-feed).
+Once both feeds are ready, call
+[`Liveblocks.updateRoom`](/docs/api-reference/liveblocks-node#post-rooms-roomId)
+with the group IDs you assign during
+[authentication](/docs/api-reference/authentication) to give players write
+access and spectators read-only access.
+
+```ts
+import { Liveblocks } from "@liveblocks/node";
+
+const liveblocks = new Liveblocks({
+  secret: process.env.LIVEBLOCKS_SECRET_KEY!,
+});
+
+// +++
+const room = await liveblocks.createRoom("world:valley", {
+  defaultAccesses: [],
+});
+
+await liveblocks.initializeStorageDocument(room.id, {
+  liveblocksType: "LiveObject",
+  data: { tiles: { liveblocksType: "LiveMap", data: {} } },
+});
+
+await liveblocks.createFeed({ roomId: room.id, feedId: "chat" });
+await liveblocks.createFeed({ roomId: room.id, feedId: "game-events" });
+
+await liveblocks.updateRoom(room.id, {
+  groupsAccesses: {
+    "valley:players": ["*:write"],
+    "valley:spectators": ["*:read"],
+  },
+});
+// +++
+```
+
+Feed permissions apply to every feed in a room, so players in this example can
+write to both chat and the game log. To verify who sent each message and who
+rolled what, give players `["*:write", "feeds:read"]` and have your backend
+write to both feeds using the authenticated player’s ID.
+
+Permissions control who can edit the map, not whether a move is legal. If a tile
+can only be sold once, give players read-only access to Storage and send
+purchase requests to your own server. Validate each purchase there, then publish
+the result with
+[`Liveblocks.mutateStorage`](/docs/api-reference/liveblocks-node#mutate-storage).
+
+Learn more under [Permissions](/docs/products/sync/permissions) and
+[Server-side editing](/docs/products/sync/server-side-editing).
+
+## Examples [#examples]
+
+Explore how to synchronize objects on a shared canvas and track live positions.
+
+<ListGrid columns={2}>
+  <ExampleCard
+    example={{
+      title: "Collaborative Whiteboard",
+      slug: "collaborative-whiteboard/nextjs-whiteboard",
+      image: "/images/examples/thumbnails/collaborative-whiteboard.jpg",
+    }}
+    technologies={["nextjs"]}
+    openInNewWindow
+  />
+  <ExampleCard
+    example={{
+      title: "Live Cursors",
+      slug: "live-cursors/nextjs-live-cursors",
+      image: "/images/examples/thumbnails/live-cursors.jpg",
+    }}
+    technologies={["nextjs", "vuejs", "sveltekit", "solidjs", "javascript"]}
+    openInNewWindow
+  />
+</ListGrid>

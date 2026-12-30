@@ -18,6 +18,23 @@ list and feel free to give them credit at the end of a line, e.g.:
 
 -->
 
+# Week 49 (2026-12-04)
+
+## Documentation
+
+- Updated the AI install prompt to point agents to relevant use case docs and
+  examples before configuring authentication.
+
+## Examples
+
+- Improved the Social Media Calendar example's post loading state.
+- Fixed Vercel builds for several Next.js examples.
+- Simplified the Resend setup instructions in the Support Inbox example.
+
+## Contributors
+
+ctnicholas
+
 # Week 48 (2026-11-27)
 
 ## v3.25.2
@@ -38,7 +55,9 @@ list and feel free to give them credit at the end of a line, e.g.:
 
 ## Examples
 
-- New example: [Support inbox](https://liveblocks.io/examples/support-inbox/nextjs-support-inbox).
+- Added the new [Support Inbox example](https://liveblocks.io/examples/support-inbox/nextjs-support-inbox),
+  showing how to build a collaborative customer-support inbox with Liveblocks,
+  Next.js, Tiptap, and Resend.
 - Upgraded all examples to use latest versions of Next.js and various other packages.
 
 ## Contributors
@@ -55,9 +74,17 @@ ctnicholas, nvie
 
 - Free plan users that previously paid can now view their full billing history.
 
+## Infrastructure
+
+- The `appId` field in the `userEntered`, `userLeft`, `storageUpdated`,
+  `ydocUpdated` and `roomCreated` webhook payloads is deprecated, and we'll stop
+  sending it starting January 1st, 2027. It holds the same value as
+  `projectId`, so if your webhook handler reads `data.appId`, please switch to
+  `data.projectId`.
+
 ## Contributors
 
-ctnicholas
+ctnicholas, nvie
 
 # Week 46 (2026-11-13)
 
@@ -2442,9 +2469,9 @@ ofoucherot, sugardarius, pierrelevaillant, marcbouchenoire, nimeshnayaju, nvie
 - Support Gemini 2.5 Pro and Gemini 2.5 Flash Thinking models in AI Copilots and
   remove support for the corresponding preview models.
 
-## Doocumentation
+## Documentation
 
-- Improved [Limits](https://liveblocks.io/docs/pricing/limits) page.
+- Improved [Limits](https://liveblocks.io/docs/pricing/plans#Plan-limits) page.
 - Improved [Plans](https://liveblocks.io/docs/pricing/plans) page.
 
 ## Contributors

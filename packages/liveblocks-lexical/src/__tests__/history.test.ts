@@ -1955,7 +1955,9 @@ describe("LiveblocksHistory", () => {
       collaboration.unregister();
     });
 
-    test("DIAG dirty flags on first selection after collab init", async () => {
+    // Same behavior as Lexical's own history: a selection that never got
+    // committed in an editor state of its own cannot be restored.
+    test("undo restores the last committed selection when selecting and deleting in one flush", async () => {
       const { room, document } = await createRoomWithText("First");
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
@@ -1964,80 +1966,20 @@ describe("LiveblocksHistory", () => {
       editor.update(() => {}, { discrete: true });
       collaboration.register();
 
-      const observations: Array<{
-        dirtyLeaves: number;
-        dirtyElements: number;
-        tags: string[];
-        binding: number;
-        encoded: unknown;
-      }> = [];
-
-      const unsub = editor.registerUpdateListener(
-        ({ editorState, dirtyLeaves, dirtyElements, tags }) => {
-          observations.push(
-            editorState.read(() => ({
-              dirtyLeaves: dirtyLeaves.size,
-              dirtyElements: dirtyElements.size,
-              tags: [...tags],
-              binding: collaboration.manager.binding.reverse.size,
-              encoded: collaboration.manager.$encodeSelection(),
-            }))
-          );
-        }
-      );
-
-      // First selection after init
-      editor.update(
-        () => {
-          const text = (
-            $getRoot().getFirstChild() as ParagraphNode
-          ).getFirstChild();
-          if (text === null || !$isTextNode(text)) {
-            throw new Error("Expected text node");
-          }
-          const selection = $createRangeSelection();
-          selection.anchor.set(text.getKey(), 1, "text");
-          selection.focus.set(text.getKey(), 4, "text");
-          $setSelection(selection);
-        },
-        { discrete: true }
-      );
-
-      unsub();
-      // Soft assert — print via expect for visibility
-      expect(observations).toEqual([
-        expect.objectContaining({
-          dirtyLeaves: 0,
-          dirtyElements: 0,
-        }),
-      ]);
-
-      collaboration.unregister();
-    });
-
-    test("DIAG select then delete without discrete (raf-batched)", async () => {
-      const { room, document } = await createRoomWithText("First");
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-
-      const editor = createEditor("First");
-      const collaboration = new LiveblocksCollaboration(editor, room, document);
-      editor.update(() => {}, { discrete: true });
-      collaboration.register();
-
-      // Non-discrete: Lexical may merge updates in the same flush window.
-      editor.update(() => {
+      const $select = (anchor: number, focus: number) => {
         const text = (
           $getRoot().getFirstChild() as ParagraphNode
         ).getFirstChild();
         if (text === null || !$isTextNode(text)) {
           throw new Error("Expected text node");
         }
-        const selection = $createRangeSelection();
-        selection.anchor.set(text.getKey(), 1, "text");
-        selection.focus.set(text.getKey(), 4, "text");
-        $setSelection(selection);
-      });
+        text.select(anchor, focus);
+      };
 
+      editor.update(() => $select(5, 5), { discrete: true });
+
+      // Not discrete, so Lexical commits both updates as one editor state
+      editor.update(() => $select(1, 4));
       editor.update(() => {
         const selection = $getSelection();
         if (!$isRangeSelection(selection)) {
@@ -2045,130 +1987,25 @@ describe("LiveblocksHistory", () => {
         }
         selection.removeText();
       });
-
-      // Flush pending Lexical updates
-      editor.update(() => {}, { discrete: true });
-
-      const content = (
-        (document.get("children").get(0) as LiveElementNode)
-          .get("children")
-          .get(0)! as LiveTextNode
-      ).get("content");
-      expect(content.toString()).toBe("Ft");
+      await Promise.resolve();
+      expect(editor.read(() => $getRoot().getTextContent())).toBe("Ft");
 
       vi.advanceTimersByTime(1000);
-
-      let restore: { a: number; f: number } | null = null;
-      const unsub = room[kInternal].history.subscribe((event) => {
-        if (event.action !== "undo") return;
-        const r = collaboration.history.pendingRestore;
-        if (r === null) return;
-        restore = { a: r.lexical.anchor.offset, f: r.lexical.focus.offset };
-      });
       editor.dispatchCommand(UNDO_COMMAND, undefined);
-      unsub();
       await Promise.resolve();
       await Promise.resolve();
 
-      expect({
-        restore,
-        selection: editor.read(() => {
-          const s = $getSelection();
-          if (!$isRangeSelection(s)) return null;
+      expect(
+        editor.read(() => {
+          const selection = $getSelection();
           return {
-            a: s.anchor.offset,
-            f: s.focus.offset,
-            c: s.isCollapsed(),
+            text: $getRoot().getTextContent(),
+            selection: $isRangeSelection(selection)
+              ? [selection.anchor.offset, selection.focus.offset]
+              : null,
           };
-        }),
-      }).toEqual({
-        restore: { a: 1, f: 4 },
-        selection: { a: 1, f: 4, c: false },
-      });
-
-      collaboration.unregister();
-    });
-
-    test("DIAG first selection before binding flush then delete", async () => {
-      const { room, document } = await createRoomWithText("First");
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-
-      const editor = createEditor("First");
-      const collaboration = new LiveblocksCollaboration(editor, room, document);
-      // No binding flush — simulate racing first interaction.
-      collaboration.register();
-
-      const encBeforeFlush = editor.read(() => ({
-        binding: collaboration.manager.binding.reverse.size,
-        encoded: collaboration.manager.$encodeSelection(),
-      }));
-
-      // Selection against pre-rebuild keys (createEditor tree), while manager
-      // rebuild may still be pending.
-      editor.update(() => {
-        const text = (
-          $getRoot().getFirstChild() as ParagraphNode
-        ).getFirstChild();
-        if (text === null || !$isTextNode(text)) {
-          throw new Error("Expected text node");
-        }
-        const selection = $createRangeSelection();
-        selection.anchor.set(text.getKey(), 1, "text");
-        selection.focus.set(text.getKey(), 4, "text");
-        $setSelection(selection);
-      });
-
-      editor.update(() => {
-        const selection = $getSelection();
-        if (!$isRangeSelection(selection)) {
-          throw new Error("Expected range selection");
-        }
-        selection.removeText();
-      });
-
-      editor.update(() => {}, { discrete: true });
-
-      const content = (
-        (document.get("children").get(0) as LiveElementNode)
-          .get("children")
-          .get(0)! as LiveTextNode
-      ).get("content");
-
-      vi.advanceTimersByTime(1000);
-
-      let restore: unknown = "unset";
-      const unsub = room[kInternal].history.subscribe((event) => {
-        if (event.action !== "undo") return;
-        restore = collaboration.history.pendingRestore;
-      });
-      editor.dispatchCommand(UNDO_COMMAND, undefined);
-      unsub();
-      await Promise.resolve();
-      await Promise.resolve();
-
-      expect({
-        encBeforeFlush,
-        content: content.toString(),
-        restore,
-        selection: editor.read(() => {
-          const s = $getSelection();
-          if (!$isRangeSelection(s)) return null;
-          return {
-            a: s.anchor.offset,
-            f: s.focus.offset,
-            c: s.isCollapsed(),
-          };
-        }),
-      }).toEqual({
-        encBeforeFlush: expect.anything(),
-        content: "First",
-        restore: expect.objectContaining({
-          lexical: expect.objectContaining({
-            anchor: expect.objectContaining({ offset: 1 }),
-          }),
-        }),
-        selection: { a: 1, f: 4, c: false },
-      });
+        })
+      ).toEqual({ text: "First", selection: [5, 5] });
 
       collaboration.unregister();
     });

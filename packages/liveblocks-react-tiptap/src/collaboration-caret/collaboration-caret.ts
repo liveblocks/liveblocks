@@ -14,7 +14,7 @@
 /* eslint-disable */
 import { Extension } from "@tiptap/core";
 import type { DecorationAttrs } from "@tiptap/pm/view";
-import { defaultSelectionBuilder, yCursorPlugin } from "y-prosemirror";
+import { yCursorPlugin } from "y-prosemirror";
 
 type CollaborationCaretStorage = {
   users: { clientId: number; [key: string]: any }[];
@@ -41,14 +41,14 @@ export interface CollaborationCaretOptions {
    * render: user => {
    *  const cursor = document.createElement('span')
    *  cursor.classList.add('collaboration-carets__caret')
-   *  cursor.setAttribute('style', `border-color: ${user.color}`)
+   *  cursor.style.borderColor = user.color
    *
    *  const label = document.createElement('div')
    *  label.classList.add('collaboration-carets__label')
-   *  label.setAttribute('style', `background-color: ${user.color}`)
-   *  label.insertBefore(document.createTextNode(user.name), null)
+   *  label.style.backgroundColor = user.color
+   *  label.textContent = user.name
    *
-   *  cursor.insertBefore(label, null)
+   *  cursor.append(label)
    *  return cursor
    * }
    */
@@ -62,7 +62,6 @@ export interface CollaborationCaretOptions {
    * return {
    *  nodeName: 'span',
    *  class: 'collaboration-carets__selection',
-   *  style: `background-color: ${user.color}`,
    *  'data-user': user.name,
    * }
    */
@@ -107,6 +106,24 @@ const awarenessStatesToArray = (states: Map<number, Record<string, any>>) => {
 
 const defaultOnUpdate = () => null;
 
+// Match y-prosemirror's default when the awareness state has no color.
+const DEFAULT_CURSOR_COLOR = "#ffa500";
+
+function getCursorColor(color: unknown): string {
+  return typeof color === "string" ? color.trim() : DEFAULT_CURSOR_COLOR;
+}
+
+function getSelectionStyle(color: string): string {
+  const mix = (value: string) =>
+    `color-mix(in srgb, ${value} 44%, transparent)`;
+  // ProseMirror joins decoration styles, so let CSSOM serialize this property.
+  const style = globalThis.document?.createElement("span").style;
+  if (style) {
+    style.backgroundColor = mix(color);
+  }
+  return style?.cssText || `background-color: ${mix(DEFAULT_CURSOR_COLOR)};`;
+}
+
 /**
  * This extension allows you to add collaboration carets to your editor.
  * @see https://tiptap.dev/api/extensions/collaboration-caret
@@ -128,20 +145,23 @@ export const CollaborationCaret = Extension.create<
       },
       render: (user) => {
         const cursor = document.createElement("span");
-
         cursor.classList.add("collaboration-carets__caret");
-        cursor.setAttribute("style", `border-color: ${user.color}`);
 
         const label = document.createElement("div");
-
         label.classList.add("collaboration-carets__label");
-        label.setAttribute("style", `background-color: ${user.color}`);
-        label.insertBefore(document.createTextNode(user.name), null);
-        cursor.insertBefore(label, null);
+        label.style.backgroundColor = getCursorColor(user.color);
+        label.style.backgroundColor ||= DEFAULT_CURSOR_COLOR;
+        label.textContent = user.name;
+
+        cursor.style.borderColor = label.style.backgroundColor;
+        cursor.append(label);
 
         return cursor;
       },
-      selectionRender: defaultSelectionBuilder,
+      selectionRender: (user) => ({
+        class: "ProseMirror-yjs-selection",
+        style: getSelectionStyle(getCursorColor(user.color)),
+      }),
       onUpdate: defaultOnUpdate,
     };
   },

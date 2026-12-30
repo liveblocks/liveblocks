@@ -306,7 +306,7 @@ class TestVerifyRequest:
     def test_verifies_ydoc_updated_event(self):
         ydoc_updated = {
             "data": {
-                "appId": "605a50b01a36d5ea7a2e9104",
+                "projectId": "605a50b01a36d5ea7a2e9104",
                 "roomId": "hero-grid-12-01-2022",
                 "updatedAt": "2023-01-27T20:27:48.744Z",
             },

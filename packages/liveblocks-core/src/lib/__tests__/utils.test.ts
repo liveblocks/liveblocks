@@ -195,18 +195,18 @@ describe("tryParseJson", () => {
 describe("b64decode", () => {
   test("payload contains characters with accents", () => {
     const tokenPayload =
-      "eyJyb29tSWQiOiJNaDNtTGQ1OUxWSjdLQTJlVWIwTWUiLCJhcHBJZCI6IjYxNDBlMzMyMjliY2ExNWQxNDYxMzBhOSIsImFjdG9yIjo5LCJzY29wZXMiOlsicm9vbTpyZWFkIiwicm9vbTp3cml0ZSIsIndlYnNvY2tldDpwcmVzZW5jZSIsIndlYnNvY2tldDpzdG9yYWdlIl0sImluZm8iOnsibmFtZSI6IkNoYXJsacOpIExheW5lIiwicGljdHVyZSI6Ii9hdmF0YXJzLzcucG5nIn0sImlhdCI6MTY1MzUxNjA4NiwiZXhwIjoxNjUzNTE5Njg2fQ";
+      "eyJyb29tSWQiOiJNaDNtTGQ1OUxWSjdLQTJlVWIwTWUiLCJwcm9qZWN0SWQiOiI2MTQwZTMzMjI5YmNhMTVkMTQ2MTMwYTkiLCJhY3RvciI6OSwic2NvcGVzIjpbInJvb206cmVhZCIsInJvb206d3JpdGUiLCJ3ZWJzb2NrZXQ6cHJlc2VuY2UiLCJ3ZWJzb2NrZXQ6c3RvcmFnZSJdLCJpbmZvIjp7Im5hbWUiOiJDaGFybGnDqSBMYXluZSIsInBpY3R1cmUiOiIvYXZhdGFycy83LnBuZyJ9LCJpYXQiOjE2NTM1MTYwODYsImV4cCI6MTY1MzUxOTY4Nn0";
     const json = tryParseJson(b64decode(tokenPayload));
 
     expect(json).toEqual({
       actor: 9,
-      appId: "6140e33229bca15d146130a9",
       exp: 1653519686,
       iat: 1653516086,
       info: {
         name: "Charlié Layne",
         picture: "/avatars/7.png",
       },
+      projectId: "6140e33229bca15d146130a9",
       roomId: "Mh3mLd59LVJ7KA2eUb0Me",
       scopes: [
         "room:read",

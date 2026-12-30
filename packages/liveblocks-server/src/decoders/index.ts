@@ -20,4 +20,5 @@ export * from "./feedMetadata";
 export * from "./jsonYolo";
 export * from "./maxKeys";
 export * from "./numbers";
+export { storageKey } from "./Op";
 export * from "./y-types";

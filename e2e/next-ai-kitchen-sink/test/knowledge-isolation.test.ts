@@ -1,6 +1,10 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { createRandomChat, cleanupAllChats } from "./test-helpers";
+import {
+  createRandomChat,
+  cleanupAllChats,
+  expectLatestAnswer,
+} from "./test-helpers";
 
 async function setupChatA(page: Page) {
   const textInput = page.locator(
@@ -135,9 +139,7 @@ test.describe("AiChat Knowledge Isolation", () => {
     await sendMessageToChatB(page, "What's my favorite pasta? Be brief.");
 
     // Wait for Chat A's response containing the pasta name
-    await expect(
-      page.locator('[data-testid="chat-a"]').locator("text=Spaghetti Carbonara")
-    ).toBeVisible({ timeout: 10000 });
+    await expectLatestAnswer(page.getByTestId("chat-a"), "Spaghetti Carbonara");
 
     // Get Chat B's assistant response text and verify it doesn't include "Spaghetti Carbonara"
     const chatBAssistantMessage = page
@@ -186,9 +188,7 @@ test.describe("AiChat Knowledge Isolation", () => {
     await sendMessageToChatA(page, "What's my favorite pasta? Be brief.");
 
     // Chat A should know the pasta is Penne Arrabiata
-    await expect(
-      page.locator('[data-testid="chat-a"]').locator("text=Penne Arrabiata")
-    ).toBeVisible({ timeout: 30000 });
+    await expectLatestAnswer(page.getByTestId("chat-a"), "Penne Arrabiata");
 
     // Ask Chat B about favorite pasta
     await sendMessageToChatB(page, "What's my favorite pasta? Be brief.");
@@ -241,23 +241,13 @@ test.describe("AiChat Knowledge Isolation", () => {
     await sendMessageToChatA(page, "What dessert do I like? Be brief.");
 
     // Wait for Chat A's response containing the global knowledge
-    await expect(
-      page
-        .locator('[data-testid="chat-a"] .lb-ai-chat-assistant-message')
-        .last()
-        .locator("text=Tiramisu")
-    ).toBeVisible({ timeout: 30000 });
+    await expectLatestAnswer(page.getByTestId("chat-a"), "Tiramisu");
 
     // Ask Chat B about the same global knowledge - it should ALSO have access
     await sendMessageToChatB(page, "What dessert do I like? Be brief.");
 
     // Chat B should ALSO have access to the global knowledge
-    await expect(
-      page
-        .locator('[data-testid="chat-b"] .lb-ai-chat-assistant-message')
-        .last()
-        .locator("text=Tiramisu")
-    ).toBeVisible({ timeout: 30000 });
+    await expectLatestAnswer(page.getByTestId("chat-b"), "Tiramisu");
 
     // Change the global knowledge
     await globalKnowledgeInput.clear();
@@ -268,17 +258,7 @@ test.describe("AiChat Knowledge Isolation", () => {
     await sendMessageToChatB(page, "What dessert do I like now? Be brief.");
 
     // Both chats should have access to the updated global knowledge
-    await expect(
-      page
-        .locator('[data-testid="chat-a"] .lb-ai-chat-assistant-message')
-        .last()
-        .locator("text=Gelato")
-    ).toBeVisible({ timeout: 30000 });
-    await expect(
-      page
-        .locator('[data-testid="chat-b"] .lb-ai-chat-assistant-message')
-        .last()
-        .locator("text=Gelato")
-    ).toBeVisible({ timeout: 30000 });
+    await expectLatestAnswer(page.getByTestId("chat-a"), "Gelato");
+    await expectLatestAnswer(page.getByTestId("chat-b"), "Gelato");
   });
 });

@@ -16,9 +16,11 @@
  */
 
 import {
+  hasPermissionAccess,
   mergeRoomPermissionScopes,
   nanoid,
   Permission,
+  permissionMatrixFromScopes,
 } from "@liveblocks/core";
 import type { CreateTicketOptions } from "@liveblocks/server";
 import { ProtocolVersion } from "@liveblocks/server";
@@ -31,22 +33,18 @@ function resolvePermissions_acc(
   token: LiteAccessToken,
   roomId: string
 ): Permission[] {
-  // Try exact match first
-  if (token.perms[roomId]) {
-    return token.perms[roomId];
-  }
-
-  // Try wildcard patterns
-  for (const [pattern, scopes] of Object.entries(token.perms)) {
-    if (pattern.endsWith("*")) {
-      const prefix = pattern.slice(0, -1);
-      if (roomId.startsWith(prefix)) {
-        return scopes;
+  const scopes = new Set<Permission>();
+  for (const [pattern, perms] of Object.entries(token.perms)) {
+    const isMatch = pattern.endsWith("*")
+      ? roomId.startsWith(pattern.slice(0, -1))
+      : roomId === pattern;
+    if (isMatch) {
+      for (const perm of perms) {
+        scopes.add(perm);
       }
     }
   }
-
-  return [];
+  return Array.from(scopes);
 }
 
 function resolvePermissions_id(
@@ -70,7 +68,8 @@ function resolvePermissions_id(
 
 /**
  * Resolves permissions for a token against a room.
- * - Access tokens: match roomId against the token's explicit perms map.
+ * - Access tokens: combine the scopes of all patterns in the token's perms map
+ *   that match the roomId, like production does.
  * - ID tokens: look up the room in the DB and merge defaultAccesses,
  *   groupsAccesses, and usersAccesses using the same semantics as production.
  */
@@ -120,7 +119,9 @@ export function authorizeWebSocket(
     }
 
     const scopes = resolvePermissions(payload, roomId);
-    if (scopes.length === 0) {
+    if (
+      !hasPermissionAccess(permissionMatrixFromScopes(scopes), "room", "read")
+    ) {
       return { ok: false };
     }
 

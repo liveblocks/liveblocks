@@ -1,5 +1,23 @@
 ## vNEXT (not yet released)
 
+## v2.0.0
+
+- The `liveblocks` CLI now depends on the exact `@liveblocks/server` version it
+  was released with. Both packages are always released together, under the same
+  version number.
+- Upgrade to `@liveblocks/core` 3.25.3.
+
+## v1.10.0
+
+- **Breaking:** Remove `snapshotToPlainLson_eager` and
+  `snapshotToLossyJson_eager`, and rename `snapshotToPlainLson_lazy` →
+  `snapshotToPlainLson` and `snapshotToLossyJson_lazy` → `snapshotToLossyJson`.
+  Serialization now always streams, which uses much less memory on large
+  documents.
+- Add `Storage.isEmpty()`.
+- `Room` now enforces room permissions on WebSocket connections. This used to be
+  deliberately left to implementors, but no longer is.
+
 ## v1.9.0
 
 - Add `--persist` / `--no-persist` to `liveblocks dev`, making storage an

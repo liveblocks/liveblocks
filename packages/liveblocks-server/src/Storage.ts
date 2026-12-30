@@ -174,6 +174,21 @@ export class Storage {
   // Public API (for Storage)
   // -------------------------------------------------------------------------
 
+  /**
+   * Whether the document is empty: the root has no fields and no children.
+   * Reads at most two nodes, regardless of document size.
+   */
+  isEmpty(): boolean {
+    const root = this.driver.get_node("root");
+    if (
+      root?.type === CrdtType.OBJECT &&
+      Object.keys(root.data).length > 0
+    ) {
+      return false;
+    }
+    return this.driver.get_last_sibling("root") === undefined;
+  }
+
   // REFACTOR NOTE: Eventually raw_iter_nodes has to be removed here
   raw_iter_nodes(): Iterable<[string, SerializedCrdt]> {
     return this.driver.raw_iter_nodes();
