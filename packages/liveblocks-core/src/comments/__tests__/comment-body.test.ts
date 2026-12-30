@@ -468,6 +468,37 @@ describe("stringifyCommentBody", () => {
     ).resolves.toBe(expected);
   });
 
+  test.each([
+    ["hello ", "say**hello** world", { bold: true }],
+    [" hello", "say ~~hello~~world", { strikethrough: true }],
+    [" hello ", "say _hello_ world", { italic: true }],
+    [
+      " hello ",
+      "say ~~_**hello**_~~ world",
+      { bold: true, italic: true, strikethrough: true },
+    ],
+    ["\n hello\t", "say\n **hello**\tworld", { bold: true }],
+    [" a * b ", "say **a \\* b** world", { bold: true }],
+    [" ", "say world", { bold: true, italic: true, strikethrough: true }],
+  ])(
+    "keeps whitespace around %j outside of Markdown formatting",
+    async (text, expected, marks) => {
+      const body: CommentBody = {
+        version: 1,
+        content: [
+          {
+            type: "paragraph",
+            children: [{ text: "say" }, { text, ...marks }, { text: "world" }],
+          },
+        ],
+      };
+
+      await expect(
+        stringifyCommentBody(body, { format: "markdown" })
+      ).resolves.toBe(expected);
+    }
+  );
+
   test("escapes backslashes in Markdown formatting, links and mentions", async () => {
     const body: CommentBody = {
       version: 1,

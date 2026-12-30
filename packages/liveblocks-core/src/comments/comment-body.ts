@@ -560,6 +560,8 @@ const stringifyCommentBodyMarkdownElements: StringifyCommentBodyElements<BaseUse
     text: ({ element }) => {
       // <code><s><em><strong>text</strong></s></em></code>
       let children: string | MarkdownSafeString = element.text;
+      let leadingSpace = "";
+      let trailingSpace = "";
 
       if (!children) {
         return children;
@@ -590,6 +592,19 @@ const stringifyCommentBodyMarkdownElements: StringifyCommentBodyElements<BaseUse
           [`${delimiter}${padding}${children}${padding}${delimiter}`],
           []
         );
+      } else {
+        // CommonMark does not recognize emphasis delimiters with whitespace on
+        // their inner side, so keep surrounding whitespace outside of them.
+        const text = children.trim();
+
+        if (!text) {
+          return children;
+        }
+
+        const start = children.indexOf(text);
+        leadingSpace = children.slice(0, start);
+        trailingSpace = children.slice(start + text.length);
+        children = text;
       }
 
       if (element.bold) {
@@ -607,7 +622,7 @@ const stringifyCommentBodyMarkdownElements: StringifyCommentBodyElements<BaseUse
         children = markdown`~~${children}~~`;
       }
 
-      return children.toString();
+      return `${leadingSpace}${children.toString()}${trailingSpace}`;
     },
     link: ({ element, href }) => {
       // prettier-ignore
