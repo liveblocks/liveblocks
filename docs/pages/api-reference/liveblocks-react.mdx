@@ -5807,17 +5807,17 @@ import { useCreateFeed } from "@liveblocks/react";
 const createFeed = useCreateFeed();
 createFeed("my-feed-id", {
   metadata: { name: "My Feed", channel: true },
-  timestamp: Date.now(),
+  createdAt: Date.now(),
 });
 ```
 
 <PropertiesList title="Returns">
   <PropertiesListItem
     name="createFeed"
-    type="(feedId: string, options?: { metadata?: JsonObject; timestamp?: number }) => void"
+    type="(feedId: string, options?: { metadata?: JsonObject; createdAt?: number }) => void"
   >
     A function that creates a feed. Takes the feed ID and optional metadata and
-    timestamp.
+    creation time.
   </PropertiesListItem>
 </PropertiesList>
 
@@ -5872,13 +5872,13 @@ import { useCreateFeedMessage } from "@liveblocks/react";
 const createFeedMessage = useCreateFeedMessage();
 createFeedMessage("my-feed-id", { role: "user", content: "Hello, world!" });
 
-// With optional id and timestamp
+// With optional id and creation time
 createFeedMessage(
   "my-feed-id",
   { role: "user", content: "Hello!" },
   {
     id: "my-message-id",
-    timestamp: Date.now(),
+    createdAt: Date.now(),
   }
 );
 ```
@@ -5886,10 +5886,10 @@ createFeedMessage(
 <PropertiesList title="Returns">
   <PropertiesListItem
     name="createFeedMessage"
-    type="(feedId: string, data: JsonObject, options?: { id?: string; timestamp?: number }) => void"
+    type="(feedId: string, data: JsonObject, options?: { id?: string; createdAt?: number }) => void"
   >
     A function that adds a message to a feed. Takes the feed ID, message data,
-    and optional id and timestamp.
+    and optional id and creation time.
   </PropertiesListItem>
 </PropertiesList>
 

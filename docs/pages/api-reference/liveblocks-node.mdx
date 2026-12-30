@@ -2956,7 +2956,7 @@ const { data: feeds } = await liveblocks.getFeeds({
   roomId: "my-room-id",
 });
 
-// [{ feedId: "feed-1", metadata: {...}, timestamp: 1234567890 }, ...]
+// [{ feedId: "feed-1", metadata: {...}, createdAt: 1234567890, updatedAt: 1234567890 }, ...]
 console.log(feeds);
 ```
 
@@ -2977,11 +2977,11 @@ const feed = await liveblocks.createFeed({
     channel: true,
   },
 
-  // Optional, timestamp in milliseconds. Defaults to current time if not provided
-  timestamp: Date.now(),
+  // Optional, creation time in milliseconds. Defaults to current time if not provided
+  createdAt: Date.now(),
 });
 
-// { feedId: "my-feed-id", metadata: {...}, timestamp: 1234567890 }
+// { feedId: "my-feed-id", metadata: {...}, createdAt: 1234567890, updatedAt: 1234567890 }
 console.log(feed);
 ```
 
@@ -2997,7 +2997,7 @@ const feed = await liveblocks.getFeed({
   feedId: "my-feed-id",
 });
 
-// { feedId: "my-feed-id", metadata: {...}, timestamp: 1234567890 }
+// { feedId: "my-feed-id", metadata: {...}, createdAt: 1234567890, updatedAt: 1234567890 }
 console.log(feed);
 ```
 
@@ -3041,7 +3041,7 @@ const { data: messages } = await liveblocks.getFeedMessages({
   feedId: "my-feed-id",
 });
 
-// [{ id: "msg-1", timestamp: 1234567890, data: {...} }, ...]
+// [{ id: "msg-1", createdAt: 1234567890, updatedAt: 1234567890, data: {...} }, ...]
 console.log(messages);
 ```
 
@@ -3065,11 +3065,11 @@ const message = await liveblocks.createFeedMessage({
   // Optional, custom message ID. One will be generated if not provided
   id: "my-message-id",
 
-  // Optional, timestamp in milliseconds. Defaults to current time if not provided
-  timestamp: Date.now(),
+  // Optional, creation time in milliseconds. Defaults to current time if not provided
+  createdAt: Date.now(),
 });
 
-// { id: "my-message-id", timestamp: 1234567890, data: {...} }
+// { id: "my-message-id", createdAt: 1234567890, updatedAt: 1234567890, data: {...} }
 console.log(message);
 ```
 
