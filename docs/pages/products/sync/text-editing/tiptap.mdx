@@ -416,10 +416,11 @@ To implement version history in your application, you can use the
 `HistoryVersionPreview` components. Here's an example of how to set this up:
 
 ```tsx
+import { useHistoryVersions } from "@liveblocks/react";
 import {
-  useHistoryVersions,
+  HistoryVersionSummary,
   HistoryVersionSummaryList,
-} from "@liveblocks/react";
+} from "@liveblocks/react-ui";
 import { HistoryVersionPreview } from "@liveblocks/react-tiptap";
 
 function DocumentHistory() {
