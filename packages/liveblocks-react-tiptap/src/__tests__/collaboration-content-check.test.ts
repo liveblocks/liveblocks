@@ -131,6 +131,76 @@ const callout = Node.create({
   renderHTML: () => ["aside"],
 });
 
+function createPeerWithCallout(doc: Y.Doc) {
+  const peer = new Y.Doc();
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
+  const paragraph = new Y.XmlElement("paragraph");
+  paragraph.insert(0, [new Y.XmlText("peer")]);
+  peer.getXmlFragment("default").push([paragraph, new Y.XmlElement("callout")]);
+  return peer;
+}
+
+test("making the editor read-only on a content error preserves valid peer edits", () => {
+  const doc = new Y.Doc();
+  const { editor } = createEditor(doc);
+  editor.commands.insertContent("original");
+  editor.on("contentError", () => editor.setEditable(false, false));
+
+  const peer = createPeerWithCallout(doc);
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer));
+
+  expect(editor.isEditable).toBe(false);
+  expect(editor.getText()).toContain("peer");
+  expect(doc.getXmlFragment("default").toString()).toContain("peer");
+});
+
+test("disabling collaboration leaves the peer's document intact on reconnect", () => {
+  const doc = new Y.Doc();
+  const { editor } = createEditor(doc);
+  editor.commands.insertContent("original");
+  editor.on("contentError", ({ disableCollaboration }) => {
+    disableCollaboration();
+    editor.setEditable(false, false);
+  });
+
+  const peer = createPeerWithCallout(doc);
+  const fragment = peer.getXmlFragment("default");
+  const before = fragment.toString();
+  const vector = Y.encodeStateVector(peer);
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer));
+
+  // On reconnect the provider sends the difference even after the error.
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc, vector));
+  expect(editor.isEditable).toBe(false);
+  expect(fragment.toString()).toBe(before);
+});
+
+test("disabling one editor leaves other editors on the same document connected", () => {
+  const doc = new Y.Doc();
+  const { editor, onContentError } = createEditor(doc);
+  editor.commands.insertContent("original");
+  editor.on("contentError", ({ disableCollaboration }) =>
+    disableCollaboration()
+  );
+  const second = createEditor(doc, [callout]);
+  const onUpdate = vi.fn();
+  doc.on("update", onUpdate);
+
+  second.editor.commands.insertContent({ type: "callout" });
+  expect(editor.commands.undo()).toBe(false);
+  editor.unmount();
+  editor.mount(document.createElement("div"));
+  editor.commands.insertContent("local");
+  expect(onContentError).toHaveBeenCalledTimes(1);
+  expect(onUpdate).toHaveBeenCalledTimes(1);
+
+  second.editor.commands.insertContent("shared");
+  expect(onUpdate).toHaveBeenCalledTimes(2);
+  const content = doc.getXmlFragment("default").toString();
+  expect(content).toContain("shared");
+  expect(content).not.toContain("local");
+});
+
 test("checks edits from a second editor with a different schema", () => {
   const doc = new Y.Doc();
   const { onContentError } = createEditor(doc);
