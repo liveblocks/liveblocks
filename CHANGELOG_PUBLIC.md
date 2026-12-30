@@ -18,21 +18,7 @@ list and feel free to give them credit at the end of a line, e.g.:
 
 -->
 
-# Week 48 (2026-12-04)
-
-## v3.25.2
-
-### `@liveblocks/client`
-
-- Improved reconnection behavior on unstable networks. Connections that drop
-  shortly after opening now keep backing off instead of retrying almost
-  immediately.
-- Added random jitter to reconnection attempts, so many clients losing their
-  connection at the same time don't all reconnect at once.
-
-### `@liveblocks/node`
-
-- Hardened webhook signature verification in `WebhookHandler.verifyRequest()`.
+# Week 49 (2026-12-04)
 
 ## Documentation
 
@@ -41,18 +27,52 @@ list and feel free to give them credit at the end of a line, e.g.:
 
 ## Examples
 
-- Added the new [Support Inbox example](https://liveblocks.io/examples/support-inbox/nextjs-support-inbox),
-  showing how to build a collaborative customer-support inbox with Liveblocks,
-  Next.js, Tiptap, and Resend.
 - Improved the Social Media Calendar example's post loading state.
 - Fixed Vercel builds for several Next.js examples.
 - Simplified the Resend setup instructions in the Support Inbox example.
 
 ## Contributors
 
+ctnicholas
+
+# Week 48 (2026-11-27)
+
+## v3.25.2
+
+### `@liveblocks/client`
+
+- Improve reconnection behavior on unstable networks. Previously, a connection
+  that dropped shortly after opening would be retried almost immediately, over
+  and over. Now, the reconnection delay only resets once a connection has stayed
+  open for a while, so repeatedly dropping connections back off as expected.
+- Add a random delay (up to 20% longer) to reconnection attempts, so that many
+  clients losing their connection at the same time don't all reconnect at the
+  exact same moment.
+
+### `@liveblocks/node`
+
+- Harden webhook signature verification in `WebhookHandler.verifyRequest()`.
+
+## Examples
+
+- Added the new [Support Inbox example](https://liveblocks.io/examples/support-inbox/nextjs-support-inbox),
+  showing how to build a collaborative customer-support inbox with Liveblocks,
+  Next.js, Tiptap, and Resend.
+- Upgraded all examples to use latest versions of Next.js and various other packages.
+
+## Contributors
+
 ctnicholas, nvie
 
 # Week 47 (2026-11-20)
+
+## Examples
+
+- New example: [Social media calendar](https://liveblocks.io/examples/social-media-calendar/nextjs-social-media-calendar).
+
+## Dashboard
+
+- Free plan users that previously paid can now view their full billing history.
 
 ## Infrastructure
 
@@ -64,7 +84,7 @@ ctnicholas, nvie
 
 ## Contributors
 
-nvie
+ctnicholas, nvie
 
 # Week 46 (2026-11-13)
 
