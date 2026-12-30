@@ -1,5 +1,7 @@
 ## vNEXT
 
+## v3.25.5
+
 ### `@liveblocks/react-tiptap`
 
 - Speed up typing in long documents when `enableContentCheck` is enabled.
