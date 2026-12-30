@@ -3,6 +3,10 @@
 ### `@liveblocks/react-tiptap`
 
 - Speed up typing in long documents when `enableContentCheck` is enabled.
+  (Thanks @khoi for the contribution!)
+- Prevent `editor.setEditable(false)` in `onContentError` from overwriting
+  incoming edits. Calling `disableCollaboration()` now disconnects only the
+  affected editor, so other editors can keep using the same Yjs document.
 
 ## v3.25.4
 
