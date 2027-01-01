@@ -1092,6 +1092,58 @@ describe("LiveblocksAdapter", () => {
       expect(messages[0]!.isMention).toBe(true);
     });
 
+    test("sets isMention when the bot is mentioned and resolveUsers is omitted", async () => {
+      const botUserId = "bot-user-id";
+      const adapter = createDummyAdapter({ botUserId });
+      mocks.mockGetThread.mockResolvedValue(
+        createDummyThread([
+          createDummyComment({
+            body: {
+              version: 1,
+              content: [
+                {
+                  type: "paragraph",
+                  children: [{ type: "mention", kind: "user", id: botUserId }],
+                },
+              ],
+            },
+          }),
+        ])
+      );
+
+      const { messages } = await adapter.fetchMessages(
+        "liveblocks:room_1:th_1"
+      );
+      expect(messages[0]!.isMention).toBe(true);
+    });
+
+    test("does not set isMention for the bot's own comment without a mention", async () => {
+      const botUserId = "bot-user-id";
+      const adapter = createDummyAdapter({
+        botUserId,
+        resolveUsers: ({ userIds }: ResolveUsersArgs) =>
+          userIds.map((id: string) => ({ name: id })),
+      });
+      mocks.mockGetThread.mockResolvedValue(
+        createDummyThread([
+          createDummyComment({
+            userId: botUserId,
+            body: {
+              version: 1,
+              content: [
+                { type: "paragraph", children: [{ text: "Hello there" }] },
+              ],
+            },
+          }),
+        ])
+      );
+
+      const { messages } = await adapter.fetchMessages(
+        "liveblocks:room_1:th_1"
+      );
+      expect(messages[0]!.isMention).toBe(false);
+    });
+
     test("filters out deleted comments", async () => {
       const adapter = createDummyAdapter();
       mocks.mockGetThread.mockResolvedValue(

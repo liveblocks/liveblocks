@@ -765,7 +765,9 @@ export class LiveblocksAdapter<
       raw: comment,
       formatted: { type: "root", children: nodes },
       text,
-      isMention: resolvedUsers.has(this.#botUserId),
+      isMention: mentions.some(
+        (mention) => mention.kind === "user" && mention.id === this.#botUserId
+      ),
       links: Array.from(links.values()).map((url) => ({ url })),
       author: {
         userId: comment.userId,

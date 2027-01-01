@@ -1,5 +1,11 @@
 ## vNEXT
 
+### `@liveblocks/chat-sdk-adapter`
+
+- Fix `isMention` being `true` for the bot's own comments and `false` for real
+  `@bot` mentions when `resolveUsers` is not configured. It is now derived from
+  the mentions in the comment body.
+
 ## v3.25.5
 
 ### `@liveblocks/react-tiptap`
